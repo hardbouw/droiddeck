@@ -69,7 +69,7 @@ What the build does:
 - A post-build phase copies `vendor/platform-tools/adb` (with `NOTICE.txt`) and `vendor/scrcpy-server` into `Contents/Resources/`.
 - Signing is "Sign to Run Locally" (`CODE_SIGN_IDENTITY = -`). To use the free personal team instead, pick it under Signing & Capabilities in Xcode. App Sandbox is off, because DroidDeck runs adb and `mount_webdav`.
 - `Localizable.strings` (English and Afrikaans) are generated from `core/src/i18n.rs` by `scripts/gen-mac-strings.py`. Run it after changing strings.
-- The app icon is rendered by `swift scripts/make-icon.swift mac/DroidDeck/Assets.xcassets/AppIcon.appiconset`.
+- App icons (Mac, Fedora, Android) are generated from `artwork/` by `swift scripts/make-icons.swift` (run from the repo root).
 
 ### macOS USB access (important)
 
