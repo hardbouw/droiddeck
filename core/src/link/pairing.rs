@@ -62,10 +62,13 @@ impl PairPayload {
     }
 }
 
-/// Best-effort primary LAN address (no packets are sent).
+/// Addresses the phone may use to reach this desktop: the primary LAN address
+/// first, then every other usable IPv4 address (other LANs, Tailscale 100.64/10…).
+/// Loopback and link-local addresses are left out.
 pub fn local_ips() -> Vec<String> {
     let mut v = Vec::new();
     if let Ok(s) = UdpSocket::bind("0.0.0.0:0") {
+        // No packets are sent: this only asks the OS which source address it would use.
         if s.connect("192.0.2.1:9").is_ok() {
             if let Ok(a) = s.local_addr() {
                 if !a.ip().is_loopback() && !a.ip().is_unspecified() {
@@ -74,7 +77,42 @@ pub fn local_ips() -> Vec<String> {
             }
         }
     }
+    for ip in interface_ipv4s() {
+        let s = ip.to_string();
+        if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() && !v.contains(&s) {
+            v.push(s);
+        }
+    }
     v
+}
+
+#[cfg(unix)]
+fn interface_ipv4s() -> Vec<std::net::Ipv4Addr> {
+    let mut out = Vec::new();
+    // SAFETY: standard getifaddrs walk; the list is freed with freeifaddrs.
+    unsafe {
+        let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut head) != 0 {
+            return out;
+        }
+        let mut cur = head;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            let up = ifa.ifa_flags & (libc::IFF_UP as u32) != 0;
+            if up && !ifa.ifa_addr.is_null() && (*ifa.ifa_addr).sa_family as i32 == libc::AF_INET {
+                let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+                out.push(std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
+            }
+            cur = ifa.ifa_next;
+        }
+        libc::freeifaddrs(head);
+    }
+    out
+}
+
+#[cfg(not(unix))]
+fn interface_ipv4s() -> Vec<std::net::Ipv4Addr> {
+    Vec::new()
 }
 
 pub fn qr_png(data: &str, path: &std::path::Path) -> Result<()> {
@@ -237,6 +275,12 @@ mod tests {
         assert!(uri.starts_with("droiddeck://pair?v=1&"));
         assert_eq!(PairPayload::parse(&uri), Some(p));
         assert_eq!(PairPayload::parse("droiddeck://pair?p=1"), None);
+    }
+
+    #[test]
+    fn local_ips_exclude_loopback() {
+        let ips = local_ips();
+        assert!(ips.iter().all(|i| i != "127.0.0.1" && !i.starts_with("169.254.")));
     }
 
     #[test]
