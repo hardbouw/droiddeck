@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_to_desktop">Stuur na rekenaar</string>
+    <string name="tile_send_clipboard">Stuur knipbord</string>
+    <string name="channel_service">Verbinding</string>
+    <string name="channel_events">Boodskappe van rekenaar</string>
+    <string name="service_running">Gereed vir jou rekenaar</string>
+    <string name="service_connected">Gekoppel aan %1$s</string>
+    <string name="setup_title">Opstelling</string>
+    <string name="perm_notifications">Kennisgewingtoegang</string>
+    <string name="perm_notifications_desc">Wys kennisgewings, antwoorde en oproepe op die rekenaar.</string>
+    <string name="perm_files">Toegang tot alle lêers</string>
+    <string name="perm_files_desc">Blaai en kopieer lêers oor Wi-Fi.</string>
+    <string name="perm_contacts">Kontakte</string>
+    <string name="perm_contacts_desc">Sien en voer kontakte op die rekenaar uit.</string>
+    <string name="perm_post">Wys kennisgewings</string>
+    <string name="perm_post_desc">Status- en “kry my foon”-waarskuwings.</string>
+    <string name="perm_battery">Moet nooit slaap nie</string>
+    <string name="perm_battery_desc">Keer dat Samsung se batterybesparing die skakel stop.</string>
+    <string name="perm_restricted">Laat beperkte instellings toe</string>
+    <string name="perm_restricted_desc">As kennisgewingtoegang grys is: Toepinligting › ⋮ › Laat beperkte instellings toe.</string>
+    <string name="perm_logs">Agtergrond-knipbord</string>
+    <string name="perm_logs_desc">Word outomaties toegestaan as jy oor USB koppel.</string>
+    <string name="grant">Gee toegang</string>
+    <string name="granted">Toegestaan</string>
+    <string name="scan_qr">Skandeer rekenaar se QR-kode</string>
+    <string name="paired_desktops">Gekoppelde rekenaars</string>
+    <string name="no_desktops">Nog nie gekoppel nie. Maak DroidDeck op jou rekenaar oop › Instellings › Koppel metgesel-toep.</string>
+    <string name="pair_confirm">Koppel met %1$s?</string>
+    <string name="pair_fingerprint">Rekenaarsertifikaat %1$s</string>
+    <string name="pair">Koppel</string>
+    <string name="cancel">Kanselleer</string>
+    <string name="paired_ok">Gekoppel met %1$s</string>
+    <string name="pair_failed">Koppeling het misluk: %1$s</string>
+    <string name="remove">Verwyder</string>
+    <string name="find_phone">DroidDeck soek hierdie foon</string>
+    <string name="stop">Stop</string>
+    <string name="sent">Na rekenaar gestuur</string>
+    <string name="not_connected">Geen rekenaar gekoppel nie</string>
+    <string name="open_link">Maak skakel van rekenaar oop</string>
+</resources>

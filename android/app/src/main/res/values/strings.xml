@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DroidDeck</string>
+    <string name="share_to_desktop">Send to desktop</string>
+    <string name="tile_send_clipboard">Send clipboard</string>
+    <string name="channel_service">Connection</string>
+    <string name="channel_events">Messages from desktop</string>
+    <string name="service_running">Ready for your desktop</string>
+    <string name="service_connected">Connected to %1$s</string>
+    <string name="setup_title">Setup</string>
+    <string name="perm_notifications">Notification access</string>
+    <string name="perm_notifications_desc">Mirror notifications, replies and call alerts on the desktop.</string>
+    <string name="perm_files">All files access</string>
+    <string name="perm_files_desc">Browse and copy files over Wi-Fi.</string>
+    <string name="perm_contacts">Contacts</string>
+    <string name="perm_contacts_desc">View and export contacts on the desktop.</string>
+    <string name="perm_post">Show notifications</string>
+    <string name="perm_post_desc">Status and “found my phone” alerts.</string>
+    <string name="perm_battery">Never sleep</string>
+    <string name="perm_battery_desc">Stop Samsung battery optimisation from killing the link.</string>
+    <string name="perm_restricted">Allow restricted settings</string>
+    <string name="perm_restricted_desc">If notification access is greyed out: App info › ⋮ › Allow restricted settings.</string>
+    <string name="perm_logs">Background clipboard</string>
+    <string name="perm_logs_desc">Granted automatically when you pair over USB.</string>
+    <string name="grant">Grant</string>
+    <string name="granted">Granted</string>
+    <string name="scan_qr">Scan desktop QR code</string>
+    <string name="paired_desktops">Paired desktops</string>
+    <string name="no_desktops">Not paired yet. Open DroidDeck on your computer › Settings › Pair companion app.</string>
+    <string name="pair_confirm">Pair with %1$s?</string>
+    <string name="pair_fingerprint">Desktop certificate %1$s</string>
+    <string name="pair">Pair</string>
+    <string name="cancel">Cancel</string>
+    <string name="paired_ok">Paired with %1$s</string>
+    <string name="pair_failed">Pairing failed: %1$s</string>
+    <string name="remove">Remove</string>
+    <string name="find_phone">DroidDeck is looking for this phone</string>
+    <string name="stop">Stop</string>
+    <string name="sent">Sent to desktop</string>
+    <string name="not_connected">No desktop connected</string>
+    <string name="open_link">Open link from desktop</string>
+</resources>
