@@ -1,0 +1,40 @@
+# DroidDeck
+
+Personal Android ↔ desktop link app for Hardus's own devices: MacBook Air M5, Fedora desktop (GNOME on Wayland) and Galaxy S25 Ultra.
+
+It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, notifications, mirroring and more). There are no app stores, accounts, cloud services, update servers or auto-updates. Everything stays on USB or the local network.
+
+## Status
+
+Phases 0–5 are built. Verification status:
+- Rust core: 57 tests pass.
+- Mac app: builds and runs.
+- Companion APK: builds. An end-to-end suite of 30 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, notifications, Wi-Fi files, contacts).
+- Fedora app: compiles; not yet run on Fedora.
+- Not yet tested on the physical S25 Ultra.
+
+See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
+
+- Plan: [docs/PLAN.md](docs/PLAN.md). The live version is the Claude doc "DroidDeck – Combined Android ↔ Mac App Plan".
+- Build: [docs/BUILD.md](docs/BUILD.md) · Setup: [docs/INSTALL.md](docs/INSTALL.md) · Spike: [docs/spikes/file-provider-free-team.md](docs/spikes/file-provider-free-team.md)
+- Phase 0 brief: [docs/briefs/phase-0-foundations.md](docs/briefs/phase-0-foundations.md)
+
+## Layout
+
+| Folder | What |
+| --- | --- |
+| `core/` | Rust library `droiddeck-core`: adb control, device tracking, transfers, clipboard helper, link protocol |
+| `mac/` | SwiftUI menu-bar app (core via UniFFI) |
+| `linux/` | GTK4 + libadwaita app for Fedora (core linked directly), `.desktop` file, installer |
+| `android/` | Kotlin companion app + the shell-user clipboard helper |
+| `proto/` | Link protocol (`droiddeck.proto`), shared by Rust and Kotlin |
+| `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK |
+| `licenses/` | Licence texts for bundled components |
+| `docs/` | Plan, briefs, build and install notes, spike results |
+
+## Rules
+
+- Builds, tests and installs run locally. No GitHub Actions or any CI.
+- Commit directly to `main`.
+- The Android app is signed with the existing Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`. Gradle reads the path from `TOOLIFY_ANDROID_KEYSTORE_FILE` in the git-ignored `android/local.properties`, the same as Toolify. The keystore, its `.base64` copy and `local.properties` never go in this repo.
+- The APK is installed and updated with `adb install -r` only.

@@ -1,0 +1,38 @@
+# macOS
+.DS_Store
+
+# Rust
+/target/
+**/target/
+
+# Xcode
+mac/build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Android / Gradle
+.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+android/app/.cxx/
+*.apk
+*.aab
+
+# Signing — never commit keys
+keystore.properties
+*.jks
+*.keystore
+*.jks.base64
+
+# Bundled third-party binaries (scripts/fetch-platform-tools.sh, scripts/fetch-scrcpy-server.sh)
+vendor/
+
+# Editors
+.vscode/
+.idea/
+
+# Spike projects are regenerated with xcodegen
+docs/spikes/**/*.xcodeproj/
