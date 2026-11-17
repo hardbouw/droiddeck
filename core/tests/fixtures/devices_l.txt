@@ -1,0 +1,7 @@
+List of devices attached
+R5CY12ABCDE            device usb:1-1 product:e3qxeea model:SM_S938B device:e3q transport_id:3
+R5CY99ZZZZZ            unauthorized usb:2-1 transport_id:4
+192.168.1.40:41235     device product:e3qxeea model:SM_S938B device:e3q transport_id:5
+adb-R5CY12ABCDE-AbCdEf._adb-tls-connect._tcp device product:e3qxeea model:SM_S938B device:e3q transport_id:6
+0123456789ABCDEF       no permissions (missing udev rules? user is in the plugdev group); see [http://developer.android.com/tools/device.html] usb:3-2 transport_id:7
+emulator-5554          offline transport_id:8

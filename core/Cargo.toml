@@ -1,0 +1,54 @@
+[package]
+name = "droiddeck-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Shared phone logic for DroidDeck: adb control, device tracking, transfers, clipboard helper, link protocol"
+
+[lib]
+name = "droiddeck_core"
+crate-type = ["lib", "staticlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[[bin]]
+name = "droiddeck-cli"
+path = "src/bin/droiddeck-cli.rs"
+
+[features]
+default = []
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+thiserror = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12", "logging"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.8"
+mdns-sd = "0.13"
+prost = "0.13"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+tiny_http = "0.12"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+libloading = "0.8"
+libc = "0.2"
+dirs = "5"
+percent-encoding = "2"
+uniffi = { version = "0.29" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+prost-build = "0.13"
+protox = "0.7"

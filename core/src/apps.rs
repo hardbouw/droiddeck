@@ -1,0 +1,130 @@
+//! App manager over adb: install/update (`adb install -r`), list, uninstall, back up APKs.
+
+use crate::adb::proto::shell_quote;
+use crate::adb::{AdbClient, AdbServer};
+use crate::error::{CoreError, Result};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AppInfo {
+    pub package: String,
+    pub apk_path: String,
+    pub version_code: String,
+    pub system: bool,
+}
+
+/// Parse `pm list packages -f --show-versioncode` lines:
+/// `package:/data/app/~~x==/com.foo-y==/base.apk=com.foo versionCode:123`
+pub fn parse_pm_list(out: &str, system: bool) -> Vec<AppInfo> {
+    let mut v: Vec<AppInfo> = out
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim().strip_prefix("package:")?;
+            let (main, vc) = match l.rsplit_once(" versionCode:") {
+                Some((m, v)) => (m, v.trim().to_string()),
+                None => (l, String::new()),
+            };
+            // apk path may contain '=', package never does → split on the last '='
+            let (apk, pkg) = main.rsplit_once('=')?;
+            Some(AppInfo { package: pkg.to_string(), apk_path: apk.to_string(), version_code: vc, system })
+        })
+        .collect();
+    v.sort_by(|a, b| a.package.cmp(&b.package));
+    v
+}
+
+/// Parse `pm path <pkg>` → list of apk paths (base + splits).
+pub fn parse_pm_path(out: &str) -> Vec<String> {
+    out.lines().filter_map(|l| l.trim().strip_prefix("package:").map(|s| s.to_string())).collect()
+}
+
+/// Parse a versionName out of `dumpsys package <pkg>`.
+pub fn parse_version_name(dumpsys: &str) -> Option<String> {
+    dumpsys.lines().find_map(|l| l.trim().strip_prefix("versionName=").map(|s| s.to_string()))
+}
+
+pub fn list_apps(adb: &AdbClient, serial: &str, include_system: bool) -> Result<Vec<AppInfo>> {
+    let mut apps = parse_pm_list(&adb.shell_ok(serial, "pm list packages -3 -f --show-versioncode")?, false);
+    if include_system {
+        apps.extend(parse_pm_list(&adb.shell_ok(serial, "pm list packages -s -f --show-versioncode")?, true));
+    }
+    Ok(apps)
+}
+
+pub fn install(server: &AdbServer, serial: &str, apk: &Path) -> Result<String> {
+    if !apk.is_file() {
+        return Err(CoreError::device(format!("{} is not a file", apk.display())));
+    }
+    let p = apk.to_string_lossy();
+    let out = server.run(&["-s", serial, "install", "-r", &p])?;
+    if out.contains("Success") {
+        Ok(out.trim().to_string())
+    } else {
+        Err(CoreError::device(out.trim().to_string()))
+    }
+}
+
+pub fn uninstall(adb: &AdbClient, serial: &str, package: &str) -> Result<()> {
+    let out = adb.shell(serial, &format!("pm uninstall {}", shell_quote(package)))?;
+    let s = out.stdout_str();
+    if s.contains("Success") {
+        Ok(())
+    } else {
+        Err(CoreError::device(format!("uninstall failed: {}", s.trim())))
+    }
+}
+
+/// Copy the APK(s) of `package` into `dest_dir`. Split APKs go into a folder.
+pub fn backup(adb: &AdbClient, serial: &str, package: &str, dest_dir: &Path) -> Result<PathBuf> {
+    let paths = parse_pm_path(&adb.shell_ok(serial, &format!("pm path {}", shell_quote(package)))?);
+    if paths.is_empty() {
+        return Err(CoreError::device(format!("{package} not found")));
+    }
+    std::fs::create_dir_all(dest_dir)?;
+    if paths.len() == 1 {
+        let out = dest_dir.join(format!("{package}.apk"));
+        let mut s = adb.sync(serial)?;
+        s.pull_file(&paths[0], &out, &mut |_, _| true)?;
+        s.quit();
+        Ok(out)
+    } else {
+        let dir = dest_dir.join(package);
+        std::fs::create_dir_all(&dir)?;
+        for p in &paths {
+            let name = p.rsplit('/').next().unwrap_or("split.apk");
+            let mut s = adb.sync(serial)?;
+            s.pull_file(p, &dir.join(name), &mut |_, _| true)?;
+            s.quit();
+        }
+        Ok(dir)
+    }
+}
+
+pub fn launch(adb: &AdbClient, serial: &str, package: &str) -> Result<()> {
+    adb.shell_ok(serial, &format!("monkey -p {} -c android.intent.category.LAUNCHER 1", shell_quote(package))).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pm_list() {
+        let out = "package:/data/app/~~a1b2==/za.co.hbit.droiddeck-x9==/base.apk=za.co.hbit.droiddeck versionCode:7\n\
+                   package:/data/app/com.weird=name-1/base.apk=com.weird versionCode:12\n\
+                   package:/system/app/Foo/Foo.apk=com.foo\n";
+        let apps = parse_pm_list(out, false);
+        assert_eq!(apps.len(), 3);
+        assert_eq!(apps[0].package, "com.foo");
+        assert_eq!(apps[0].version_code, "");
+        assert_eq!(apps[1].package, "com.weird");
+        assert_eq!(apps[1].apk_path, "/data/app/com.weird=name-1/base.apk");
+        assert_eq!(apps[2].version_code, "7");
+    }
+
+    #[test]
+    fn pm_path_and_version() {
+        assert_eq!(parse_pm_path("package:/a/base.apk\npackage:/a/split_config.arm64_v8a.apk\n").len(), 2);
+        assert_eq!(parse_version_name("  versionCode=7 minSdk=26\n    versionName=0.3.1\n").as_deref(), Some("0.3.1"));
+    }
+}

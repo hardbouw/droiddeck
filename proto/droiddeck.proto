@@ -1,0 +1,219 @@
+// DroidDeck link protocol. Shared by the Rust core (hand-written prost structs in
+// core/src/link/proto.rs — keep tags in sync) and the Android companion
+// (protobuf-lite generated from this file).
+//
+// Transport: TLS 1.3, both sides pinned by certificate SHA-256 after QR/USB
+// pairing. Each frame = 4-byte big-endian length + one serialized Envelope.
+// One control connection per device; every file transfer opens its own
+// "bulk" connection whose first frame is BulkOpen, followed by raw bytes.
+syntax = "proto3";
+
+package droiddeck.link;
+
+option java_package = "za.co.hbit.droiddeck.link.proto";
+option java_multiple_files = true;
+
+message Envelope {
+  uint64 id = 1;        // request id; 0 for one-way events
+  uint64 reply_to = 2;  // id of the request this answers
+  oneof body {
+    Hello hello = 10;
+    Ping ping = 11;
+    Pong pong = 12;
+    ErrorReply error = 13;
+    PairRequest pair_request = 14;
+    PairAccept pair_accept = 15;
+
+    ClipboardUpdate clipboard = 20;
+    Notification notification = 21;
+    NotificationRemoved notification_removed = 22;
+    NotificationAction notification_action = 23;
+    CallEvent call = 24;
+    CallAction call_action = 25;
+    MediaState media = 26;
+    MediaCommand media_command = 27;
+    Battery battery = 28;
+    VolumeCommand volume = 29;
+    ContactsRequest contacts_request = 30;
+    ContactsReply contacts_reply = 31;
+    FileOffer file_offer = 32;
+    PhoneCommand phone_command = 33;
+
+    FileRequest file_request = 40;
+    FileReply file_reply = 41;
+    BulkOpen bulk_open = 42;
+  }
+}
+
+message Hello {
+  string device_id = 1;
+  string name = 2;
+  string model = 3;
+  string manufacturer = 4;
+  string android_version = 5;
+  uint32 protocol = 6;
+  string app_version = 7;
+  repeated string permissions = 8;  // granted feature permissions
+  bool desktop = 9;
+}
+
+message Ping { int64 ts = 1; }
+message Pong { int64 ts = 1; }
+message ErrorReply { string message = 1; }
+
+message PairRequest {
+  string token = 1;
+  string device_id = 2;
+  string name = 3;
+  string model = 4;
+  uint32 link_port = 5;
+}
+
+message PairAccept {
+  string desktop_id = 1;
+  string desktop_name = 2;
+}
+
+message ClipboardUpdate {
+  string text = 1;
+  bytes image_png = 2;
+  int64 ts = 3;
+}
+
+message NotificationActionInfo {
+  uint32 index = 1;
+  string title = 2;
+  bool is_reply = 3;
+}
+
+message Notification {
+  string key = 1;
+  string package = 2;
+  string app_name = 3;
+  string title = 4;
+  string text = 5;
+  string sub_text = 6;
+  int64 posted_at = 7;
+  bytes icon_png = 8;
+  repeated NotificationActionInfo actions = 9;
+  string category = 10;
+  bool ongoing = 11;
+  bool clearable = 12;
+  string conversation = 13;
+}
+
+message NotificationRemoved { string key = 1; }
+
+message NotificationAction {
+  string key = 1;
+  int32 action_index = 2;   // -1 = open / content intent
+  string reply_text = 3;
+  bool dismiss = 4;
+}
+
+message CallEvent {
+  enum State { UNKNOWN = 0; RINGING = 1; ACTIVE = 2; ENDED = 3; }
+  string key = 1;
+  State state = 2;
+  string caller = 3;
+  string number = 4;
+  string package = 5;
+}
+
+message CallAction {
+  enum Kind { ANSWER = 0; DECLINE = 1; SILENCE = 2; HANG_UP = 3; }
+  string key = 1;
+  Kind kind = 2;
+}
+
+message MediaState {
+  string package = 1;
+  string app_name = 2;
+  string title = 3;
+  string artist = 4;
+  string album = 5;
+  bool playing = 6;
+  int64 duration_ms = 7;
+  int64 position_ms = 8;
+  bytes art_png = 9;
+  int32 volume = 10;
+  int32 volume_max = 11;
+}
+
+message MediaCommand {
+  enum Kind { PLAY_PAUSE = 0; PLAY = 1; PAUSE = 2; NEXT = 3; PREVIOUS = 4; STOP = 5; }
+  Kind kind = 1;
+  string package = 2;
+}
+
+message VolumeCommand {
+  enum Stream { MUSIC = 0; RING = 1; NOTIFICATION = 2; ALARM = 3; CALL = 4; }
+  Stream stream = 1;
+  int32 level = 2;    // absolute level; -1 = use delta
+  int32 delta = 3;
+  bool mute = 4;
+}
+
+message Battery {
+  int32 level = 1;
+  bool charging = 2;
+  float temperature_c = 3;
+}
+
+message ContactsRequest {}
+
+message Contact {
+  string name = 1;
+  repeated string phones = 2;
+  repeated string emails = 3;
+  string organization = 4;
+}
+
+message ContactsReply {
+  repeated Contact contacts = 1;
+  string vcard = 2;
+}
+
+message FileOffer {
+  string path = 1;   // readable by the companion via bulk READ
+  string name = 2;
+  uint64 size = 3;
+  string mime = 4;
+}
+
+message PhoneCommand {
+  enum Kind { FIND_PHONE = 0; LOCK = 1; OPEN_URL = 2; SHOW_TEXT = 3; }
+  Kind kind = 1;
+  string arg = 2;
+}
+
+message FileEntry {
+  string name = 1;
+  string path = 2;
+  bool is_dir = 3;
+  uint64 size = 4;
+  int64 mtime = 5;
+}
+
+message FileRequest {
+  enum Op { LIST = 0; STAT = 1; MKDIR = 2; RENAME = 3; DELETE = 4; COPY = 5; MOVE_REPLACE = 6; SCAN = 7; VOLUMES = 8; }
+  Op op = 1;
+  string path = 2;
+  string to = 3;
+}
+
+message FileReply {
+  bool ok = 1;
+  string error = 2;
+  repeated FileEntry entries = 3;   // LIST, or single entry for STAT
+  bool exists = 4;
+  uint64 size = 5;                  // bulk READ: bytes that follow
+}
+
+message BulkOpen {
+  enum Op { READ = 0; WRITE = 1; }
+  Op op = 1;
+  string path = 2;
+  uint64 size = 3;
+  int64 mtime = 4;
+}

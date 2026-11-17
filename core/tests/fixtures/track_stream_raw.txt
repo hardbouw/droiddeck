@@ -1,0 +1,3 @@
+003bR5CY12ABCDE            unauthorized usb:1-1 transport_id:3
+005fR5CY12ABCDE            device usb:1-1 product:e3qxeea model:SM_S938B device:e3q transport_id:3
+0000
