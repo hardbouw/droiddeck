@@ -52,8 +52,9 @@ struct MirrorLauncher: View {
                 if let d = model.selectedDevice { openWindow(id: "mirror", value: d.serial) }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.selectedDevice == nil || model.selectedDevice?.transport == .link || model.selectedDevice?.transport == .mtp)
-            Text("Needs adb (USB or wireless debugging). Uses scrcpy-server.").font(.caption).foregroundStyle(.secondary)
+            .disabled(model.selectedDevice == nil || model.selectedDevice?.transport == .mtp)
+            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone, and turn on DroidDeck remote control under Accessibility to tap and type.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
         }
     }
 }
@@ -74,7 +75,8 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
 
     func start(core: DroidDeck?, serial: String) {
         guard let core, session == nil else { return }
-        let opts = MirrorOptions(maxSize: 1920, bitRate: 8_000_000, maxFps: 60, turnScreenOff: false, stayAwake: true, control: true)
+        if serial.hasPrefix("link:") { status = "Approve the screen-capture prompt on the phone…" }
+        let opts = MirrorOptions(maxSize: 1920, bitRate: 8_000_000, maxFps: 60, turnScreenOff: false, stayAwake: true, control: true, camera: false, cameraFacing: "back")
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let s = try core.startMirror(serial: serial, options: opts, sink: self)

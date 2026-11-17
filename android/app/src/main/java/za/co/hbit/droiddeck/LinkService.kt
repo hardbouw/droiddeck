@@ -73,7 +73,6 @@ class LinkService : Service() {
     private var nsdListener: NsdManager.RegistrationListener? = null
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: DroidDeckApp
-    private var clipWatcher: ClipboardLogWatcher? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,7 +86,6 @@ class LinkService : Service() {
         Thread(::serve, "dd-link-server").start()
         registerNsd()
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        clipWatcher = ClipboardLogWatcher(this).also { it.start() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -100,7 +98,6 @@ class LinkService : Service() {
         sessions.forEach { it.close() }
         runCatching { unregisterReceiver(batteryReceiver) }
         nsdListener?.let { runCatching { (getSystemService(NSD_SERVICE) as NsdManager).unregisterService(it) } }
-        clipWatcher?.stop()
         super.onDestroy()
     }
 
@@ -112,6 +109,8 @@ class LinkService : Service() {
     fun refreshNotification() {
         getSystemService(NotificationManager::class.java).notify(1, statusNotification())
     }
+
+    fun currentNotification(): Notification = statusNotification()
 
     private fun statusNotification(): Notification {
         val names = sessions.map { it.name }.distinct()
@@ -180,7 +179,8 @@ class LinkService : Service() {
             val first = Frames.read(input)
             when (first.bodyCase) {
                 Envelope.BodyCase.HELLO -> control(sock, input, first, app.store.nameFor(peer).ifEmpty { first.hello.name })
-                Envelope.BodyCase.BULK_OPEN -> bulk(sock, input, first.bulkOpen)
+                Envelope.BodyCase.BULK_OPEN ->
+                    if (first.bulkOpen.op == BulkOpen.Op.MIRROR) ScreenMirror.run(this, sock, first.bulkOpen) else bulk(sock, input, first.bulkOpen)
                 else -> sock.close()
             }
         } catch (e: Exception) {
@@ -215,7 +215,8 @@ class LinkService : Service() {
         if (NotificationService.instance != null) perms += "notifications"
         if (android.os.Environment.isExternalStorageManager()) perms += "files"
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) perms += "contacts"
-        if (checkSelfPermission(android.Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED) perms += "clipboard-bg"
+        if (RemoteControl.available) perms += "control"
+        perms += "mirror"
         return Hello.newBuilder()
             .setDeviceId(app.store.deviceId)
             .setName(deviceName())
@@ -266,6 +267,10 @@ class LinkService : Service() {
             }.start()
             Envelope.BodyCase.FILE_REQUEST -> reply(s, env, Envelope.newBuilder().setFileReply(FileOps.handle(this, env.fileRequest)))
             Envelope.BodyCase.PHONE_COMMAND -> phoneCommand(env.phoneCommand)
+            Envelope.BodyCase.APPS_REQUEST -> Thread {
+                reply(s, env, Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)))
+            }.start()
+            Envelope.BodyCase.INPUT -> RemoteControl.handle(env.input)
             else -> {}
         }
     }
@@ -484,6 +489,35 @@ object Contacts {
             vcf.append("END:VCARD\r\n")
         }
         return reply.setVcard(vcf.toString()).build()
+    }
+}
+
+/** Installed apps with names and icons (needs QUERY_ALL_PACKAGES). */
+object Apps {
+    private val iconCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
+    fun list(ctx: Context, req: AppsRequest): AppsReply {
+        val pm = ctx.packageManager
+        val reply = AppsReply.newBuilder()
+        for (p in pm.getInstalledPackages(0)) {
+            val ai = p.applicationInfo ?: continue
+            val system = ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+            if (system && !req.includeSystem) continue
+            val b = AppEntry.newBuilder()
+                .setPackage(p.packageName)
+                .setLabel(runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(p.packageName))
+                .setVersionName(p.versionName ?: "")
+                .setVersionCode(p.longVersionCode)
+                .setSystem(system)
+            if (req.icons) {
+                val png = iconCache.getOrPut(p.packageName) {
+                    runCatching { drawableToPng(pm.getApplicationIcon(ai), 64) }.getOrDefault(ByteArray(0))
+                }
+                b.setIconPng(com.google.protobuf.ByteString.copyFrom(png))
+            }
+            reply.addApps(b)
+        }
+        return reply.build()
     }
 }
 

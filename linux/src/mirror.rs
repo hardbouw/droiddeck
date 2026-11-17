@@ -14,10 +14,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-struct Sink {
-    appsrc: gst_app::AppSrc,
-    size: Arc<Mutex<(u32, u32)>>,
-    status: async_channel::Sender<String>,
+pub(crate) struct Sink {
+    pub(crate) appsrc: gst_app::AppSrc,
+    pub(crate) size: Arc<Mutex<(u32, u32)>>,
+    pub(crate) status: async_channel::Sender<String>,
 }
 
 impl MirrorSink for Sink {
@@ -58,7 +58,7 @@ pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
     let start = gtk::Button::with_label(&tr("action.mirror"));
     start.add_css_class("suggested-action");
     let stop = gtk::Button::with_label("Stop");
-    let status = gtk::Label::new(Some("Needs adb (USB or wireless debugging)"));
+    let status = gtk::Label::new(Some("adb: scrcpy-server · Wi-Fi only: approve screen capture on the phone"));
     status.set_hexpand(true);
     status.set_xalign(0.0);
     bar.append(&start);

@@ -126,7 +126,7 @@ struct DeviceDetailSheet: View {
                     HStack {
                         Button("action.open_files") { model.selectedSerial = serial; model.openInFinder() }
                         Button("action.mirror") { openWindow(id: "mirror", value: serial) }
-                            .disabled(d.transport == .link || d.transport == .mtp)
+                            .disabled(d.transport == .mtp)
                         Button("Screenshot") {
                             let dest = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!.path
                             model.run("Screenshot", { try $0.screenshot(serial: serial, destDir: dest) }) { p in
@@ -211,7 +211,7 @@ struct MenuBarContent: View {
         Button("action.clip_push") { model.pushClipboard() }
         Button("action.clip_pull") { model.pullClipboard() }
         Button("action.open_files") { model.openInFinder() }
-        if let d = model.selectedDevice, d.transport == .usb || d.transport == .wifi {
+        if let d = model.selectedDevice, d.transport != .mtp {
             Button("action.mirror") { openWindow(id: "mirror", value: d.serial); NSApp.activate(ignoringOtherApps: true) }
         }
         Divider()

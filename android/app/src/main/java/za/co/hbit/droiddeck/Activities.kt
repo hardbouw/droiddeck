@@ -103,7 +103,12 @@ private fun MainScreen() {
             @Suppress("BatteryLife")
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
         },
-        Perm(R.string.perm_logs, R.string.perm_logs_desc, granted(ctx, Manifest.permission.READ_LOGS) && Settings.canDrawOverlays(ctx), null),
+        Perm(R.string.perm_control, R.string.perm_control_desc, ControlService.instance != null) {
+            ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        },
+        Perm(R.string.perm_overlay, R.string.perm_overlay_desc, Settings.canDrawOverlays(ctx)) {
+            ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+        },
     )
     val desktops = remember(tick) { app.store.desktops() }
     val connected = remember(tick) { LinkService.connectedNames() }
@@ -310,14 +315,13 @@ class ClipboardActivity : Activity() {
                 sent = app.sendClipboardText(item.coerceToText(this)?.toString() ?: "")
             }
         }
-        if (intent?.getBooleanExtra("toast", true) != false && !isLaunchedByWatcher()) {
+        if (intent?.getBooleanExtra("toast", true) != false) {
             Toast.makeText(this, if (sent) R.string.sent else R.string.not_connected, Toast.LENGTH_SHORT).show()
         }
         finish()
         overridePendingTransition(0, 0)
     }
 
-    private fun isLaunchedByWatcher() = intent?.flags?.and(Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0
 }
 
 /** Quick Settings tile "Send clipboard". */

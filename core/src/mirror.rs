@@ -55,21 +55,39 @@ pub struct MirrorOptions {
     pub turn_screen_off: bool,
     pub stay_awake: bool,
     pub control: bool,
+    /// Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
+    pub camera: bool,
+    /// "back" or "front"
+    pub camera_facing: String,
 }
 
 impl Default for MirrorOptions {
     fn default() -> Self {
-        Self { max_size: 1920, bit_rate: 8_000_000, max_fps: 60, turn_screen_off: false, stay_awake: true, control: true }
+        Self { max_size: 1920, bit_rate: 8_000_000, max_fps: 60, turn_screen_off: false, stay_awake: true, control: true, camera: false, camera_facing: "back".into() }
+    }
+}
+
+impl MirrorOptions {
+    /// Settings for using the phone as a webcam.
+    pub fn webcam(facing: &str) -> Self {
+        Self { max_size: 1280, bit_rate: 6_000_000, max_fps: 30, control: false, camera: true, camera_facing: facing.to_string(), ..Default::default() }
     }
 }
 
 pub fn server_args(scid: u32, o: &MirrorOptions) -> String {
+    let source = if o.camera {
+        let facing = if o.camera_facing == "front" { "front" } else { "back" };
+        format!(" video_source=camera camera_facing={facing}")
+    } else {
+        String::new()
+    };
+    let control = o.control && !o.camera;
     format!(
         "CLASSPATH={SERVER_REMOTE} app_process / com.genymobile.scrcpy.Server {SCRCPY_VERSION} scid={scid:08x} log_level=info \
          video=true audio=false control={} tunnel_forward=true video_codec=h264 max_size={} video_bit_rate={} max_fps={} \
          stay_awake={} clipboard_autosync=false power_off_on_close=false cleanup=true \
-         send_device_meta=true send_frame_meta=true send_dummy_byte=true send_stream_meta=true",
-        o.control, o.max_size, o.bit_rate, o.max_fps, o.stay_awake
+         send_device_meta=true send_frame_meta=true send_dummy_byte=true send_stream_meta=true{source}",
+        control, o.max_size, o.bit_rate, o.max_fps, o.stay_awake
     )
 }
 
@@ -264,6 +282,9 @@ pub struct MirrorSession {
     height: AtomicU32,
     clip_seq: Mutex<u64>,
     pub serial: String,
+    /// Set for Wi-Fi mirroring through the companion app (input goes to its
+    /// AccessibilityService instead of scrcpy).
+    link: Option<Arc<crate::link::LinkConn>>,
 }
 
 impl MirrorSession {
@@ -305,7 +326,7 @@ impl MirrorSession {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let control = if opts.control { Some(adb.open_service(serial, &socket)?) } else { None };
+        let control = if opts.control && !opts.camera { Some(adb.open_service(serial, &socket)?) } else { None };
         let mut name = [0u8; 64];
         video.read_exact(&mut name)?;
         let device_name = String::from_utf8_lossy(&name).trim_end_matches('\0').to_string();
@@ -327,6 +348,7 @@ impl MirrorSession {
             height: AtomicU32::new(0),
             clip_seq: Mutex::new(1),
             serial: serial.to_string(),
+            link: None,
         });
         sink.on_started(device_name, codec_id);
         // Drain device messages (clipboard etc.) from the control socket.
@@ -345,7 +367,56 @@ impl MirrorSession {
         Ok(session)
     }
 
-    fn video_loop(&self, video: &mut TcpStream, sink: &dyn MirrorSink) -> String {
+    /// Mirror over the companion link (no adb): the phone asks for screen-capture
+    /// consent, then streams H.264 in the same framing as scrcpy-server.
+    pub fn start_link(conn: Arc<crate::link::LinkConn>, identity: &crate::link::tls::Identity, serial: &str, opts: MirrorOptions, sink: Arc<dyn MirrorSink>) -> Result<Arc<Self>> {
+        use crate::link::{connect_tls, pb, read_frame, write_frame, Body};
+        let (mut s, _) = connect_tls(conn.addr, identity, vec![conn.peer_fingerprint.clone()], Duration::from_secs(10))?;
+        let open = pb::BulkOpen { op: pb::bulk_open::Op::Mirror as i32, path: String::new(), size: opts.max_size as u64, mtime: opts.bit_rate as i64 };
+        write_frame(&mut s, &pb::Envelope { id: 1, reply_to: 0, body: Some(Body::BulkOpen(open)) })?;
+        // The user has up to 90 s to accept the screen-capture prompt on the phone.
+        s.sock.set_read_timeout(Some(Duration::from_secs(95))).ok();
+        let reply = read_frame(&mut s)?;
+        match reply.body {
+            Some(Body::FileReply(r)) if r.ok => {}
+            Some(Body::FileReply(r)) => return Err(CoreError::device(r.error)),
+            _ => return Err(CoreError::link("unexpected mirror reply")),
+        }
+        let mut codec = [0u8; 4];
+        s.read_exact(&mut codec)?;
+        s.sock.set_read_timeout(Some(Duration::from_secs(30))).ok();
+        let session = Arc::new(Self {
+            control: Mutex::new(None),
+            video: Mutex::new(s.sock.try_clone().ok()),
+            shell: Mutex::new(None),
+            stopped: Arc::new(AtomicBool::new(false)),
+            width: AtomicU32::new(0),
+            height: AtomicU32::new(0),
+            clip_seq: Mutex::new(1),
+            serial: serial.to_string(),
+            link: Some(conn.clone()),
+        });
+        let name = if conn.hello.name.is_empty() { conn.hello.model.clone() } else { conn.hello.name.clone() };
+        sink.on_started(name, u32::from_be_bytes(codec));
+        let me = Arc::clone(&session);
+        std::thread::Builder::new().name("dd-mirror-link".into()).spawn(move || {
+            let reason = me.video_loop(&mut s, &*sink);
+            me.stop();
+            sink.on_stopped(reason);
+        })?;
+        Ok(session)
+    }
+
+    fn input(&self, ev: crate::link::pb::InputEvent) -> Result<()> {
+        let l = self.link.as_ref().ok_or_else(|| CoreError::device("no link"))?;
+        l.send(crate::link::Body::Input(ev))
+    }
+
+    fn link_input(&self, kind: crate::link::pb::input_event::Kind) -> crate::link::pb::InputEvent {
+        crate::link::pb::InputEvent { kind: kind as i32, width: self.video_width(), height: self.video_height(), ..Default::default() }
+    }
+
+    fn video_loop(&self, video: &mut dyn Read, sink: &dyn MirrorSink) -> String {
         let mut h = [0u8; 12];
         loop {
             if self.stopped.load(Ordering::SeqCst) {
@@ -387,12 +458,24 @@ impl MirrorSession {
     pub fn video_height(&self) -> u32 {
         self.height.load(Ordering::SeqCst)
     }
+    /// True when mirroring over the companion link (Wi-Fi, no adb).
+    pub fn is_link(&self) -> bool {
+        self.link.is_some()
+    }
+
     pub fn is_running(&self) -> bool {
         !self.stopped.load(Ordering::SeqCst)
     }
 
     /// Touch/mouse in video pixel coordinates. action: 0 down, 1 up, 2 move.
     pub fn touch(&self, action: u8, x: i32, y: i32, buttons: i32) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Touch);
+            ev.action = action as u32;
+            ev.x = x;
+            ev.y = y;
+            return self.input(ev);
+        }
         let (w, h) = (self.video_width() as u16, self.video_height() as u16);
         let pressure = if action == msg::TOUCH_UP { 0.0 } else { 1.0 };
         let action_button = if action == msg::TOUCH_MOVE { 0 } else { msg::BUTTON_PRIMARY };
@@ -400,17 +483,54 @@ impl MirrorSession {
     }
 
     pub fn scroll(&self, x: i32, y: i32, dx: f32, dy: f32) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Scroll);
+            ev.x = x;
+            ev.y = y;
+            ev.dx = dx.clamp(-3.0, 3.0);
+            ev.dy = dy.clamp(-3.0, 3.0);
+            return self.input(ev);
+        }
         let (w, h) = (self.video_width() as u16, self.video_height() as u16);
         self.send_raw(&msg::scroll(x, y, w, h, dx, dy, 0))
     }
 
     /// action: 0 down, 1 up
     pub fn key(&self, action: u8, keycode: i32, meta: i32) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            // The accessibility service acts on whole key presses; send on key-down only.
+            if action != msg::KEY_DOWN {
+                return Ok(());
+            }
+            let name = match keycode {
+                66 => "enter",
+                67 => "backspace",
+                112 => "delete",
+                111 => "escape",
+                4 => "back",
+                3 => "home",
+                187 => "app_switch",
+                _ => return Ok(()),
+            };
+            return self.press(name.to_string());
+        }
         self.send_raw(&msg::keycode(action, keycode, 0, meta))
     }
 
     /// Press + release a named key ("home", "back", "app_switch", …).
     pub fn press(&self, name: String) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            use crate::link::pb::input_event::Kind;
+            let global = matches!(name.as_str(), "back" | "home" | "app_switch" | "notifications" | "quick_settings" | "power" | "lock" | "screenshot");
+            if name.starts_with("volume_") {
+                let delta = if name == "volume_up" { 1 } else { -1 };
+                let l = self.link.as_ref().unwrap();
+                return l.send(crate::link::Body::Volume(crate::link::pb::VolumeCommand { stream: 0, level: -1, delta, mute: false }));
+            }
+            let mut ev = self.link_input(if global { Kind::Global } else { Kind::Key });
+            ev.name = name;
+            return self.input(ev);
+        }
         if name == "back" {
             self.send_raw(&msg::back_or_screen_on(msg::KEY_DOWN))?;
             return self.send_raw(&msg::back_or_screen_on(msg::KEY_UP));
@@ -421,11 +541,23 @@ impl MirrorSession {
     }
 
     pub fn text(&self, text: String) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Text);
+            ev.text = text;
+            return self.input(ev);
+        }
         self.send_raw(&msg::text(&text))
     }
 
     /// Put text on the phone clipboard and optionally paste it.
     pub fn paste(&self, text: String, paste: bool) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            if !paste {
+                let l = self.link.as_ref().unwrap();
+                return l.send(crate::link::Body::Clipboard(crate::link::pb::ClipboardUpdate { text, image_png: vec![], ts: crate::db::now_ms() }));
+            }
+            return self.text(text);
+        }
         let seq = {
             let mut s = self.clip_seq.lock().unwrap();
             *s += 1;
@@ -435,14 +567,23 @@ impl MirrorSession {
     }
 
     pub fn display_power(&self, on: bool) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            return Err(CoreError::unsupported("turning the screen off needs adb"));
+        }
         self.send_raw(&msg::set_display_power(on))
     }
 
     pub fn notifications_panel(&self) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            return self.press("notifications".into());
+        }
         self.send_raw(&msg::expand_notifications())
     }
 
     pub fn rotate(&self) -> std::result::Result<(), CoreError> {
+        if self.link.is_some() {
+            return Err(CoreError::unsupported("rotating needs adb"));
+        }
         self.send_raw(&msg::rotate())
     }
 
@@ -551,5 +692,9 @@ mod tests {
         let a = server_args(0xabc, &MirrorOptions::default());
         assert!(a.contains("Server 5.0.1 scid=00000abc"));
         assert!(a.contains("send_stream_meta=true"));
+        assert!(!a.contains("video_source"));
+        let w = server_args(1, &MirrorOptions::webcam("front"));
+        assert!(w.contains("video_source=camera camera_facing=front"));
+        assert!(w.contains("control=false"));
     }
 }

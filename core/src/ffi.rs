@@ -228,8 +228,31 @@ struct EditWatch {
 }
 
 struct Mount {
-    server: WebDavServer,
+    server: Option<WebDavServer>,
     mount_point: String,
+    /// Held only to keep the FUSE session alive; dropping it unmounts.
+    #[cfg(all(target_os = "linux", feature = "fuse"))]
+    #[allow(dead_code)]
+    fuse: Option<crate::fusefs::FuseMount>,
+}
+
+impl Mount {
+    fn dav(server: WebDavServer, mount_point: String) -> Self {
+        Mount {
+            server: Some(server),
+            mount_point,
+            #[cfg(all(target_os = "linux", feature = "fuse"))]
+            fuse: None,
+        }
+    }
+    fn url(&self) -> String {
+        self.server.as_ref().map(|s| s.url()).unwrap_or_else(|| format!("file://{}", self.mount_point))
+    }
+    fn stop(&self) {
+        if let Some(s) = &self.server {
+            s.stop();
+        }
+    }
 }
 
 pub(crate) struct Inner {
@@ -809,8 +832,10 @@ impl DroidDeck {
             w.stop.store(true, Ordering::SeqCst);
         }
         for (_, m) in inner.mounts.lock().unwrap().drain() {
-            let _ = webdav::unmount(&m.mount_point);
-            m.server.stop();
+            if m.server.is_some() {
+                let _ = webdav::unmount(&m.mount_point);
+            }
+            m.stop();
         }
         if let Some(p) = inner.pairing.lock().unwrap().take() {
             p.stop();
@@ -1016,17 +1041,34 @@ impl DroidDeck {
         }
     }
 
-    /// Serve the phone over WebDAV and mount it in Finder / Nautilus.
+    /// Mount the phone in Finder / Nautilus. Fedora: native FUSE mount at
+    /// ~/DroidDeck/<name> (setting `mount_mode` = "webdav" forces GVfs WebDAV);
+    /// macOS: WebDAV via mount_webdav.
     pub fn mount(&self, serial: String) -> std::result::Result<MountInfo, CoreError> {
         if let Some(m) = self.inner.mounts.lock().unwrap().get(&serial) {
-            return Ok(MountInfo { device: serial.clone(), url: m.server.url(), mount_point: m.mount_point.clone() });
+            return Ok(MountInfo { device: serial.clone(), url: m.url(), mount_point: m.mount_point.clone() });
         }
         let name = self.inner.device_name(&serial);
         let provider = Arc::new(DeviceFsProvider { inner: Arc::downgrade(&self.inner), serial: serial.clone() });
+        #[cfg(all(target_os = "linux", feature = "fuse"))]
+        {
+            if self.inner.db.get_setting("mount_mode").as_deref() != Some("webdav") {
+                match crate::fusefs::mount(provider.clone(), &name, self.inner.data_dir.join("fuse-cache")) {
+                    Ok(fm) => {
+                        let mp = fm.mount_point.to_string_lossy().into_owned();
+                        let m = Mount { server: None, mount_point: mp.clone(), fuse: Some(fm) };
+                        let url = m.url();
+                        self.inner.mounts.lock().unwrap().insert(serial.clone(), m);
+                        return Ok(MountInfo { device: serial, url, mount_point: mp });
+                    }
+                    Err(e) => log::warn!("FUSE mount failed, using WebDAV: {e}"),
+                }
+            }
+        }
         let server = WebDavServer::start(provider, 0, &name)?;
         let url = server.url();
         let mp = webdav::mount(&url, &name)?;
-        self.inner.mounts.lock().unwrap().insert(serial.clone(), Mount { server, mount_point: mp.clone() });
+        self.inner.mounts.lock().unwrap().insert(serial.clone(), Mount::dav(server, mp.clone()));
         Ok(MountInfo { device: serial, url, mount_point: mp })
     }
 
@@ -1036,21 +1078,21 @@ impl DroidDeck {
         let provider = Arc::new(DeviceFsProvider { inner: Arc::downgrade(&self.inner), serial: serial.clone() });
         let server = WebDavServer::start(provider, 0, &name)?;
         let url = server.url();
-        self.inner.mounts.lock().unwrap().insert(serial, Mount { server, mount_point: String::new() });
+        self.inner.mounts.lock().unwrap().insert(serial, Mount::dav(server, String::new()));
         Ok(url)
     }
 
     pub fn unmount(&self, serial: String) {
         if let Some(m) = self.inner.mounts.lock().unwrap().remove(&serial) {
-            if !m.mount_point.is_empty() {
+            if m.server.is_some() && !m.mount_point.is_empty() {
                 let _ = webdav::unmount(&m.mount_point);
             }
-            m.server.stop();
+            m.stop();
         }
     }
 
     pub fn mounts(&self) -> Vec<MountInfo> {
-        self.inner.mounts.lock().unwrap().iter().map(|(k, m)| MountInfo { device: k.clone(), url: m.server.url(), mount_point: m.mount_point.clone() }).collect()
+        self.inner.mounts.lock().unwrap().iter().map(|(k, m)| MountInfo { device: k.clone(), url: m.url(), mount_point: m.mount_point.clone() }).collect()
     }
 
     // ---------- clipboard ----------
@@ -1192,8 +1234,35 @@ impl DroidDeck {
         r
     }
 
+    /// Installed apps. Names and icons come from the companion app when it is
+    /// connected; without adb (Wi-Fi only) the companion's list is used.
     pub fn list_apps(&self, serial: String, include_system: bool) -> std::result::Result<Vec<AppInfo>, CoreError> {
-        apps::list_apps(&self.inner.adb, &serial, include_system)
+        let companion: Vec<AppInfo> = match self.inner.link_request(&serial, Body::AppsRequest(pb::AppsRequest { include_system, icons: true }), Duration::from_secs(60)) {
+            Ok(env) => match env.body {
+                Some(Body::AppsReply(r)) => r
+                    .apps
+                    .into_iter()
+                    .map(|a| AppInfo {
+                        package: a.package,
+                        label: a.label,
+                        apk_path: String::new(),
+                        version_code: if a.version_code > 0 { a.version_code.to_string() } else { String::new() },
+                        version_name: a.version_name,
+                        system: a.system,
+                        icon_png: a.icon_png,
+                    })
+                    .collect(),
+                _ => vec![],
+            },
+            Err(_) => vec![],
+        };
+        if self.inner.adb_ready(&serial) {
+            Ok(apps::merge_labels(apps::list_apps(&self.inner.adb, &serial, include_system)?, companion))
+        } else if !companion.is_empty() {
+            Ok(apps::merge_labels(vec![], companion))
+        } else {
+            Err(CoreError::device(format!("{serial} is not connected")))
+        }
     }
 
     pub fn uninstall_app(&self, serial: String, package: String) -> std::result::Result<(), CoreError> {
@@ -1360,11 +1429,9 @@ impl DroidDeck {
             &serial,
             &format!("am start -a android.intent.action.VIEW -d {} -n {}/.PairActivity", crate::adb::proto::shell_quote(&uri), crate::link::manager::COMPANION_PACKAGE),
         )?;
-        // Background clipboard + opening links from the desktop: READ_LOGS lets the
-        // companion notice clipboard changes, and "display over other apps" lets it
-        // briefly show the invisible activity that reads the clipboard.
+        // "Display over other apps" lets Wi-Fi mirroring and links from the desktop
+        // start on the phone without tapping a notification first.
         let pkg = crate::link::manager::COMPANION_PACKAGE;
-        let _ = self.inner.adb.shell(&serial, &format!("pm grant {pkg} android.permission.READ_LOGS"));
         let _ = self.inner.adb.shell(&serial, &format!("appops set {pkg} SYSTEM_ALERT_WINDOW allow"));
         Ok(PairingTicket { uri, ..ticket })
     }
@@ -1484,10 +1551,24 @@ impl DroidDeck {
     // ---------- mirroring ----------
 
     pub fn start_mirror(&self, serial: String, options: MirrorOptions, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
-        if !self.inner.adb_ready(&serial) {
-            return Err(CoreError::device("mirroring needs adb (USB or wireless debugging)"));
+        if self.inner.adb_ready(&serial) {
+            return MirrorSession::start(&self.inner.adb, &serial, options, sink);
         }
-        MirrorSession::start(&self.inner.adb, &serial, options, sink)
+        // No adb: mirror through the companion (screen capture + accessibility control).
+        let conn = self
+            .inner
+            .link()
+            .and_then(|l| l.conn_for_serial(&serial))
+            .ok_or_else(|| CoreError::device("mirroring needs adb or the companion app"))?;
+        MirrorSession::start_link(conn, &self.inner.identity, &serial, options, sink)
+    }
+
+    /// Phone camera as a video stream (for the Fedora webcam). Needs adb and Android 12+.
+    pub fn start_camera(&self, serial: String, facing: String, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
+        if !self.inner.adb_ready(&serial) {
+            return Err(CoreError::device("the webcam needs adb (USB or wireless debugging)"));
+        }
+        MirrorSession::start(&self.inner.adb, &serial, MirrorOptions::webcam(&facing), sink)
     }
 
     // ---------- folder sync ----------
