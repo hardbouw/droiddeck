@@ -1,0 +1,460 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0512FAAE77CBBD8C02935EC4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 08AC20722BCB910CA03C71A3 /* Assets.xcassets */; };
+		27BE95D9650D7BE62AEE4DEC /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */; };
+		2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */; };
+		3240E17BF0555D969106F54B /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3661F59AF8F4234D31757C11 /* FilesView.swift */; };
+		652BA11A24A5907F9DA7C93D /* DevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EA4003681CFD61747001164 /* DevicesView.swift */; };
+		68B87B4158E1F195529900FB /* MirrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F3647B0DA070AC94162F7F3 /* MirrorView.swift */; };
+		834505A15AA5E06D59500B3A /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BFA8B1A24238E410D6241B /* Notifier.swift */; };
+		894586217E94E390D60C3653 /* PhotosView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7172F88E617B747F5120AD27 /* PhotosView.swift */; };
+		C2131F656949EF8FCFCF22C1 /* ManageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35698B6B223866C77A9385DC /* ManageViews.swift */; };
+		D6F411BDBBD8E80E04603AB6 /* droiddeck_core.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3C564E6B2AC3B025F81EA03 /* droiddeck_core.swift */; };
+		DDBD7B5F2015F9BCDD1937C3 /* HotKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */; };
+		E13A01F1DD63368571E9C47F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A6DC9373ABA7D18AF66E47 /* ContentView.swift */; };
+		E13D3904E71395B344BDD1EB /* DroidDeckApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */; };
+		E365D5435199B95B4A1DB8F0 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9595D5EEC01F3E05BCFF150 /* AppModel.swift */; };
+		EA71C672CAFA9EBCF2C21FBD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45E75FBB150566D773C5CB9 /* SettingsView.swift */; };
+		F8CC1CFFB98C0BA84D552C4B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 382F4155BA6C9B08FC677FDF /* Localizable.strings */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		08AC20722BCB910CA03C71A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		182FC33FE31AD6060859771E /* af */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = af; path = af.lproj/Localizable.strings; sourceTree = "<group>"; };
+		1F3647B0DA070AC94162F7F3 /* MirrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorView.swift; sourceTree = "<group>"; };
+		234EF5C7B30E20995AA42D1B /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
+		35698B6B223866C77A9385DC /* ManageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageViews.swift; sourceTree = "<group>"; };
+		3661F59AF8F4234D31757C11 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
+		388DFB90170676CC42AAD7EE /* DroidDeck.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DroidDeck.entitlements; sourceTree = "<group>"; };
+		39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
+		3EA4003681CFD61747001164 /* DevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesView.swift; sourceTree = "<group>"; };
+		42BFA8B1A24238E410D6241B /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
+		6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidDeckApp.swift; sourceTree = "<group>"; };
+		7172F88E617B747F5120AD27 /* PhotosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosView.swift; sourceTree = "<group>"; };
+		ABA0BA277C35E96C82B21681 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BE1DDB44A9C2AB88E1D9E589 /* DroidDeck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DroidDeck.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardView.swift; sourceTree = "<group>"; };
+		C3C564E6B2AC3B025F81EA03 /* droiddeck_core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = droiddeck_core.swift; sourceTree = "<group>"; };
+		C9595D5EEC01F3E05BCFF150 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		D45E75FBB150566D773C5CB9 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		D7A6DC9373ABA7D18AF66E47 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		4BA0CF42949DA8C123D687A6 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */,
+				D7A6DC9373ABA7D18AF66E47 /* ContentView.swift */,
+				3EA4003681CFD61747001164 /* DevicesView.swift */,
+				3661F59AF8F4234D31757C11 /* FilesView.swift */,
+				35698B6B223866C77A9385DC /* ManageViews.swift */,
+				1F3647B0DA070AC94162F7F3 /* MirrorView.swift */,
+				39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */,
+				7172F88E617B747F5120AD27 /* PhotosView.swift */,
+				D45E75FBB150566D773C5CB9 /* SettingsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		AD8B31AE72F20491E639D389 /* Generated */ = {
+			isa = PBXGroup;
+			children = (
+				C3C564E6B2AC3B025F81EA03 /* droiddeck_core.swift */,
+			);
+			path = Generated;
+			sourceTree = "<group>";
+		};
+		B69E2DBFBE0113D031A6B851 /* DroidDeck */ = {
+			isa = PBXGroup;
+			children = (
+				C9595D5EEC01F3E05BCFF150 /* AppModel.swift */,
+				08AC20722BCB910CA03C71A3 /* Assets.xcassets */,
+				388DFB90170676CC42AAD7EE /* DroidDeck.entitlements */,
+				6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */,
+				34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */,
+				ABA0BA277C35E96C82B21681 /* Info.plist */,
+				42BFA8B1A24238E410D6241B /* Notifier.swift */,
+				382F4155BA6C9B08FC677FDF /* Localizable.strings */,
+				4BA0CF42949DA8C123D687A6 /* Views */,
+			);
+			path = DroidDeck;
+			sourceTree = "<group>";
+		};
+		BD84F795D931A156D6088A8A = {
+			isa = PBXGroup;
+			children = (
+				B69E2DBFBE0113D031A6B851 /* DroidDeck */,
+				AD8B31AE72F20491E639D389 /* Generated */,
+				FFC1CD5DDB2FFF01D91F45A3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FFC1CD5DDB2FFF01D91F45A3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BE1DDB44A9C2AB88E1D9E589 /* DroidDeck.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9F39B715013FAF801DB3AA7C /* DroidDeck */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6EE407406F5A45B5AF7FE855 /* Build configuration list for PBXNativeTarget "DroidDeck" */;
+			buildPhases = (
+				68CBD08B170641374B956DFD /* Build Rust core */,
+				23FC9F144B750D57EB9ECBFE /* Sources */,
+				C4DAC38DF19005FE3A0E5A71 /* Resources */,
+				29137B338C7C708C231116D5 /* Bundle adb and scrcpy-server */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DroidDeck;
+			packageProductDependencies = (
+			);
+			productName = DroidDeck;
+			productReference = BE1DDB44A9C2AB88E1D9E589 /* DroidDeck.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		415AB059DF97AA8B6B619C36 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					9F39B715013FAF801DB3AA7C = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 0A4ACFF6826678C9AF1F0ACD /* Build configuration list for PBXProject "DroidDeck" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				af,
+				en,
+			);
+			mainGroup = BD84F795D931A156D6088A8A;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FFC1CD5DDB2FFF01D91F45A3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9F39B715013FAF801DB3AA7C /* DroidDeck */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C4DAC38DF19005FE3A0E5A71 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0512FAAE77CBBD8C02935EC4 /* Assets.xcassets in Resources */,
+				F8CC1CFFB98C0BA84D552C4B /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		29137B338C7C708C231116D5 /* Bundle adb and scrcpy-server */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle adb and scrcpy-server";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nV=\"$PROJECT_DIR/../vendor\"\nif [ -x \"$V/platform-tools/adb\" ]; then\n  mkdir -p \"$RES/platform-tools\"\n  cp -f \"$V/platform-tools/adb\" \"$RES/platform-tools/adb\"\n  cp -f \"$V/platform-tools/NOTICE.txt\" \"$RES/platform-tools/NOTICE.txt\" 2>/dev/null || true\nelse\n  echo \"warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh\"\nfi\nif [ -f \"$V/scrcpy-server\" ]; then\n  cp -f \"$V/scrcpy-server\" \"$RES/scrcpy-server\"\nelse\n  echo \"warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh\"\nfi\n";
+		};
+		68CBD08B170641374B956DFD /* Build Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/../scripts/build-core-mac.sh\" release\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		23FC9F144B750D57EB9ECBFE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E365D5435199B95B4A1DB8F0 /* AppModel.swift in Sources */,
+				2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */,
+				E13A01F1DD63368571E9C47F /* ContentView.swift in Sources */,
+				652BA11A24A5907F9DA7C93D /* DevicesView.swift in Sources */,
+				E13D3904E71395B344BDD1EB /* DroidDeckApp.swift in Sources */,
+				3240E17BF0555D969106F54B /* FilesView.swift in Sources */,
+				DDBD7B5F2015F9BCDD1937C3 /* HotKeys.swift in Sources */,
+				C2131F656949EF8FCFCF22C1 /* ManageViews.swift in Sources */,
+				68B87B4158E1F195529900FB /* MirrorView.swift in Sources */,
+				27BE95D9650D7BE62AEE4DEC /* NotificationsView.swift in Sources */,
+				834505A15AA5E06D59500B3A /* Notifier.swift in Sources */,
+				894586217E94E390D60C3653 /* PhotosView.swift in Sources */,
+				EA71C672CAFA9EBCF2C21FBD /* SettingsView.swift in Sources */,
+				D6F411BDBBD8E80E04603AB6 /* droiddeck_core.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		382F4155BA6C9B08FC677FDF /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				182FC33FE31AD6060859771E /* af */,
+				234EF5C7B30E20995AA42D1B /* en */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		274E80F702F61F883684AAFA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = DroidDeck/DroidDeck.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/Generated";
+				INFOPLIST_FILE = DroidDeck/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/../target/mac";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				OTHER_LDFLAGS = "-ldroiddeck_core -framework Security -framework SystemConfiguration -framework CoreFoundation";
+				PRODUCT_BUNDLE_IDENTIFIER = za.co.hbit.droiddeck.mac;
+				PRODUCT_NAME = DroidDeck;
+				SDKROOT = macosx;
+				SWIFT_INCLUDE_PATHS = "$(PROJECT_DIR)/Generated";
+			};
+			name = Debug;
+		};
+		2992447B2CC111B22868B97A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		2B982F4A8DEE8CD341E5DB2F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = DroidDeck/DroidDeck.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/Generated";
+				INFOPLIST_FILE = DroidDeck/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/../target/mac";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				OTHER_LDFLAGS = "-ldroiddeck_core -framework Security -framework SystemConfiguration -framework CoreFoundation";
+				PRODUCT_BUNDLE_IDENTIFIER = za.co.hbit.droiddeck.mac;
+				PRODUCT_NAME = DroidDeck;
+				SDKROOT = macosx;
+				SWIFT_INCLUDE_PATHS = "$(PROJECT_DIR)/Generated";
+			};
+			name = Release;
+		};
+		E953F66A67DC4EC3E19A3E50 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0A4ACFF6826678C9AF1F0ACD /* Build configuration list for PBXProject "DroidDeck" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E953F66A67DC4EC3E19A3E50 /* Debug */,
+				2992447B2CC111B22868B97A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6EE407406F5A45B5AF7FE855 /* Build configuration list for PBXNativeTarget "DroidDeck" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				274E80F702F61F883684AAFA /* Debug */,
+				2B982F4A8DEE8CD341E5DB2F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 415AB059DF97AA8B6B619C36 /* Project object */;
+}

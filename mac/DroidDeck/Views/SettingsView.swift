@@ -1,0 +1,127 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var language = "system"
+    @State private var clipAuto = true
+    @State private var notifHistory = true
+    @State private var pairings: [LinkStatus] = []
+    @State private var wifiHost = ""
+    @State private var wifiCode = ""
+    @State private var mtpFound: [DeviceInfo] = []
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Picker("label.language", selection: $language) {
+                    Text("System").tag("system")
+                    Text("English").tag("en")
+                    Text("Afrikaans").tag("af")
+                }
+                .onChange(of: language) { _, v in
+                    try? model.core?.setSetting(key: "language", value: v == "system" ? "" : v)
+                    if v == "system" {
+                        UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+                    } else {
+                        UserDefaults.standard.set([v], forKey: "AppleLanguages")
+                    }
+                    model.flash("Restart DroidDeck to apply the language")
+                }
+                Toggle("label.clip_auto", isOn: $clipAuto).onChange(of: clipAuto) { _, v in model.core?.setClipAutoSync(on: v) }
+                Toggle("label.notif_history", isOn: $notifHistory).onChange(of: notifHistory) { _, v in try? model.core?.setSetting(key: "notif_history", value: v ? "1" : "0") }
+            }
+
+            Section("label.link") {
+                HStack {
+                    Button("action.pair") { model.startPairing() }
+                    if let d = model.selectedDevice, d.transport == .usb {
+                        Button("Pair \(d.name) over USB") { model.startPairing(usbSerial: d.serial) }
+                    }
+                    Spacer()
+                    Text("This Mac: \(model.core?.desktopFingerprint() ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+                ForEach(pairings, id: \.deviceId) { p in
+                    HStack {
+                        Circle().fill(p.connected ? .green : .gray).frame(width: 8)
+                        VStack(alignment: .leading) {
+                            Text(p.name)
+                            Text("\(p.connected ? (p.viaUsb ? "USB" : "Wi-Fi") + " · " + p.address : (p.lastError.isEmpty ? "not connected" : p.lastError)) · cert \(p.fingerprint)")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if !p.permissions.isEmpty {
+                                Text("Phone allows: \(p.permissions.joined(separator: ", "))").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Unpair", role: .destructive) { try? model.core?.unpair(deviceId: p.deviceId); reload() }
+                    }
+                }
+                Button("action.refresh") { reload() }
+            }
+
+            Section("Wireless adb") {
+                HStack {
+                    TextField("host:port", text: $wifiHost)
+                    TextField("pairing code", text: $wifiCode).frame(width: 120)
+                    Button("Pair") {
+                        let h = wifiHost, c = wifiCode
+                        model.run("Wireless pair", { try $0.wirelessPair(hostPort: h, code: c) }) { model.flash($0) }
+                    }
+                    Button("Connect") {
+                        let h = wifiHost
+                        model.run("Wireless connect", { try $0.wirelessConnect(hostPort: h) }) { model.flash($0) }
+                    }
+                }
+                Text("On the phone: Developer options › Wireless debugging › Pair device with pairing code. DroidDeck reconnects automatically after sleep.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Reconnect now") {
+                    model.run("Wireless", { $0.wirelessReconnect() }) { r in model.flash(r.isEmpty ? "No wireless phones found" : r.joined(separator: "\n")) }
+                }
+            }
+
+            Section("MTP devices") {
+                HStack {
+                    Text(model.core?.mtpAvailable() == true ? "libmtp found" : "libmtp not installed (brew install libmtp)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Scan USB for MTP devices") {
+                        model.run("MTP", { try $0.mtpScan() }) { mtpFound = $0; model.flash("\($0.count) MTP device(s)") }
+                    }
+                    .disabled(model.core?.mtpAvailable() != true)
+                }
+                Text("Android phones should stay in USB debugging (adb) mode; ADB and MTP can't share the USB connection.").font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Diagnostics") {
+                HStack {
+                    Button("action.diagnostics") {
+                        let p = NSSavePanel()
+                        p.nameFieldStringValue = "DroidDeck-diagnostics.txt"
+                        if p.runModal() == .OK, let u = p.url {
+                            model.run("Diagnostics", { try $0.exportDiagnostics(path: u.path) }) { path in
+                                NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+                            }
+                        }
+                    }
+                    Button("Open data folder") { if let d = model.core?.dataDir() { NSWorkspace.shared.open(URL(fileURLWithPath: d)) } }
+                }
+                Text("Core \(model.core?.version() ?? "?") · adb: \(model.core?.adbPath() ?? "?")").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Text("Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            clipAuto = model.core?.clipAutoSync() ?? true
+            notifHistory = model.core?.getSetting(key: "notif_history") != "0"
+            let l = model.core?.getSetting(key: "language") ?? ""
+            language = l.isEmpty ? "system" : l
+            reload()
+        }
+    }
+
+    func reload() {
+        let core = model.core
+        DispatchQueue.global().async {
+            let s = core?.linkStatus() ?? []
+            DispatchQueue.main.async { pairings = s }
+        }
+    }
+}

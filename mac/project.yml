@@ -1,0 +1,64 @@
+# Generate the Xcode project with: cd mac && xcodegen
+# (the generated DroidDeck.xcodeproj is committed so xcodebuild works without XcodeGen)
+name: DroidDeck
+options:
+  bundleIdPrefix: za.co.hbit
+  deploymentTarget:
+    macOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "27.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DroidDeck:
+    type: application
+    platform: macOS
+    sources:
+      - path: DroidDeck
+      - path: Generated/droiddeck_core.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: za.co.hbit.droiddeck.mac
+        PRODUCT_NAME: DroidDeck
+        INFOPLIST_FILE: DroidDeck/Info.plist
+        CODE_SIGN_ENTITLEMENTS: DroidDeck/DroidDeck.entitlements
+        # "Sign to Run Locally". Switch to your free personal team in Xcode if you prefer.
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_INCLUDE_PATHS: $(PROJECT_DIR)/Generated
+        HEADER_SEARCH_PATHS: $(PROJECT_DIR)/Generated
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/../target/mac
+        OTHER_LDFLAGS: -ldroiddeck_core -framework Security -framework SystemConfiguration -framework CoreFoundation
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LOCALIZATION_PREFERS_STRING_CATALOGS: NO
+        DEAD_CODE_STRIPPING: YES
+    preBuildScripts:
+      - name: Build Rust core
+        basedOnDependencyAnalysis: false
+        script: |
+          "$PROJECT_DIR/../scripts/build-core-mac.sh" release
+    postBuildScripts:
+      - name: Bundle adb and scrcpy-server
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          RES="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          V="$PROJECT_DIR/../vendor"
+          if [ -x "$V/platform-tools/adb" ]; then
+            mkdir -p "$RES/platform-tools"
+            cp -f "$V/platform-tools/adb" "$RES/platform-tools/adb"
+            cp -f "$V/platform-tools/NOTICE.txt" "$RES/platform-tools/NOTICE.txt" 2>/dev/null || true
+          else
+            echo "warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh"
+          fi
+          if [ -f "$V/scrcpy-server" ]; then
+            cp -f "$V/scrcpy-server" "$RES/scrcpy-server"
+          else
+            echo "warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh"
+          fi
