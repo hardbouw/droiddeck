@@ -10,6 +10,8 @@
 mod pages;
 #[cfg(feature = "mirror")]
 mod mirror;
+#[cfg(feature = "mirror")]
+mod webcam;
 
 use adw::prelude::*;
 use droiddeck_core::db::{ClipEntry, Pairing};
