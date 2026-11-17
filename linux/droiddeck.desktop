@@ -1,0 +1,32 @@
+[Desktop Entry]
+Type=Application
+Name=DroidDeck
+Name[af]=DroidDeck
+Comment=Your Android phone on this computer: files, clipboard, notifications, mirroring
+Comment[af]=Jou Android-foon op hierdie rekenaar: lêers, knipbord, kennisgewings, spieëling
+Exec=droiddeck %F
+TryExec=droiddeck
+Icon=za.co.hbit.droiddeck
+Terminal=false
+Categories=Utility;GTK;
+Keywords=android;phone;adb;mtp;clipboard;
+StartupNotify=true
+DBusActivatable=false
+X-GNOME-UsesNotifications=true
+MimeType=application/vnd.android.package-archive;
+Actions=send;push-clipboard;pull-clipboard;
+
+[Desktop Action send]
+Name=Send file to phone…
+Name[af]=Stuur lêer na foon…
+Exec=droiddeck --send %F
+
+[Desktop Action push-clipboard]
+Name=Push clipboard to phone
+Name[af]=Stuur knipbord na foon
+Exec=droiddeck --push-clipboard
+
+[Desktop Action pull-clipboard]
+Name=Pull clipboard from phone
+Name[af]=Haal knipbord van foon
+Exec=droiddeck --pull-clipboard

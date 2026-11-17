@@ -1,0 +1,1330 @@
+//! The window's pages: Devices (Gtk.ColumnView + Adw.Dialog details), Files,
+//! Clipboard, Photos, Notifications, Apps, Transfers, Folder sync, Settings.
+
+use crate::App;
+use adw::prelude::*;
+use droiddeck_core::device::{DeviceState, Transport};
+use droiddeck_core::ffi::{MediaInfo, PhoneNotification};
+use droiddeck_core::files::FileEntry;
+use droiddeck_core::i18n::tr;
+use droiddeck_core::phone::MediaKey;
+use droiddeck_core::sync::{SyncAction, SyncDirection};
+use droiddeck_core::tracker::DeviceInfo;
+use droiddeck_core::transfers::{TransferInfo, TransferState};
+use glib::BoxedAnyObject;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+fn fmt_bytes(n: u64) -> String {
+    glib::format_size(n).to_string()
+}
+
+fn fmt_time(secs: i64) -> String {
+    glib::DateTime::from_unix_local(secs).and_then(|d| d.format("%Y-%m-%d %H:%M")).map(|s| s.to_string()).unwrap_or_default()
+}
+
+fn state_label(d: &DeviceInfo) -> String {
+    if !d.hint.is_empty() {
+        return if d.state == DeviceState::Unauthorized { tr("hint.unauthorized") } else { d.hint.clone() };
+    }
+    match d.state {
+        DeviceState::Device => tr("label.connected"),
+        other => other.label().to_string(),
+    }
+}
+
+fn transport_label(t: Transport) -> &'static str {
+    match t {
+        Transport::Link => "Link (Wi-Fi)",
+        other => other.label(),
+    }
+}
+
+fn battery_text(d: &DeviceInfo) -> String {
+    d.battery_percent.map(|b| format!("{b}%{}", if d.charging { " ⚡" } else { "" })).unwrap_or_else(|| "—".into())
+}
+
+fn page_box() -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    b.set_margin_top(8);
+    b.set_margin_bottom(8);
+    b.set_margin_start(8);
+    b.set_margin_end(8);
+    b
+}
+
+fn toolbar() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Horizontal, 6)
+}
+
+fn button(label: &str) -> gtk::Button {
+    gtk::Button::with_label(label)
+}
+
+fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder().child(child).vexpand(true).hexpand(true).build()
+}
+
+fn clear_listbox(l: &gtk::ListBox) {
+    while let Some(c) = l.first_child() {
+        l.remove(&c);
+    }
+}
+
+pub struct Pages {
+    stack: adw::ViewStack,
+    devices_store: gio::ListStore,
+    files: Rc<FilesPage>,
+    clip_list: gtk::ListBox,
+    clip_search: gtk::SearchEntry,
+    notif_list: gtk::ListBox,
+    notifs: RefCell<Vec<PhoneNotification>>,
+    now_playing: gtk::Box,
+    transfers_list: gtk::ListBox,
+    transfers: RefCell<BTreeMap<u64, TransferInfo>>,
+    pairing_dialog: RefCell<Option<adw::Dialog>>,
+}
+
+impl Pages {
+    pub fn new(app: &Rc<App>, stack: &adw::ViewStack) -> Self {
+        let devices_store = gio::ListStore::new::<BoxedAnyObject>();
+        stack.add_titled_with_icon(&devices_page(app, &devices_store), Some("devices"), &tr("tab.devices"), "phone-symbolic");
+        let files = FilesPage::new(app);
+        stack.add_titled_with_icon(&files.root, Some("files"), &tr("tab.files"), "folder-symbolic");
+
+        // Clipboard
+        let clip_list = gtk::ListBox::new();
+        clip_list.add_css_class("boxed-list");
+        let clip_search = gtk::SearchEntry::new();
+        stack.add_titled_with_icon(&clipboard_page(app, &clip_list, &clip_search), Some("clipboard"), &tr("tab.clipboard"), "edit-paste-symbolic");
+
+        stack.add_titled_with_icon(&photos_page(app), Some("photos"), &tr("tab.photos"), "image-x-generic-symbolic");
+
+        let notif_list = gtk::ListBox::new();
+        notif_list.add_css_class("boxed-list");
+        let now_playing = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        stack.add_titled_with_icon(&notifications_page(app, &notif_list, &now_playing), Some("notifications"), &tr("tab.notifications"), "preferences-system-notifications-symbolic");
+
+        stack.add_titled_with_icon(&apps_page(app), Some("apps"), &tr("tab.apps"), "view-app-grid-symbolic");
+
+        let transfers_list = gtk::ListBox::new();
+        transfers_list.add_css_class("boxed-list");
+        stack.add_titled_with_icon(&transfers_page(app, &transfers_list), Some("transfers"), &tr("tab.transfers"), "folder-download-symbolic");
+
+        stack.add_titled_with_icon(&sync_page(app), Some("sync"), &tr("tab.sync"), "emblem-synchronizing-symbolic");
+        #[cfg(feature = "mirror")]
+        stack.add_titled_with_icon(&crate::mirror::mirror_page(app), Some("mirror"), &tr("action.mirror"), "video-display-symbolic");
+        stack.add_titled_with_icon(&settings_page(app), Some("settings"), &tr("tab.settings"), "emblem-system-symbolic");
+
+        let p = Self {
+            stack: stack.clone(),
+            devices_store,
+            files,
+            clip_list,
+            clip_search,
+            notif_list,
+            notifs: RefCell::new(vec![]),
+            now_playing,
+            transfers_list,
+            transfers: RefCell::new(BTreeMap::new()),
+            pairing_dialog: RefCell::new(None),
+        };
+        p.reload_clips(app);
+        p
+    }
+
+    pub fn show(&self, name: &str) {
+        self.stack.set_visible_child_name(name);
+    }
+
+    pub fn devices_changed(&self, app: &Rc<App>) {
+        self.devices_store.remove_all();
+        for d in app.devices.borrow().iter() {
+            self.devices_store.append(&BoxedAnyObject::new(d.clone()));
+        }
+        self.files.device_changed(app);
+    }
+
+    pub fn transfer_updated(&self, t: &TransferInfo) {
+        self.transfers.borrow_mut().insert(t.id, t.clone());
+        clear_listbox(&self.transfers_list);
+        for t in self.transfers.borrow().values().rev() {
+            let row = adw::ActionRow::builder().title(glib::markup_escape_text(&t.name).as_str()).build();
+            let status = match t.state {
+                TransferState::Queued => "Queued".to_string(),
+                TransferState::Running => format!("{} of {} · {}/s{}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec), if t.files_total > 1 { format!(" · {}/{} files", t.files_done, t.files_total) } else { String::new() }),
+                TransferState::Done => format!("Done · {}", fmt_bytes(t.done_bytes)),
+                TransferState::Failed => format!("Failed: {}", t.error),
+                TransferState::Cancelled => "Cancelled".into(),
+            };
+            row.set_subtitle(&glib::markup_escape_text(&status));
+            row.add_prefix(&gtk::Image::from_icon_name(if t.direction == droiddeck_core::transfers::TransferDirection::Push { "go-up-symbolic" } else { "go-down-symbolic" }));
+            if t.state == TransferState::Running && t.total_bytes > 0 {
+                let pb = gtk::ProgressBar::new();
+                pb.set_fraction(t.done_bytes as f64 / t.total_bytes as f64);
+                pb.set_valign(gtk::Align::Center);
+                pb.set_width_request(160);
+                row.add_suffix(&pb);
+            }
+            row.set_widget_name(&t.id.to_string());
+            self.transfers_list.append(&row);
+        }
+    }
+
+    pub fn reload_clips(&self, app: &Rc<App>) {
+        clear_listbox(&self.clip_list);
+        for c in app.core.clipboard_history(self.clip_search.text().to_string(), 300) {
+            let title = if c.kind == "image" { "🖼 image".to_string() } else { c.text.chars().take(200).collect::<String>() };
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&title).as_str())
+                .subtitle(format!("{}{} · {}", if c.pinned { "📌 " } else { "" }, if c.device.is_empty() { c.source.clone() } else { c.device.clone() }, fmt_time(c.ts)))
+                .build();
+            row.set_title_lines(3);
+            let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
+            copy.set_valign(gtk::Align::Center);
+            copy.set_tooltip_text(Some(&tr("action.copy")));
+            let me = app.clone();
+            let c2 = c.clone();
+            copy.connect_clicked(move |_| {
+                if let Some(cb) = me.clipboard() {
+                    if c2.kind == "image" {
+                        if let Ok(t) = gtk::gdk::Texture::from_filename(&c2.image_path) {
+                            cb.set_texture(&t);
+                        }
+                    } else {
+                        *me.last_clip_set.borrow_mut() = c2.text.clone();
+                        cb.set_text(&c2.text);
+                    }
+                    me.toast(&tr("msg.copied"));
+                }
+            });
+            let send = gtk::Button::from_icon_name("document-send-symbolic");
+            send.set_valign(gtk::Align::Center);
+            send.set_tooltip_text(Some(&tr("action.resend")));
+            let me = app.clone();
+            let id = c.id;
+            send.connect_clicked(move |_| {
+                let s = me.serial().unwrap_or_default();
+                me.run("Send", move |core| core.resend_clip(id, s), |me, _| me.toast(&tr("msg.sent")));
+            });
+            let pin = gtk::Button::from_icon_name(if c.pinned { "view-pin-symbolic" } else { "pin-symbolic" });
+            pin.set_valign(gtk::Align::Center);
+            pin.set_tooltip_text(Some(&tr(if c.pinned { "action.unpin" } else { "action.pin" })));
+            let me = app.clone();
+            let pinned = c.pinned;
+            pin.connect_clicked(move |_| {
+                let _ = me.core.clip_set_pinned(id, !pinned);
+                if let Some(p) = me.pages.borrow().as_ref() {
+                    p.reload_clips(&me);
+                }
+            });
+            let del = gtk::Button::from_icon_name("user-trash-symbolic");
+            del.set_valign(gtk::Align::Center);
+            let me = app.clone();
+            del.connect_clicked(move |_| {
+                let _ = me.core.clip_delete(id);
+                if let Some(p) = me.pages.borrow().as_ref() {
+                    p.reload_clips(&me);
+                }
+            });
+            for b in [copy, send, pin, del] {
+                b.add_css_class("flat");
+                row.add_suffix(&b);
+            }
+            self.clip_list.append(&row);
+        }
+    }
+
+    pub fn notification(&self, app: &Rc<App>, n: PhoneNotification) {
+        {
+            let mut v = self.notifs.borrow_mut();
+            v.retain(|x| !(x.key == n.key && x.device == n.device));
+            v.insert(0, n);
+            v.truncate(200);
+        }
+        self.render_notifs(app);
+    }
+
+    pub fn notification_removed(&self, device: &str, key: &str) {
+        self.notifs.borrow_mut().retain(|x| !(x.key == key && x.device == device));
+        // re-render lazily on next event; remove visible row by name
+        let mut child = self.notif_list.first_child();
+        let name = format!("{device}\u{1f}{key}");
+        while let Some(c) = child {
+            child = c.next_sibling();
+            if c.widget_name() == name {
+                self.notif_list.remove(&c);
+            }
+        }
+    }
+
+    fn render_notifs(&self, app: &Rc<App>) {
+        clear_listbox(&self.notif_list);
+        for n in self.notifs.borrow().iter() {
+            let row = adw::ExpanderRow::builder()
+                .title(glib::markup_escape_text(if n.title.is_empty() { &n.app_name } else { &n.title }).as_str())
+                .subtitle(glib::markup_escape_text(&format!("{} · {} — {}", n.app_name, n.device_name, n.text.chars().take(120).collect::<String>())).as_str())
+                .build();
+            row.set_widget_name(&format!("{}\u{1f}{}", n.device, n.key));
+            let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            body.set_margin_start(12);
+            body.set_margin_end(12);
+            body.set_margin_top(6);
+            body.set_margin_bottom(6);
+            let text = gtk::Label::new(Some(&n.text));
+            text.set_wrap(true);
+            text.set_xalign(0.0);
+            text.set_selectable(true);
+            body.append(&text);
+            let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            for a in &n.actions {
+                let (dev, key, idx) = (n.device.clone(), n.key.clone(), a.index as i32);
+                if a.is_reply {
+                    let entry = gtk::Entry::builder().placeholder_text(&a.title).hexpand(true).build();
+                    let me = app.clone();
+                    entry.connect_activate(move |e| {
+                        let t = e.text().to_string();
+                        if t.is_empty() {
+                            return;
+                        }
+                        e.set_text("");
+                        let (d, k) = (dev.clone(), key.clone());
+                        me.run("Reply", move |c| c.notification_reply(d, k, idx, t), |me, _| me.toast(&tr("msg.sent")));
+                    });
+                    actions.append(&entry);
+                } else {
+                    let b = button(&a.title);
+                    let me = app.clone();
+                    b.connect_clicked(move |_| {
+                        let (d, k) = (dev.clone(), key.clone());
+                        me.run("Action", move |c| c.notification_action(d, k, idx), |_, _| {});
+                    });
+                    actions.append(&b);
+                }
+            }
+            let dismiss = button(&tr("action.dismiss"));
+            let me = app.clone();
+            let (dev, key) = (n.device.clone(), n.key.clone());
+            dismiss.connect_clicked(move |_| {
+                let (d, k) = (dev.clone(), key.clone());
+                me.run("Dismiss", move |c| c.notification_dismiss(d, k), |_, _| {});
+            });
+            actions.append(&dismiss);
+            body.append(&actions);
+            row.add_row(&body);
+            self.notif_list.append(&row);
+        }
+    }
+
+    pub fn media(&self, app: &Rc<App>, m: MediaInfo) {
+        while let Some(c) = self.now_playing.first_child() {
+            self.now_playing.remove(&c);
+        }
+        if m.title.is_empty() {
+            return;
+        }
+        let l = gtk::Label::new(Some(&format!("{} {} — {} ({})", if m.playing { "▶" } else { "⏸" }, m.title, m.artist, m.app_name)));
+        l.set_hexpand(true);
+        l.set_xalign(0.0);
+        self.now_playing.append(&l);
+        for (icon, key) in [("media-skip-backward-symbolic", MediaKey::Previous), (if m.playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" }, MediaKey::PlayPause), ("media-skip-forward-symbolic", MediaKey::Next)] {
+            let b = gtk::Button::from_icon_name(icon);
+            let me = app.clone();
+            let dev = m.device.clone();
+            b.connect_clicked(move |_| {
+                let d = dev.clone();
+                me.run("Media", move |c| c.media_key(d, key), |_, _| {});
+            });
+            self.now_playing.append(&b);
+        }
+        if m.volume_max > 0 {
+            let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, m.volume_max as f64, 1.0);
+            s.set_value(m.volume as f64);
+            s.set_width_request(150);
+            let me = app.clone();
+            let dev = m.device.clone();
+            s.connect_value_changed(move |s| {
+                let (d, v) = (dev.clone(), s.value() as i32);
+                me.run("Volume", move |c| c.set_volume(d, v), |_, _| {});
+            });
+            self.now_playing.append(&s);
+        }
+    }
+
+    pub fn show_pairing(&self, app: &Rc<App>, t: droiddeck_core::ffi::PairingTicket) {
+        let content = page_box();
+        content.append(&gtk::Label::new(Some(&tr("label.scan_qr"))));
+        let pic = gtk::Picture::for_filename(&t.qr_png_path);
+        pic.set_size_request(300, 300);
+        content.append(&pic);
+        let fp = gtk::Label::new(Some(&format!("Desktop certificate {}", t.fingerprint)));
+        fp.add_css_class("monospace");
+        content.append(&fp);
+        let d = adw::Dialog::builder().title(tr("action.pair")).child(&content).content_width(380).build();
+        let me = app.clone();
+        d.connect_closed(move |_| me.core.stop_pairing());
+        if let Some(w) = app.window.borrow().as_ref() {
+            d.present(Some(w));
+        }
+        *self.pairing_dialog.borrow_mut() = Some(d);
+    }
+
+    pub fn close_pairing(&self) {
+        if let Some(d) = self.pairing_dialog.borrow_mut().take() {
+            d.close();
+        }
+    }
+}
+
+// ---------------- Devices ----------------
+
+fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
+    let sel = gtk::SingleSelection::new(Some(store.clone()));
+    sel.set_autoselect(false);
+    sel.set_can_unselect(true);
+    let view = gtk::ColumnView::new(Some(sel.clone()));
+    view.set_show_row_separators(true);
+    view.set_vexpand(true);
+
+    let col = |title: &str, f: fn(&DeviceInfo) -> String, expand: bool| {
+        let factory = gtk::SignalListItemFactory::new();
+        let is_state = title == tr("col.state");
+        factory.connect_setup(|_, item| {
+            let l = gtk::Label::new(None);
+            l.set_xalign(0.0);
+            item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&l));
+        });
+        factory.connect_bind(move |_, item| {
+            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+            let obj = item.item().and_downcast::<BoxedAnyObject>().unwrap();
+            let d = obj.borrow::<DeviceInfo>();
+            let l = item.child().and_downcast::<gtk::Label>().unwrap();
+            l.set_text(&f(&d));
+            if !d.hint.is_empty() && is_state {
+                l.add_css_class("warning");
+            } else {
+                l.remove_css_class("warning");
+            }
+        });
+        let c = gtk::ColumnViewColumn::new(Some(title), Some(factory));
+        c.set_expand(expand);
+        c
+    };
+    view.append_column(&col(&tr("col.name"), |d| format!("{}{}", d.name, if d.link_connected { "  🔗" } else { "" }), true));
+    view.append_column(&col(&tr("col.model"), |d| d.model.clone(), true));
+    view.append_column(&col(&tr("col.android"), |d| if d.android_version.is_empty() { "—".into() } else { d.android_version.clone() }, false));
+    view.append_column(&col(&tr("col.battery"), battery_text, false));
+    view.append_column(&col(&tr("col.connection"), |d| transport_label(d.transport).to_string(), false));
+    view.append_column(&col(&tr("col.state"), state_label, true));
+
+    let me = app.clone();
+    view.connect_activate(move |v, pos| {
+        let Some(model) = v.model() else { return };
+        if let Some(obj) = model.item(pos).and_downcast::<BoxedAnyObject>() {
+            let d = obj.borrow::<DeviceInfo>().clone();
+            if d.state == DeviceState::Device {
+                *me.selected.borrow_mut() = Some(d.serial.clone());
+            }
+            device_dialog(&me, &d);
+        }
+    });
+    // Single click also opens details (rows are activatable).
+    view.set_single_click_activate(true);
+
+    let b = page_box();
+    let empty = adw::StatusPage::builder().icon_name("phone-symbolic").title(tr("hint.no_devices")).description("DroidDeck runs its own adb server on port 5038.").build();
+    let stack = gtk::Stack::new();
+    stack.add_named(&scrolled(&view), Some("list"));
+    stack.add_named(&empty, Some("empty"));
+    stack.set_visible_child_name("empty");
+    let st = stack.clone();
+    store.connect_items_changed(move |s, _, _, _| st.set_visible_child_name(if s.n_items() == 0 { "empty" } else { "list" }));
+    b.append(&stack);
+    b.upcast()
+}
+
+fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::builder().title(glib::markup_escape_text(&d.name).as_str()).description(glib::markup_escape_text(&format!("{} {}", d.manufacturer, d.model)).as_str()).build();
+    let row = |k: &str, v: &str| {
+        let r = adw::ActionRow::builder().title(k).subtitle(glib::markup_escape_text(v).as_str()).build();
+        r.set_subtitle_selectable(true);
+        r
+    };
+    if !d.hint.is_empty() {
+        let r = row("⚠", &state_label(d));
+        r.add_css_class("warning");
+        group.add(&r);
+    }
+    group.add(&row("Serial", &d.serial));
+    group.add(&row(&tr("col.state"), &state_label(d)));
+    group.add(&row(&tr("col.connection"), &format!("{}{}", transport_label(d.transport), d.usb_path.as_ref().map(|u| format!(" ({u})")).unwrap_or_default())));
+    group.add(&row("Android", &if d.android_version.is_empty() { "—".into() } else { format!("{} (SDK {})", d.android_version, d.sdk) }));
+    group.add(&row(&tr("label.battery"), &format!("{} {} {}", battery_text(d), d.battery_status, d.battery_temp_c.map(|t| format!("{t:.1} °C")).unwrap_or_default())));
+    group.add(&row(&tr("label.link"), &tr(if d.link_connected { "label.connected" } else { "label.disconnected" })));
+    page.add(&group);
+
+    if d.state == DeviceState::Device {
+        let vols = adw::PreferencesGroup::builder().title("Storage").build();
+        page.add(&vols);
+        let serial = d.serial.clone();
+        let vg = vols.clone();
+        app.run(
+            "Storage",
+            move |c| Ok(c.volumes(serial)),
+            move |_, list| {
+                for v in list {
+                    let r = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&v.label).as_str())
+                        .subtitle(if v.total_bytes > 0 { format!("{} free of {}", fmt_bytes(v.free_bytes), fmt_bytes(v.total_bytes)) } else { v.path.clone() })
+                        .build();
+                    vg.add(&r);
+                }
+            },
+        );
+        let actions = adw::PreferencesGroup::new();
+        let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let open = button(&tr("action.open_files"));
+        open.set_action_name(Some("app.open-files"));
+        bx.append(&open);
+        if d.transport == Transport::Usb {
+            let pair = button(&tr("action.pair"));
+            let me = app.clone();
+            let s = d.serial.clone();
+            pair.connect_clicked(move |_| {
+                let s = s.clone();
+                me.run("Pair", move |c| c.pair_over_usb(s), |me, t| {
+                    if let Some(p) = me.pages.borrow().as_ref() {
+                        p.show_pairing(me, t)
+                    }
+                });
+            });
+            bx.append(&pair);
+            let wifi = button("Wireless adb");
+            let me = app.clone();
+            let s = d.serial.clone();
+            wifi.connect_clicked(move |_| {
+                let s = s.clone();
+                me.run("Wireless", move |c| c.enable_wireless(s), |me, a| me.toast(&format!("Wireless adb on {a}")));
+            });
+            bx.append(&wifi);
+        }
+        if matches!(d.transport, Transport::Usb | Transport::Wifi) {
+            let shot = button("Screenshot");
+            let me = app.clone();
+            let s = d.serial.clone();
+            shot.connect_clicked(move |_| {
+                let s = s.clone();
+                let dir = glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir).to_string_lossy().into_owned();
+                me.run("Screenshot", move |c| c.screenshot(s, dir), |me, p| me.toast(&format!("Saved {p}")));
+            });
+            bx.append(&shot);
+        }
+        actions.add(&bx);
+        page.add(&actions);
+    }
+    let dialog = adw::Dialog::builder().title(tr("tab.devices")).child(&page).content_width(480).content_height(560).build();
+    if let Some(w) = app.window.borrow().as_ref() {
+        dialog.present(Some(w));
+    }
+}
+
+// ---------------- Files ----------------
+
+pub struct FilesPage {
+    root: gtk::Widget,
+    list: gtk::ListBox,
+    path: RefCell<String>,
+    path_label: gtk::Label,
+    volumes: gtk::DropDown,
+    volume_paths: RefCell<Vec<String>>,
+    serial: RefCell<Option<String>>,
+    entries: RefCell<Vec<FileEntry>>,
+    app: RefCell<Option<Rc<App>>>,
+}
+
+impl FilesPage {
+    fn new(app: &Rc<App>) -> Rc<Self> {
+        let b = page_box();
+        let bar = toolbar();
+        let volumes = gtk::DropDown::from_strings(&[]);
+        let up = gtk::Button::from_icon_name("go-up-symbolic");
+        let path_label = gtk::Label::new(None);
+        path_label.set_hexpand(true);
+        path_label.set_xalign(0.0);
+        path_label.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+        let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
+        let newdir = gtk::Button::from_icon_name("folder-new-symbolic");
+        newdir.set_tooltip_text(Some(&tr("action.new_folder")));
+        let upload = gtk::Button::from_icon_name("document-send-symbolic");
+        upload.set_tooltip_text(Some(&tr("action.upload")));
+        let mount = gtk::Button::from_icon_name("folder-remote-symbolic");
+        mount.set_tooltip_text(Some(&tr("action.open_files")));
+        mount.set_action_name(Some("app.open-files"));
+        for w in [volumes.upcast_ref::<gtk::Widget>(), up.upcast_ref(), path_label.upcast_ref(), refresh.upcast_ref(), newdir.upcast_ref(), upload.upcast_ref(), mount.upcast_ref()] {
+            bar.append(w);
+        }
+        b.append(&bar);
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        b.append(&scrolled(&list));
+
+        let page = Rc::new(Self {
+            root: b.clone().upcast(),
+            list,
+            path: RefCell::new("/storage/emulated/0".into()),
+            path_label,
+            volumes,
+            volume_paths: RefCell::new(vec![]),
+            serial: RefCell::new(None),
+            entries: RefCell::new(vec![]),
+            app: RefCell::new(Some(app.clone())),
+        });
+        let p = page.clone();
+        up.connect_clicked(move |_| {
+            let parent = droiddeck_core::files::parent(&p.path.borrow());
+            if p.volume_paths.borrow().iter().any(|v| p.path.borrow().as_str() == v) {
+                return;
+            }
+            *p.path.borrow_mut() = parent;
+            p.reload();
+        });
+        let p = page.clone();
+        refresh.connect_clicked(move |_| p.reload());
+        let p = page.clone();
+        page.volumes.connect_selected_notify(move |dd| {
+            if let Some(v) = p.volume_paths.borrow().get(dd.selected() as usize).cloned() {
+                *p.path.borrow_mut() = v;
+                p.reload();
+            }
+        });
+        let p = page.clone();
+        newdir.connect_clicked(move |_| {
+            let names: Vec<String> = p.entries.borrow().iter().map(|e| e.name.clone()).collect();
+            let mut name = tr("action.new_folder");
+            let mut i = 2;
+            while names.contains(&name) {
+                name = format!("{} {i}", tr("action.new_folder"));
+                i += 1;
+            }
+            let path = droiddeck_core::files::join(&p.path.borrow(), &name);
+            p.act("mkdir", move |c, s| c.mkdir(s, path));
+        });
+        let p = page.clone();
+        upload.connect_clicked(move |_| {
+            let dialog = gtk::FileDialog::new();
+            let p2 = p.clone();
+            let app = p.app.borrow().clone().unwrap();
+            let win = app.window.borrow().clone();
+            dialog.open_multiple(win.as_ref(), gio::Cancellable::NONE, move |r| {
+                if let Ok(files) = r {
+                    let paths: Vec<String> = (0..files.n_items())
+                        .filter_map(|i| files.item(i).and_then(|o| o.downcast::<gio::File>().ok()).and_then(|f| f.path()))
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    p2.push_paths(paths);
+                }
+            });
+        });
+        // Drag files from Nautilus into the current folder.
+        let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+        let p = page.clone();
+        drop.connect_drop(move |_, v, _, _| {
+            if let Ok(list) = v.get::<gtk::gdk::FileList>() {
+                p.push_paths(list.files().iter().filter_map(|f| f.path()).map(|p| p.to_string_lossy().into_owned()).collect());
+            }
+            true
+        });
+        page.list.add_controller(drop);
+        page
+    }
+
+    fn app(&self) -> Rc<App> {
+        self.app.borrow().clone().unwrap()
+    }
+
+    fn push_paths(self: &Rc<Self>, paths: Vec<String>) {
+        let dir = self.path.borrow().clone();
+        let me = self.clone();
+        self.act_then(
+            "copy",
+            move |c, s| {
+                for p in &paths {
+                    c.push(s.clone(), p.clone(), dir.clone())?;
+                }
+                Ok(())
+            },
+            move || {
+                let me = me.clone();
+                glib::timeout_add_seconds_local_once(2, move || me.reload());
+            },
+        );
+    }
+
+    fn device_changed(self: &Rc<Self>, app: &Rc<App>) {
+        let s = app.serial();
+        if *self.serial.borrow() == s {
+            return;
+        }
+        *self.serial.borrow_mut() = s.clone();
+        let Some(serial) = s else {
+            clear_listbox(&self.list);
+            return;
+        };
+        let me = self.clone();
+        app.run("Volumes", move |c| Ok(c.volumes(serial)), move |_, vols| {
+            let labels: Vec<&str> = vols.iter().map(|v| v.label.as_str()).collect();
+            me.volumes.set_model(Some(&gtk::StringList::new(&labels)));
+            *me.volume_paths.borrow_mut() = vols.iter().map(|v| v.path.clone()).collect();
+            if let Some(v) = vols.first() {
+                *me.path.borrow_mut() = v.path.clone();
+            }
+            me.reload();
+        });
+    }
+
+    fn act(self: &Rc<Self>, what: &str, f: impl FnOnce(&droiddeck_core::DroidDeck, String) -> Result<(), droiddeck_core::CoreError> + Send + 'static) {
+        let me = self.clone();
+        self.act_then(what, f, move || me.reload());
+    }
+
+    fn act_then(self: &Rc<Self>, what: &str, f: impl FnOnce(&droiddeck_core::DroidDeck, String) -> Result<(), droiddeck_core::CoreError> + Send + 'static, then: impl FnOnce() + 'static) {
+        let Some(s) = self.serial.borrow().clone() else { return };
+        self.app().run(what, move |c| f(c, s), move |_, _| then());
+    }
+
+    fn reload(self: &Rc<Self>) {
+        let Some(serial) = self.serial.borrow().clone() else { return };
+        let path = self.path.borrow().clone();
+        self.path_label.set_text(&path);
+        let me = self.clone();
+        self.app().run("List", move |c| c.list_dir(serial, path), move |_, entries| {
+            *me.entries.borrow_mut() = entries.clone();
+            clear_listbox(&me.list);
+            for e in entries.into_iter().filter(|e| !e.name.starts_with('.')) {
+                me.list.append(&me.row(e));
+            }
+        });
+    }
+
+    fn row(self: &Rc<Self>, e: FileEntry) -> adw::ActionRow {
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&e.name).as_str())
+            .subtitle(if e.is_dir { fmt_time(e.mtime) } else { format!("{} · {}", fmt_bytes(e.size), fmt_time(e.mtime)) })
+            .activatable(true)
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name(if e.is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+        let me = self.clone();
+        let e2 = e.clone();
+        row.connect_activated(move |_| {
+            if e2.is_dir {
+                *me.path.borrow_mut() = e2.path.clone();
+                me.reload();
+            } else {
+                me.edit(&e2);
+            }
+        });
+        let menu = gio::Menu::new();
+        let group = gio::SimpleActionGroup::new();
+        let add = |name: &str, label: &str, f: Box<dyn Fn()>| {
+            let a = gio::SimpleAction::new(name, None);
+            a.connect_activate(move |_, _| f());
+            group.add_action(&a);
+            menu.append(Some(label), Some(&format!("row.{name}")));
+        };
+        if !e.is_dir {
+            let (me, e2) = (self.clone(), e.clone());
+            add("edit", &tr("action.edit"), Box::new(move || me.edit(&e2)));
+        }
+        let (me, e2) = (self.clone(), e.clone());
+        add("download", &tr("action.download"), Box::new(move || me.download(&e2)));
+        let (me, e2) = (self.clone(), e.clone());
+        add("rename", &tr("action.rename"), Box::new(move || me.rename(&e2)));
+        let (me, p) = (self.clone(), e.path.clone());
+        add("dup", &tr("action.duplicate"), Box::new(move || {
+            let p = p.clone();
+            me.act("duplicate", move |c, s| c.duplicate(s, p).map(|_| ()));
+        }));
+        let (me, e2) = (self.clone(), e.clone());
+        add("delete", &tr("action.delete"), Box::new(move || me.confirm_delete(&e2)));
+        let mb = gtk::MenuButton::builder().icon_name("view-more-symbolic").menu_model(&menu).valign(gtk::Align::Center).build();
+        mb.add_css_class("flat");
+        row.insert_action_group("row", Some(&group));
+        row.add_suffix(&mb);
+        row
+    }
+
+    fn edit(self: &Rc<Self>, e: &FileEntry) {
+        let Some(s) = self.serial.borrow().clone() else { return };
+        let p = e.path.clone();
+        let name = e.name.clone();
+        self.app().run("Edit", move |c| c.edit_in_place(s, p), move |me, local| {
+            let _ = gio::AppInfo::launch_default_for_uri(&gio::File::for_path(&local).uri(), gio::AppLaunchContext::NONE);
+            me.toast(&format!("Editing {name} — saves go back to the phone"));
+        });
+    }
+
+    fn download(self: &Rc<Self>, e: &FileEntry) {
+        let dialog = gtk::FileDialog::builder().title(tr("action.download")).build();
+        let me = self.clone();
+        let p = e.path.clone();
+        let app = self.app();
+        let win = app.window.borrow().clone();
+        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Ok(f) = r {
+                if let Some(dir) = f.path() {
+                    let dir = dir.to_string_lossy().into_owned();
+                    let p = p.clone();
+                    me.act_then("copy", move |c, s| c.pull(s, p, dir).map(|_| ()), || {});
+                }
+            }
+        });
+    }
+
+    fn rename(self: &Rc<Self>, e: &FileEntry) {
+        let entry = gtk::Entry::builder().text(&e.name).build();
+        let d = adw::AlertDialog::builder().heading(tr("action.rename")).extra_child(&entry).build();
+        d.add_responses(&[("cancel", &tr("action.cancel")), ("ok", "OK")]);
+        d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+        let me = self.clone();
+        let from = e.path.clone();
+        d.connect_response(None, move |_, r| {
+            if r == "ok" {
+                let to = droiddeck_core::files::join(&droiddeck_core::files::parent(&from), &entry.text());
+                let from = from.clone();
+                me.act("rename", move |c, s| c.rename(s, from, to));
+            }
+        });
+        let app = self.app();
+        d.present(app.window.borrow().as_ref());
+    }
+
+    fn confirm_delete(self: &Rc<Self>, e: &FileEntry) {
+        let d = adw::AlertDialog::builder().heading(tr("msg.confirm_delete")).body(&e.name).build();
+        d.add_responses(&[("cancel", &tr("action.cancel")), ("delete", &tr("action.delete"))]);
+        d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        let me = self.clone();
+        let p = e.path.clone();
+        d.connect_response(None, move |_, r| {
+            if r == "delete" {
+                let p = p.clone();
+                me.act("delete", move |c, s| c.delete(s, p));
+            }
+        });
+        let app = self.app();
+        d.present(app.window.borrow().as_ref());
+    }
+}
+
+// ---------------- Clipboard ----------------
+
+fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry) -> gtk::Widget {
+    let b = page_box();
+    let bar = toolbar();
+    search.set_hexpand(true);
+    let me = app.clone();
+    search.connect_search_changed(move |_| {
+        if let Some(p) = me.pages.borrow().as_ref() {
+            p.reload_clips(&me);
+        }
+    });
+    bar.append(search);
+    let auto = gtk::CheckButton::with_label(&tr("label.clip_auto"));
+    auto.set_active(app.core.clip_auto_sync());
+    let me = app.clone();
+    auto.connect_toggled(move |c| me.core.set_clip_auto_sync(c.is_active()));
+    bar.append(&auto);
+    let push = button(&tr("action.clip_push"));
+    push.set_action_name(Some("app.push-clipboard"));
+    let pull = button(&tr("action.clip_pull"));
+    pull.set_action_name(Some("app.pull-clipboard"));
+    let clear = button(&tr("action.clear"));
+    let me = app.clone();
+    clear.connect_clicked(move |_| {
+        let _ = me.core.clip_clear();
+        if let Some(p) = me.pages.borrow().as_ref() {
+            p.reload_clips(&me);
+        }
+    });
+    bar.append(&push);
+    bar.append(&pull);
+    bar.append(&clear);
+    b.append(&bar);
+    let hint = gtk::Label::new(Some("GNOME on Wayland: the clipboard syncs when DroidDeck's window gets focus. For hotkeys, add GNOME custom shortcuts running `droiddeck --push-clipboard` and `droiddeck --pull-clipboard`."));
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim-label");
+    b.append(&hint);
+    b.append(&scrolled(list));
+    b.upcast()
+}
+
+// ---------------- Photos ----------------
+
+fn photos_page(app: &Rc<App>) -> gtk::Widget {
+    let b = page_box();
+    let bar = toolbar();
+    let info = gtk::Label::new(Some("Import copies to this computer and skips files already there. Nothing is deleted from the phone."));
+    info.set_hexpand(true);
+    info.set_xalign(0.0);
+    info.set_wrap(true);
+    let load = button(&tr("action.refresh"));
+    let import_sel = button(&tr("action.import"));
+    let import_all = button(&tr("action.import_all"));
+    bar.append(&info);
+    bar.append(&load);
+    bar.append(&import_sel);
+    bar.append(&import_all);
+    b.append(&bar);
+    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::Multiple).max_children_per_line(12).min_children_per_line(2).homogeneous(true).build();
+    b.append(&scrolled(&flow));
+    let items: Rc<RefCell<Vec<droiddeck_core::photos::PhotoItem>>> = Rc::new(RefCell::new(vec![]));
+
+    let (me, fl, it) = (app.clone(), flow.clone(), items.clone());
+    load.connect_clicked(move |_| {
+        let Some(s) = me.serial() else { return };
+        let (fl, it) = (fl.clone(), it.clone());
+        let s2 = s.clone();
+        me.run("Photos", move |c| c.photos(s2), move |me, list| {
+            while let Some(c) = fl.first_child() {
+                fl.remove(&c);
+            }
+            *it.borrow_mut() = list.clone();
+            for item in list.into_iter().take(600) {
+                let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                let pic = gtk::Picture::new();
+                pic.set_size_request(128, 128);
+                pic.set_content_fit(gtk::ContentFit::Cover);
+                let name = gtk::Label::new(Some(&item.name));
+                name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                name.set_max_width_chars(14);
+                name.add_css_class("caption");
+                v.append(&pic);
+                v.append(&name);
+                fl.append(&v);
+                if !item.is_video {
+                    let (s, item) = (s.clone(), item.clone());
+                    me.run("Thumb", move |c| c.photo_thumbnail(s, item), move |_, p| {
+                        if let Some(p) = p {
+                            pic.set_filename(Some(&p));
+                        }
+                    });
+                }
+            }
+        });
+    });
+    let import = move |app: &Rc<App>, paths: Vec<String>| {
+        let Some(s) = app.serial() else { return };
+        let dialog = gtk::FileDialog::builder().title(tr("action.import")).build();
+        let me = app.clone();
+        let win = app.window.borrow().clone();
+        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Ok(f) = r {
+                if let Some(dir) = f.path() {
+                    let dir = dir.to_string_lossy().into_owned();
+                    let n = paths.len();
+                    let s = s.clone();
+                    let paths = paths.clone();
+                    me.run("Import", move |c| c.import_photos(s, paths, dir), move |me, _| me.toast(&format!("Importing {n} item(s)…")));
+                }
+            }
+        });
+    };
+    let (me, fl, it) = (app.clone(), flow.clone(), items.clone());
+    import_sel.connect_clicked(move |_| {
+        let sel: Vec<String> = fl.selected_children().iter().filter_map(|c| it.borrow().get(c.index() as usize).map(|i| i.path.clone())).collect();
+        if !sel.is_empty() {
+            import(&me, sel);
+        }
+    });
+    let (me, it) = (app.clone(), items.clone());
+    import_all.connect_clicked(move |_| {
+        let all: Vec<String> = it.borrow().iter().map(|i| i.path.clone()).collect();
+        if !all.is_empty() {
+            import(&me, all);
+        }
+    });
+    b.upcast()
+}
+
+// ---------------- Notifications ----------------
+
+fn notifications_page(app: &Rc<App>, list: &gtk::ListBox, now_playing: &gtk::Box) -> gtk::Widget {
+    let b = page_box();
+    b.append(now_playing);
+    let hint = gtk::Label::new(Some("Live notifications need the DroidDeck companion app on the phone with notification access."));
+    hint.add_css_class("dim-label");
+    hint.set_xalign(0.0);
+    b.append(&hint);
+    b.append(&scrolled(list));
+    let bar = toolbar();
+    let hist = button("History…");
+    let me = app.clone();
+    hist.connect_clicked(move |_| {
+        let l = gtk::ListBox::new();
+        l.add_css_class("boxed-list");
+        for n in me.core.notification_history(500) {
+            l.append(&adw::ActionRow::builder().title(glib::markup_escape_text(&format!("{} — {}", n.app_name, n.title)).as_str()).subtitle(glib::markup_escape_text(&format!("{} · {}", fmt_time(n.ts), n.text)).as_str()).build());
+        }
+        let d = adw::Dialog::builder().title("History").child(&scrolled(&l)).content_width(560).content_height(600).build();
+        d.present(me.window.borrow().as_ref());
+    });
+    let filters = button("Filters…");
+    let me = app.clone();
+    filters.connect_clicked(move |_| {
+        let l = gtk::ListBox::new();
+        l.add_css_class("boxed-list");
+        for f in me.core.notification_filters() {
+            let row = adw::SwitchRow::builder().title(glib::markup_escape_text(if f.app_name.is_empty() { &f.package } else { &f.app_name }).as_str()).subtitle(&f.package).active(f.allowed).build();
+            let (core, pkg) = (me.core.clone(), f.package.clone());
+            row.connect_active_notify(move |r| {
+                let _ = core.set_notification_allowed(pkg.clone(), r.is_active());
+            });
+            l.append(&row);
+        }
+        let d = adw::Dialog::builder().title("Filters").child(&scrolled(&l)).content_width(480).content_height(600).build();
+        d.present(me.window.borrow().as_ref());
+    });
+    bar.append(&hist);
+    bar.append(&filters);
+    b.append(&bar);
+    b.upcast()
+}
+
+// ---------------- Apps ----------------
+
+fn apps_page(app: &Rc<App>) -> gtk::Widget {
+    let b = page_box();
+    let bar = toolbar();
+    let hint = gtk::Label::new(Some(&tr("label.drop_apk")));
+    hint.set_hexpand(true);
+    hint.set_xalign(0.0);
+    let install = button(&tr("action.install_apk"));
+    let load = button(&tr("action.refresh"));
+    bar.append(&hint);
+    bar.append(&install);
+    bar.append(&load);
+    b.append(&bar);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    b.append(&scrolled(&list));
+    let me = app.clone();
+    install.connect_clicked(move |_| {
+        let f = gtk::FileFilter::new();
+        f.add_suffix("apk");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&f);
+        let dialog = gtk::FileDialog::builder().filters(&filters).build();
+        let me2 = me.clone();
+        dialog.open(me.window.borrow().as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Ok(f) = r {
+                if let Some(p) = f.path() {
+                    me2.install_apk(p.to_string_lossy().into_owned());
+                }
+            }
+        });
+    });
+    let me = app.clone();
+    let l = list.clone();
+    load.connect_clicked(move |_| {
+        let Some(s) = me.serial() else { return };
+        let l = l.clone();
+        let s2 = s.clone();
+        me.run("Apps", move |c| c.list_apps(s2, false), move |me, apps| {
+            clear_listbox(&l);
+            for a in apps {
+                let row = adw::ActionRow::builder().title(&a.package).subtitle(format!("version {}", a.version_code)).build();
+                let backup = gtk::Button::with_label(&tr("action.backup"));
+                backup.set_valign(gtk::Align::Center);
+                let (me2, s3, pkg) = (me.clone(), s.clone(), a.package.clone());
+                backup.connect_clicked(move |_| {
+                    let dir = glib::user_special_dir(glib::UserDirectory::Downloads).unwrap_or_else(glib::home_dir).to_string_lossy().into_owned();
+                    let (s, p) = (s3.clone(), pkg.clone());
+                    me2.run("Backup", move |c| c.backup_app(s, p, dir), |me, p| me.toast(&format!("Saved {p}")));
+                });
+                let un = gtk::Button::with_label(&tr("action.uninstall"));
+                un.add_css_class("destructive-action");
+                un.set_valign(gtk::Align::Center);
+                let (me2, s3, pkg) = (me.clone(), s.clone(), a.package.clone());
+                un.connect_clicked(move |_| {
+                    let d = adw::AlertDialog::builder().heading(format!("{} {pkg}?", tr("action.uninstall"))).build();
+                    d.add_responses(&[("cancel", &tr("action.cancel")), ("un", &tr("action.uninstall"))]);
+                    d.set_response_appearance("un", adw::ResponseAppearance::Destructive);
+                    let (me3, s, p) = (me2.clone(), s3.clone(), pkg.clone());
+                    d.connect_response(None, move |_, r| {
+                        if r == "un" {
+                            let (s, p) = (s.clone(), p.clone());
+                            me3.run("Uninstall", move |c| c.uninstall_app(s, p), |me, _| me.toast("Uninstalled"));
+                        }
+                    });
+                    d.present(me2.window.borrow().as_ref());
+                });
+                row.add_suffix(&backup);
+                row.add_suffix(&un);
+                l.append(&row);
+            }
+        });
+    });
+    b.upcast()
+}
+
+// ---------------- Transfers ----------------
+
+fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
+    let b = page_box();
+    let bar = toolbar();
+    let title = gtk::Label::new(Some("Queue"));
+    title.add_css_class("heading");
+    title.set_hexpand(true);
+    title.set_xalign(0.0);
+    let cancel_all = button(&tr("action.cancel"));
+    let me = app.clone();
+    cancel_all.connect_clicked(move |_| {
+        for t in me.core.transfers() {
+            if matches!(t.state, TransferState::Queued | TransferState::Running) {
+                me.core.cancel_transfer(t.id);
+            }
+        }
+    });
+    let retry = button(&tr("action.retry"));
+    let me = app.clone();
+    retry.connect_clicked(move |_| {
+        for t in me.core.transfers() {
+            if matches!(t.state, TransferState::Failed | TransferState::Cancelled) {
+                me.core.retry_transfer(t.id);
+            }
+        }
+    });
+    let log_btn = button("Activity log…");
+    let me = app.clone();
+    log_btn.connect_clicked(move |_| {
+        let l = gtk::ListBox::new();
+        l.add_css_class("boxed-list");
+        for e in me.core.transfer_log(500) {
+            l.append(&adw::ActionRow::builder().title(glib::markup_escape_text(&format!("{} {} → {}", e.direction, e.local_path, e.remote_path)).as_str()).subtitle(glib::markup_escape_text(&format!("{} · {} · {} {}", fmt_time(e.ts), fmt_bytes(e.bytes), e.status, e.error)).as_str()).build());
+        }
+        let d = adw::Dialog::builder().title("Activity log").child(&scrolled(&l)).content_width(700).content_height(600).build();
+        d.present(me.window.borrow().as_ref());
+    });
+    bar.append(&title);
+    bar.append(&cancel_all);
+    bar.append(&retry);
+    bar.append(&log_btn);
+    b.append(&bar);
+    b.append(&scrolled(list));
+    b.upcast()
+}
+
+// ---------------- Folder sync ----------------
+
+fn sync_page(app: &Rc<App>) -> gtk::Widget {
+    let b = page_box();
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    let render: Rc<dyn Fn()> = {
+        let (me, list) = (app.clone(), list.clone());
+        Rc::new(move || {
+            clear_listbox(&list);
+            for p in me.core.sync_pairs() {
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(&format!("{}  ⇄  {}", p.local_dir, p.remote_dir)).as_str())
+                    .subtitle(format!("{:?}{}", p.direction, if p.auto_run { " · auto every 5 min" } else { "" }))
+                    .build();
+                let plan = gtk::Button::with_label(&tr("action.plan"));
+                plan.set_valign(gtk::Align::Center);
+                let (me2, id) = (me.clone(), p.id);
+                plan.connect_clicked(move |_| {
+                    me2.run("Sync", move |c| c.plan_sync(id), move |me, actions| review_dialog(me, id, actions));
+                });
+                let del = gtk::Button::from_icon_name("user-trash-symbolic");
+                del.set_valign(gtk::Align::Center);
+                let (me2, id) = (me.clone(), p.id);
+                let lb = list.clone();
+                del.connect_clicked(move |_| {
+                    let _ = me2.core.remove_sync_pair(id);
+                    if let Some(r) = lb.first_child() {
+                        let _ = r;
+                    }
+                });
+                row.add_suffix(&plan);
+                row.add_suffix(&del);
+                list.append(&row);
+            }
+        })
+    };
+    let bar = toolbar();
+    let local = gtk::Entry::builder().placeholder_text("Computer folder").hexpand(true).build();
+    let remote = gtk::Entry::builder().text("/storage/emulated/0/DCIM/Camera").hexpand(true).build();
+    let dir = gtk::DropDown::from_strings(&["Phone → computer (import)", "Computer → phone", "Two-way"]);
+    let auto = gtk::CheckButton::with_label("Auto");
+    let add = button("Add");
+    let (me, r) = (app.clone(), render.clone());
+    let (l2, r2, d2, a2) = (local.clone(), remote.clone(), dir.clone(), auto.clone());
+    add.connect_clicked(move |_| {
+        let Some(s) = me.serial() else { return };
+        let direction = match d2.selected() {
+            1 => SyncDirection::DesktopToPhone,
+            2 => SyncDirection::TwoWay,
+            _ => SyncDirection::PhoneToDesktop,
+        };
+        if !l2.text().is_empty() {
+            let _ = me.core.add_sync_pair(s, l2.text().to_string(), r2.text().to_string(), direction, a2.is_active());
+            r();
+        }
+    });
+    for w in [local.upcast_ref::<gtk::Widget>(), remote.upcast_ref(), dir.upcast_ref(), auto.upcast_ref(), add.upcast_ref()] {
+        bar.append(w);
+    }
+    b.append(&bar);
+    b.append(&scrolled(&list));
+    let refresh = button(&tr("action.refresh"));
+    let r = render.clone();
+    refresh.connect_clicked(move |_| r());
+    b.append(&refresh);
+    render();
+    b.upcast()
+}
+
+fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
+    if actions.is_empty() {
+        app.toast("Already in sync");
+        return;
+    }
+    let bx = page_box();
+    let warn = gtk::Label::new(Some(&tr("label.review_deletes")));
+    warn.add_css_class("warning");
+    bx.append(&warn);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    let checks: Rc<RefCell<Vec<(gtk::CheckButton, SyncAction)>>> = Rc::new(RefCell::new(vec![]));
+    for a in actions {
+        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&a.rel_path).as_str()).subtitle(format!("{:?}{}", a.kind, if a.size > 0 { format!(" · {}", fmt_bytes(a.size)) } else { String::new() })).build();
+        let cb = gtk::CheckButton::new();
+        cb.set_active(!a.needs_review);
+        row.add_prefix(&cb);
+        row.set_activatable_widget(Some(&cb));
+        checks.borrow_mut().push((cb, a));
+        list.append(&row);
+    }
+    bx.append(&scrolled(&list));
+    let apply = button(&tr("action.apply"));
+    apply.add_css_class("suggested-action");
+    bx.append(&apply);
+    let d = adw::Dialog::builder().title(tr("tab.sync")).child(&bx).content_width(640).content_height(600).build();
+    let (me, dd) = (app.clone(), d.clone());
+    apply.connect_clicked(move |_| {
+        let chosen: Vec<SyncAction> = checks.borrow().iter().filter(|(c, _)| c.is_active()).map(|(_, a)| a.clone()).collect();
+        let n = chosen.len();
+        me.run("Sync", move |c| c.apply_sync(id, chosen), move |me, errs| {
+            me.toast(&if errs.is_empty() { format!("Sync done ({n} changes)") } else { format!("Sync: {} error(s): {}", errs.len(), errs[0]) });
+        });
+        dd.close();
+    });
+    d.present(app.window.borrow().as_ref());
+}
+
+// ---------------- Settings ----------------
+
+fn settings_page(app: &Rc<App>) -> gtk::Widget {
+    let page = adw::PreferencesPage::new();
+    let general = adw::PreferencesGroup::builder().title("General").build();
+    let lang = adw::ComboRow::builder().title(tr("label.language")).model(&gtk::StringList::new(&["System", "English", "Afrikaans"])).build();
+    lang.set_selected(match app.core.get_setting("language".into()).as_deref() {
+        Some("en") => 1,
+        Some("af") => 2,
+        _ => 0,
+    });
+    let me = app.clone();
+    lang.connect_selected_notify(move |c| {
+        let v = ["", "en", "af"][c.selected() as usize];
+        let _ = me.core.set_setting("language".into(), v.into());
+        me.toast("Restart DroidDeck to apply the language");
+    });
+    general.add(&lang);
+    let clip = adw::SwitchRow::builder().title(tr("label.clip_auto")).active(app.core.clip_auto_sync()).build();
+    let me = app.clone();
+    clip.connect_active_notify(move |r| me.core.set_clip_auto_sync(r.is_active()));
+    general.add(&clip);
+    let hist = adw::SwitchRow::builder().title(tr("label.notif_history")).active(app.core.get_setting("notif_history".into()).as_deref() != Some("0")).build();
+    let me = app.clone();
+    hist.connect_active_notify(move |r| {
+        let _ = me.core.set_setting("notif_history".into(), if r.is_active() { "1".into() } else { "0".into() });
+    });
+    general.add(&hist);
+    page.add(&general);
+
+    let link = adw::PreferencesGroup::builder().title(tr("label.link")).description(format!("This computer: {}", app.core.desktop_fingerprint())).build();
+    let pair = adw::ButtonRow::builder().title(tr("action.pair")).build();
+    let me = app.clone();
+    pair.connect_activated(move |_| {
+        me.run("Pairing", |c| c.start_pairing(), |me, t| {
+            if let Some(p) = me.pages.borrow().as_ref() {
+                p.show_pairing(me, t)
+            }
+        });
+    });
+    link.add(&pair);
+    for s in app.core.link_status() {
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&s.name).as_str())
+            .subtitle(glib::markup_escape_text(&format!("{} · cert {}", if s.connected { format!("connected via {}", if s.via_usb { "USB" } else { "Wi-Fi" }) } else { "not connected".into() }, s.fingerprint)).as_str())
+            .build();
+        let un = gtk::Button::with_label("Unpair");
+        un.set_valign(gtk::Align::Center);
+        let (core, id) = (app.core.clone(), s.device_id.clone());
+        un.connect_clicked(move |b| {
+            let _ = core.unpair(id.clone());
+            b.set_sensitive(false);
+        });
+        row.add_suffix(&un);
+        link.add(&row);
+    }
+    page.add(&link);
+
+    let wifi = adw::PreferencesGroup::builder().title("Wireless adb").description("Phone: Developer options › Wireless debugging › Pair device with pairing code").build();
+    let host = adw::EntryRow::builder().title("host:port").build();
+    let code = adw::EntryRow::builder().title("Pairing code (for Pair)").build();
+    wifi.add(&host);
+    wifi.add(&code);
+    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let pairb = button("Pair");
+    let (me, h, c) = (app.clone(), host.clone(), code.clone());
+    pairb.connect_clicked(move |_| {
+        let (h, c) = (h.text().to_string(), c.text().to_string());
+        me.run("Wireless pair", move |core| core.wireless_pair(h, c), |me, r| me.toast(&r));
+    });
+    let conn = button("Connect");
+    let (me, h) = (app.clone(), host.clone());
+    conn.connect_clicked(move |_| {
+        let h = h.text().to_string();
+        me.run("Wireless connect", move |core| core.wireless_connect(h), |me, r| me.toast(&r));
+    });
+    let rec = button("Reconnect now");
+    let me = app.clone();
+    rec.connect_clicked(move |_| me.run("Wireless", |c| Ok(c.wireless_reconnect()), |me, r| me.toast(&if r.is_empty() { "No wireless phones found".into() } else { r.join("\n") })));
+    bx.append(&pairb);
+    bx.append(&conn);
+    bx.append(&rec);
+    wifi.add(&bx);
+    page.add(&wifi);
+
+    let mtp = adw::PreferencesGroup::builder().title("MTP devices").description(if app.core.mtp_available() { "libmtp found" } else { "libmtp not installed (sudo dnf install libmtp)" }).build();
+    let scan = adw::ButtonRow::builder().title("Scan USB for MTP devices").sensitive(app.core.mtp_available()).build();
+    let me = app.clone();
+    scan.connect_activated(move |_| me.run("MTP", |c| c.mtp_scan(), |me, d| me.toast(&format!("{} MTP device(s)", d.len()))));
+    mtp.add(&scan);
+    page.add(&mtp);
+
+    let diag = adw::PreferencesGroup::builder().title("Diagnostics").description(format!("Core {} · adb {}", app.core.version(), app.core.adb_path())).build();
+    let export = adw::ButtonRow::builder().title(tr("action.diagnostics")).build();
+    let me = app.clone();
+    export.connect_activated(move |_| {
+        let path = glib::home_dir().join("DroidDeck-diagnostics.txt").to_string_lossy().into_owned();
+        me.run("Diagnostics", move |c| c.export_diagnostics(path), |me, p| me.toast(&format!("Saved {p}")));
+    });
+    diag.add(&export);
+    page.add(&diag);
+    page.upcast()
+}

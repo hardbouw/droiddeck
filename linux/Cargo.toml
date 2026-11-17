@@ -1,0 +1,27 @@
+[package]
+name = "droiddeck-gtk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DroidDeck for Fedora: GTK4 + libadwaita UI over droiddeck-core"
+
+[[bin]]
+name = "droiddeck"
+path = "src/main.rs"
+
+[features]
+default = ["mirror"]
+# Screen mirroring via GStreamer (needs gstreamer1-devel, gstreamer1-plugins-base-devel)
+mirror = ["dep:gstreamer", "dep:gstreamer-app"]
+
+[dependencies]
+droiddeck-core = { path = "../core" }
+gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
+adw = { package = "libadwaita", version = "0.7", features = ["v1_6"] }
+glib = "0.20"
+gio = "0.20"
+async-channel = "2"
+gstreamer = { version = "0.23", optional = true }
+gstreamer-app = { version = "0.23", optional = true }
+log = "0.4"
