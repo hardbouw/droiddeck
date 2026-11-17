@@ -115,6 +115,8 @@ impl Pages {
         stack.add_titled_with_icon(&sync_page(app), Some("sync"), &tr("tab.sync"), "emblem-synchronizing-symbolic");
         #[cfg(feature = "mirror")]
         stack.add_titled_with_icon(&crate::mirror::mirror_page(app), Some("mirror"), &tr("action.mirror"), "video-display-symbolic");
+        #[cfg(feature = "mirror")]
+        stack.add_titled_with_icon(&crate::webcam::webcam_page(app), Some("webcam"), "Webcam", "camera-web-symbolic");
         stack.add_titled_with_icon(&settings_page(app), Some("settings"), &tr("tab.settings"), "emblem-system-symbolic");
 
         let p = Self {
@@ -539,6 +541,9 @@ pub struct FilesPage {
     path_label: gtk::Label,
     volumes: gtk::DropDown,
     volume_paths: RefCell<Vec<String>>,
+    volume_labels: RefCell<Vec<String>>,
+    /// The phone mounted for the file manager (FUSE folder or WebDAV URL); used for drag-out.
+    mount: RefCell<Option<droiddeck_core::ffi::MountInfo>>,
     serial: RefCell<Option<String>>,
     entries: RefCell<Vec<FileEntry>>,
     app: RefCell<Option<Rc<App>>>,
@@ -578,6 +583,8 @@ impl FilesPage {
             path_label,
             volumes,
             volume_paths: RefCell::new(vec![]),
+            volume_labels: RefCell::new(vec![]),
+            mount: RefCell::new(None),
             serial: RefCell::new(None),
             entries: RefCell::new(vec![]),
             app: RefCell::new(Some(app.clone())),
@@ -673,11 +680,17 @@ impl FilesPage {
             clear_listbox(&self.list);
             return;
         };
+        *self.mount.borrow_mut() = None;
+        // Mount the phone so rows can be dragged straight into Nautilus.
+        let me = self.clone();
+        let s2 = serial.clone();
+        app.run("Mount", move |c| c.mount(s2), move |_, info| *me.mount.borrow_mut() = Some(info));
         let me = self.clone();
         app.run("Volumes", move |c| Ok(c.volumes(serial)), move |_, vols| {
             let labels: Vec<&str> = vols.iter().map(|v| v.label.as_str()).collect();
             me.volumes.set_model(Some(&gtk::StringList::new(&labels)));
             *me.volume_paths.borrow_mut() = vols.iter().map(|v| v.path.clone()).collect();
+            *me.volume_labels.borrow_mut() = vols.iter().map(|v| v.label.clone()).collect();
             if let Some(v) = vols.first() {
                 *me.path.borrow_mut() = v.path.clone();
             }
@@ -749,11 +762,47 @@ impl FilesPage {
         }));
         let (me, e2) = (self.clone(), e.clone());
         add("delete", &tr("action.delete"), Box::new(move || me.confirm_delete(&e2)));
+        // Drag out to Nautilus / the desktop: offer the file inside the mounted phone.
+        let drag = gtk::DragSource::new();
+        drag.set_actions(gtk::gdk::DragAction::COPY);
+        let (me, path) = (self.clone(), e.path.clone());
+        drag.connect_prepare(move |_, _, _| {
+            let file = me.mounted_file(&path)?;
+            let list = gtk::gdk::FileList::from_array(&[file]);
+            Some(gtk::gdk::ContentProvider::for_value(&list.to_value()))
+        });
+        row.add_controller(drag);
         let mb = gtk::MenuButton::builder().icon_name("view-more-symbolic").menu_model(&menu).valign(gtk::Align::Center).build();
         mb.add_css_class("flat");
         row.insert_action_group("row", Some(&group));
         row.add_suffix(&mb);
         row
+    }
+
+    /// Map a phone path to the same file in the mounted view (None until mounted).
+    fn mounted_file(&self, phone_path: &str) -> Option<gio::File> {
+        let mount = self.mount.borrow().clone()?;
+        let paths = self.volume_paths.borrow();
+        let labels = self.volume_labels.borrow();
+        let (i, vol) = paths.iter().enumerate().filter(|(_, v)| phone_path.starts_with(v.as_str())).max_by_key(|(_, v)| v.len())?;
+        let rel = phone_path[vol.len()..].trim_start_matches('/');
+        let label = labels.get(i)?;
+        if mount.url.starts_with("file://") {
+            let mut p = std::path::PathBuf::from(&mount.mount_point).join(label);
+            if !rel.is_empty() {
+                p = p.join(rel);
+            }
+            Some(gio::File::for_path(p))
+        } else {
+            let base = mount.url.replacen("http://", "dav://", 1);
+            let mut uri = format!("{}{}", base.trim_end_matches('/'), "/");
+            uri.push_str(&glib::Uri::escape_string(label, None, false));
+            for seg in rel.split('/').filter(|s| !s.is_empty()) {
+                uri.push('/');
+                uri.push_str(&glib::Uri::escape_string(seg, None, false));
+            }
+            Some(gio::File::for_uri(&uri))
+        }
     }
 
     fn edit(self: &Rc<Self>, e: &FileEntry) {
@@ -1035,7 +1084,19 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
         me.run("Apps", move |c| c.list_apps(s2, false), move |me, apps| {
             clear_listbox(&l);
             for a in apps {
-                let row = adw::ActionRow::builder().title(&a.package).subtitle(format!("version {}", a.version_code)).build();
+                let version = if a.version_name.is_empty() { a.version_code.clone() } else { format!("{} ({})", a.version_name, a.version_code) };
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(a.display_name()).as_str())
+                    .subtitle(glib::markup_escape_text(&format!("{} · {}", a.package, version)).as_str())
+                    .build();
+                let icon = gtk::Image::from_icon_name("application-x-executable-symbolic");
+                icon.set_pixel_size(32);
+                if !a.icon_png.is_empty() {
+                    if let Ok(t) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from(&a.icon_png)) {
+                        icon.set_paintable(Some(&t));
+                    }
+                }
+                row.add_prefix(&icon);
                 let backup = gtk::Button::with_label(&tr("action.backup"));
                 backup.set_valign(gtk::Align::Center);
                 let (me2, s3, pkg) = (me.clone(), s.clone(), a.package.clone());

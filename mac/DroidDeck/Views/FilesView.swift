@@ -24,7 +24,7 @@ struct FilesView: View {
             if let error {
                 Text(error).foregroundStyle(.red).padding(8)
             }
-            Table(entries, selection: $selection) {
+            Table(of: FileEntry.self, selection: $selection) {
                 TableColumn("col.name") { e in
                     Label(e.name, systemImage: e.isDir ? "folder.fill" : icon(for: e.name))
                         .foregroundStyle(e.isDir ? Color.accentColor : .primary)
@@ -33,6 +33,11 @@ struct FilesView: View {
                     .width(90)
                 TableColumn("col.modified") { e in Text(formatDate(e.mtime)) }
                     .width(160)
+            } rows: {
+                ForEach(entries) { e in
+                    // Drag a row to Finder or the desktop: the file is pulled from the phone on drop.
+                    TableRow(e).itemProvider { dragProvider(e) }
+                }
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 contextMenu(ids)
@@ -223,6 +228,40 @@ struct FilesView: View {
         model.run("Copy", { core in for p in paths { _ = try core.pull(serial: s, remotePath: p, localDir: dir) } }) { _ in
             model.section = .transfers
         }
+    }
+
+    /// Lazy file promise for drag-out. Finder asks for the file when it is dropped;
+    /// we pull it (or the whole folder) into a temp folder and hand that over.
+    func dragProvider(_ e: FileEntry) -> NSItemProvider? {
+        guard let core = model.core, let s = serial else { return nil }
+        let p = NSItemProvider()
+        p.suggestedName = e.name
+        let type: UTType = e.isDir ? .folder : (UTType(filenameExtension: (e.name as NSString).pathExtension) ?? .data)
+        let path = e.path, name = e.name, size = Int64(max(e.size, 1))
+        p.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
+            let progress = Progress(totalUnitCount: size)
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("DroidDeckDrag/\(UUID().uuidString)")
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let id = try core.pull(serial: s, remotePath: path, localDir: dir.path)
+                    while true {
+                        guard let t = core.transfers().first(where: { $0.id == id }) else { break }
+                        progress.completedUnitCount = Int64(t.doneBytes)
+                        if t.state == .done { break }
+                        if t.state == .failed || t.state == .cancelled {
+                            throw CoreError.Device(msg: t.error.isEmpty ? "copy failed" : t.error)
+                        }
+                        Thread.sleep(forTimeInterval: 0.1)
+                    }
+                    completion(dir.appendingPathComponent(name), false, nil)
+                } catch {
+                    completion(nil, false, error)
+                }
+            }
+            return progress
+        }
+        return p
     }
 
     func pickUpload() {
