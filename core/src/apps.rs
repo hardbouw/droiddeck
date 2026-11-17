@@ -8,9 +8,20 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AppInfo {
     pub package: String,
+    /// Display name from the companion app; empty when unknown.
+    pub label: String,
     pub apk_path: String,
     pub version_code: String,
+    pub version_name: String,
     pub system: bool,
+    /// 64x64 PNG from the companion app; empty when unknown.
+    pub icon_png: Vec<u8>,
+}
+
+impl AppInfo {
+    pub fn display_name(&self) -> &str {
+        if self.label.is_empty() { &self.package } else { &self.label }
+    }
 }
 
 /// Parse `pm list packages -f --show-versioncode` lines:
@@ -26,7 +37,15 @@ pub fn parse_pm_list(out: &str, system: bool) -> Vec<AppInfo> {
             };
             // apk path may contain '=', package never does → split on the last '='
             let (apk, pkg) = main.rsplit_once('=')?;
-            Some(AppInfo { package: pkg.to_string(), apk_path: apk.to_string(), version_code: vc, system })
+            Some(AppInfo {
+                package: pkg.to_string(),
+                label: String::new(),
+                apk_path: apk.to_string(),
+                version_code: vc,
+                version_name: String::new(),
+                system,
+                icon_png: vec![],
+            })
         })
         .collect();
     v.sort_by(|a, b| a.package.cmp(&b.package));
@@ -126,5 +145,43 @@ mod tests {
     fn pm_path_and_version() {
         assert_eq!(parse_pm_path("package:/a/base.apk\npackage:/a/split_config.arm64_v8a.apk\n").len(), 2);
         assert_eq!(parse_version_name("  versionCode=7 minSdk=26\n    versionName=0.3.1\n").as_deref(), Some("0.3.1"));
+    }
+}
+
+/// Merge names/icons from the companion into the adb list. Apps only the
+/// companion reports (no adb) are added as-is.
+pub fn merge_labels(adb_list: Vec<AppInfo>, companion: Vec<AppInfo>) -> Vec<AppInfo> {
+    let mut by_pkg: std::collections::HashMap<String, AppInfo> = companion.into_iter().map(|a| (a.package.clone(), a)).collect();
+    let mut out: Vec<AppInfo> = adb_list
+        .into_iter()
+        .map(|mut a| {
+            if let Some(c) = by_pkg.remove(&a.package) {
+                a.label = c.label;
+                a.version_name = c.version_name;
+                a.icon_png = c.icon_png;
+                if a.version_code.is_empty() {
+                    a.version_code = c.version_code;
+                }
+            }
+            a
+        })
+        .collect();
+    out.extend(by_pkg.into_values());
+    out.sort_by(|a, b| a.display_name().to_lowercase().cmp(&b.display_name().to_lowercase()));
+    out
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+
+    #[test]
+    fn labels_merge_and_sort() {
+        let adb = parse_pm_list("package:/a/base.apk=com.b versionCode:2\npackage:/b/base.apk=com.a versionCode:1\n", false);
+        let comp = vec![AppInfo { package: "com.b".into(), label: "Alpha".into(), apk_path: String::new(), version_code: "2".into(), version_name: "2.0".into(), system: false, icon_png: vec![1] }];
+        let m = merge_labels(adb, comp);
+        assert_eq!(m[0].display_name(), "Alpha");
+        assert_eq!(m[0].version_name, "2.0");
+        assert_eq!(m[1].display_name(), "com.a");
     }
 }

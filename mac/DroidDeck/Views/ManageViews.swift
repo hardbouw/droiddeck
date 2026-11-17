@@ -10,7 +10,9 @@ struct AppsView: View {
     @State private var query = ""
     @State private var confirm: AppInfo?
 
-    var filtered: [AppInfo] { query.isEmpty ? apps : apps.filter { $0.package.localizedCaseInsensitiveContains(query) } }
+    var filtered: [AppInfo] {
+        query.isEmpty ? apps : apps.filter { $0.package.localizedCaseInsensitiveContains(query) || $0.label.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,8 +30,20 @@ struct AppsView: View {
             .padding(8)
             Text("label.drop_apk").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
             Table(filtered) {
-                TableColumn("Package") { a in Text(a.package).textSelection(.enabled) }
-                TableColumn("Version") { a in Text(a.versionCode) }.width(80)
+                TableColumn("App") { a in
+                    HStack(spacing: 8) {
+                        if !a.iconPng.isEmpty, let img = NSImage(data: a.iconPng) {
+                            Image(nsImage: img).resizable().frame(width: 24, height: 24)
+                        } else {
+                            Image(systemName: "app").frame(width: 24, height: 24)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(a.label.isEmpty ? a.package : a.label)
+                            if !a.label.isEmpty { Text(a.package).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                        }
+                    }
+                }
+                TableColumn("Version") { a in Text(a.versionName.isEmpty ? a.versionCode : "\(a.versionName) (\(a.versionCode))") }.width(120)
                 TableColumn("") { a in
                     HStack {
                         Button("action.open") { run { try $0.launchApp(serial: $1, package: a.package) } }
