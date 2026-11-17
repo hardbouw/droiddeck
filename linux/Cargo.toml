@@ -11,7 +11,9 @@ name = "droiddeck"
 path = "src/main.rs"
 
 [features]
-default = ["mirror"]
+default = ["mirror", "fuse"]
+# Native FUSE mount (needs fuse3); without it the phone is mounted through GVfs WebDAV.
+fuse = ["droiddeck-core/fuse"]
 # Screen mirroring via GStreamer (needs gstreamer1-devel, gstreamer1-plugins-base-devel)
 mirror = ["dep:gstreamer", "dep:gstreamer-app"]
 

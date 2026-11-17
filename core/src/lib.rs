@@ -13,6 +13,8 @@ pub mod device;
 pub mod error;
 pub mod ffi;
 pub mod files;
+#[cfg(all(target_os = "linux", feature = "fuse"))]
+pub mod fusefs;
 pub mod i18n;
 pub mod link;
 pub mod mirror;

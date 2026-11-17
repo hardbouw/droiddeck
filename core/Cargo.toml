@@ -22,6 +22,8 @@ path = "src/bin/droiddeck-cli.rs"
 [features]
 default = []
 bindgen = ["uniffi/cli"]
+# Native FUSE mount for the Fedora file manager (Linux; needs fuse3 at runtime).
+fuse = ["dep:fuser"]
 
 [dependencies]
 thiserror = "2"
@@ -45,6 +47,9 @@ libc = "0.2"
 dirs = "5"
 percent-encoding = "2"
 uniffi = { version = "0.29" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = { version = "0.15", optional = true, default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
