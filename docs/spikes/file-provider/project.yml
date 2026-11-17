@@ -1,0 +1,34 @@
+# File Provider spike (Phase 0). Build with your personal team:
+#   xcodegen && xcodebuild -scheme FPSpike -allowProvisioningUpdates DEVELOPMENT_TEAM=<TEAMID> build
+name: FPSpike
+options:
+  bundleIdPrefix: za.co.hbit.droiddeck.spike
+  deploymentTarget:
+    macOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  FPSpike:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - target: FPSpikeExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: za.co.hbit.droiddeck.spike
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: App/App.entitlements
+        ENABLE_HARDENED_RUNTIME: NO
+  FPSpikeExtension:
+    type: app-extension
+    platform: macOS
+    sources: [Extension]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: za.co.hbit.droiddeck.spike.fileprovider
+        INFOPLIST_FILE: Extension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Extension/Extension.entitlements
+        ENABLE_HARDENED_RUNTIME: NO

@@ -1,0 +1,152 @@
+# Building DroidDeck
+
+Everything builds locally. There is no CI.
+
+| Part | Built on | Verified |
+| --- | --- | --- |
+| Rust core (`core/`) + tests | Mac and Fedora | ✅ Mac (`cargo test`: 57 tests) |
+| Mac app (`mac/`) | Mac (Xcode) | ✅ builds and launches on the M5 (see "macOS USB access" below) |
+| Fedora app (`linux/`) | Fedora | ⚠️ compiles and starts against Homebrew GTK 4.24 / libadwaita 1.10 on the Mac; **not run on Fedora** |
+| Companion APK (`android/`) | Mac or Fedora | ✅ debug APK built; end-to-end tested on an Android 15 emulator |
+| Clipboard helper (`android/helper/`) | Mac or Fedora (Android SDK) | ✅ the built jar is committed in `core/assets/` |
+
+## 0. One-time downloads (both desktops)
+
+These are git-ignored and never committed:
+
+```bash
+scripts/fetch-platform-tools.sh
+```
+
+```bash
+scripts/fetch-scrcpy-server.sh
+```
+
+`fetch-platform-tools.sh` puts Google's `adb` for the current OS in `vendor/platform-tools/`. `fetch-scrcpy-server.sh` puts scrcpy-server v5.0.1 in `vendor/scrcpy-server` and checks its SHA-256.
+
+## 1. Rust core
+
+Install Rust with rustup (Mac: `brew install rustup && rustup default stable`; Fedora: `sudo dnf install rust cargo`, or rustup).
+
+```bash
+cargo test -p droiddeck-core
+```
+
+`cargo test` at the repo root only covers `core` (it is the workspace's default member). To include the Fedora crate on Fedora, run `cargo test --workspace`.
+
+Command-line tool for quick checks (it uses DroidDeck's private adb server on port 5038):
+
+```bash
+cargo run -p droiddeck-core --bin droiddeck-cli -- smoke
+```
+
+```bash
+cargo run -p droiddeck-core --bin droiddeck-cli -- devices
+```
+
+Other commands: `ls <serial> <path>`, `pull`, `push`, `clip`, `install`, `serve`, `pair` and `diag`.
+
+### End-to-end test against a phone or emulator
+
+```bash
+cargo run -p droiddeck-core --example e2e -- <serial> android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, notifications, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **30/30 passed**. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
+
+## 2. Mac app (MacBook Air M5)
+
+Requirements: Xcode 27, Rust (above), and `xcodegen` only if you change `mac/project.yml` (`brew install xcodegen`, then `cd mac && xcodegen`). The generated `mac/DroidDeck.xcodeproj` is committed.
+
+```bash
+cd mac && xcodebuild -project DroidDeck.xcodeproj -scheme DroidDeck -configuration Release -derivedDataPath ../target/xcode build
+```
+
+The app is at `target/xcode/Build/Products/Release/DroidDeck.app`. Copy it to `/Applications`.
+
+What the build does:
+- A pre-build phase runs `scripts/build-core-mac.sh`. It builds `libdroiddeck_core.a` for `aarch64-apple-darwin` and regenerates the Swift bindings (UniFFI) in `mac/Generated/`.
+- A post-build phase copies `vendor/platform-tools/adb` (with `NOTICE.txt`) and `vendor/scrcpy-server` into `Contents/Resources/`.
+- Signing is "Sign to Run Locally" (`CODE_SIGN_IDENTITY = -`). To use the free personal team instead, pick it under Signing & Capabilities in Xcode. App Sandbox is off, because DroidDeck runs adb and `mount_webdav`.
+- `Localizable.strings` (English and Afrikaans) are generated from `core/src/i18n.rs` by `scripts/gen-mac-strings.py`. Run it after changing strings.
+- The app icon is rendered by `swift scripts/make-icon.swift mac/DroidDeck/Assets.xcassets/AppIcon.appiconset`.
+
+### macOS USB access (important)
+
+On macOS 27, the adb server that DroidDeck starts blocks during USB enumeration (inside `IOServiceOpen`) until macOS allows USB accessory access for the **responsible app**. When DroidDeck starts adb, that app is DroidDeck. adb started from Terminal works because Terminal is already allowed.
+
+- On first launch, if macOS asks whether DroidDeck may access USB accessories, choose **Allow**.
+- If nothing is asked and the device list stays empty, check System Settings › Privacy & Security for a DroidDeck entry and allow it.
+- To debug, create `~/Library/Application Support/DroidDeck/adb-trace` (an empty file). adb then logs to `$TMPDIR/adb.<uid>.log`. Delete the file afterwards.
+
+DroidDeck never touches a system adb on 5037. It quits its own server on 5038 when it quits.
+
+## 3. Fedora app (GNOME on Wayland) — not yet verified on Fedora
+
+```bash
+sudo dnf install gtk4-devel libadwaita-devel rust cargo gcc pkgconf-pkg-config gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good gstreamer1-plugin-libav gstreamer1-plugin-gtk4 libmtp
+```
+
+```bash
+cargo build --release -p droiddeck-gtk
+```
+
+```bash
+linux/install.sh
+```
+
+`install.sh` installs:
+- `~/.local/bin/droiddeck`
+- `~/.local/share/applications/za.co.hbit.droiddeck.desktop`
+- the app icon
+- a Nautilus script, *Scripts › Send to phone (DroidDeck)*
+- the bundled `adb` and `scrcpy-server` in `~/.local/share/droiddeck/`
+
+Make sure `~/.local/bin` is on your `PATH`.
+
+- **libadwaita 1.6 or newer** is required (`Adw.ButtonRow`, `Adw.Dialog`). Fedora 41 and later have it.
+- **Without GStreamer:** `cargo build --release -p droiddeck-gtk --no-default-features` builds the app without the mirroring page.
+- **Phone in Files (Nautilus):** DroidDeck serves the phone over WebDAV on `127.0.0.1` and mounts it with `gio mount dav://127.0.0.1:<port>/`. Nautilus shows it in the sidebar, and other apps get a FUSE path under `/run/user/$UID/gvfs/`. This replaces the `fuser` mount in the plan: it reuses the WebDAV server that is tested on the Mac and needs no FUSE code of its own.
+- **Clipboard:** GNOME on Wayland doesn't let background apps watch the clipboard. DroidDeck syncs when its window gets focus. For hotkeys, add GNOME custom shortcuts (Settings › Keyboard › Custom Shortcuts) for `droiddeck --push-clipboard` and `droiddeck --pull-clipboard`.
+- **USB permission:** if the device shows "no permissions", copy `linux/data/51-android.rules` to `/etc/udev/rules.d/` and run `sudo udevadm control --reload`.
+
+## 4. Companion app (Android)
+
+Requirements:
+- Android SDK (platform 35, build-tools)
+- a JDK 17 or 21 that includes `jlink`: `brew install openjdk@21` on the Mac, `sudo dnf install java-21-openjdk-devel` on Fedora. The JetBrains Runtime that comes with some IDEs has no `jlink`, so AGP can't build with it.
+
+Debug build (signed with the debug key):
+
+```bash
+cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ./gradlew assembleDebug
+```
+
+Release build, signed with the Toolify key:
+
+```bash
+scripts/build-apk.sh --install
+```
+
+`build-apk.sh` reads these from the git-ignored `android/local.properties`, the same way Toolify does:
+
+```
+TOOLIFY_ANDROID_KEYSTORE_FILE=/Users/<you>/Documents/AndroidKeys/toolify-release.jks
+TOOLIFY_ANDROID_KEYSTORE_PASSWORD=…
+TOOLIFY_ANDROID_KEY_ALIAS=…
+TOOLIFY_ANDROID_KEY_PASSWORD=…
+```
+
+It refuses to build a release without them. The APK is installed and updated with `adb install -r` only. A debug build and a release build can't replace each other because their signatures differ. Uninstall one before installing the other.
+
+The link protocol lives in `proto/droiddeck.proto` and is compiled for both sides: Rust uses `prost` + `protox` (no `protoc` install needed), Android uses the protobuf Gradle plugin (javalite).
+
+### Clipboard helper
+
+`android/helper/` is a small dex that runs as the shell user, the way scrcpy-server does. Rebuild it with:
+
+```bash
+scripts/build-helper.sh
+```
+
+This writes `core/assets/droiddeck-helper.jar`, which is committed so the desktop builds don't need the Android SDK.

@@ -1,0 +1,54 @@
+# Installing and setting up DroidDeck
+
+For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device.
+
+## Phone (Galaxy S25 Ultra)
+
+1. **Turn on USB debugging.** Open Settings › About phone › Software information and tap *Build number* 7 times. Then turn on Settings › Developer options › USB debugging.
+2. **Plug into the Mac or the Fedora desktop.** Accept the *Allow USB debugging?* prompt and tick *Always allow from this computer*. Until you do, DroidDeck shows "Accept the USB debugging prompt on the phone".
+3. **Optional: wireless adb.** In DroidDeck, open the device details › *Wireless adb*. Or on the phone, open Developer options › Wireless debugging › *Pair device with pairing code*, then enter the address and code in DroidDeck › Settings › Wireless adb. DroidDeck reconnects after sleep, using the last address and mDNS.
+
+### Companion app (for Wi-Fi, notifications, calls, media, contacts)
+
+1. Install it: `scripts/build-apk.sh --install`, or drag the APK onto the DroidDeck window.
+2. Open **DroidDeck** on the phone once. This starts the link service.
+3. Pair the phone:
+   - **Over USB (recommended):** desktop › device details › **Pair companion app**, then tap **Pair** on the phone. This also grants background clipboard access (`READ_LOGS`) and "display over other apps" over adb.
+   - **By QR:** desktop › Settings › *Pair companion app…*, then phone › **Scan desktop QR code**.
+   - Check that the certificate code shown on the phone matches the desktop's.
+4. Work through the phone's **Setup** list:
+   - **Notification access.** If it's greyed out because the app was sideloaded: App info › ⋮ › **Allow restricted settings**, then try again.
+   - **All files access**, for browsing files over Wi-Fi.
+   - **Contacts**.
+   - **Show notifications**.
+   - **Never sleep.** Allow the battery optimisation exemption. Also add DroidDeck under Settings › Battery › Background usage limits › *Never sleeping apps*.
+5. Optional: add the **Send clipboard** Quick Settings tile. Phone › Share › **Send to desktop** sends text or files to the desktop. Files land in `~/Downloads/DroidDeck`.
+
+The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goes through `adb forward`; on Wi-Fi the desktop finds the phone with mDNS (`_droiddeck._tcp`). Nothing leaves your network.
+
+## Mac (MacBook Air M5)
+
+1. Build (see BUILD.md) and copy `DroidDeck.app` to `/Applications`. Open it. The icon appears in the menu bar and the main window opens.
+2. If macOS asks whether DroidDeck may access **USB accessories** or the **local network**, choose **Allow**.
+3. Allow notifications when asked. Phone notifications then show up with **Reply**, app actions and **Dismiss**. Calls show **Answer / Decline / Silence**.
+4. Finder: menu bar › **Open phone in file manager** mounts the phone under Finder › Locations (WebDAV). Drag files both ways, or open a file and save it back.
+5. Clipboard: copying on either side syncs automatically (Settings › *Sync clipboard automatically*). Hotkeys: ⌃⌥⌘C pushes the Mac clipboard to the phone, ⌃⌥⌘V pulls the phone's, ⌃⌥⌘S sends a file.
+6. Send to phone from Finder: right-click a file › Services › **Send to Phone (DroidDeck)**, or › Open With › DroidDeck. APKs are installed; other files go to the phone's `Download/DroidDeck`.
+7. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
+
+## Fedora desktop (GNOME on Wayland)
+
+1. Build and install with `linux/install.sh` (see BUILD.md). Start **DroidDeck** from Activities.
+2. **Files:** header bar › *Open phone in file manager* mounts the phone in Nautilus (GVfs WebDAV). A Nautilus script adds right-click › Scripts › *Send to phone (DroidDeck)*.
+3. **Clipboard:** syncs when the DroidDeck window gets focus. For hotkeys, add GNOME custom shortcuts:
+   - `droiddeck --push-clipboard`, for example on Ctrl+Alt+C
+   - `droiddeck --pull-clipboard`, for example on Ctrl+Alt+V
+4. **Mirroring** needs `gstreamer1-plugin-gtk4` and `gstreamer1-plugin-libav` (or openh264).
+5. **MTP devices** (Kindle, GoPro, Garmin, Quest) need `libmtp`. Use Settings › *Scan USB for MTP devices*. Android phones should stay in USB debugging mode, because ADB and MTP can't share the USB connection.
+6. Closing the window keeps DroidDeck running for notifications and clipboard. Quit from the ☰ menu (Ctrl+Q).
+
+## Language
+
+Both desktop apps and the phone app come in English and Afrikaans:
+- **Mac and Fedora:** Settings › Language, then restart the app.
+- **Phone:** follows the phone's language.
