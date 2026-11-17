@@ -4,7 +4,7 @@ Everything builds locally. There is no CI.
 
 | Part | Built on | Verified |
 | --- | --- | --- |
-| Rust core (`core/`) + tests | Mac and Fedora | ✅ Mac (`cargo test`: 57 tests) |
+| Rust core (`core/`) + tests | Mac and Fedora | ✅ Mac (`cargo test`: 59 tests); the Linux-only FUSE code cross-compiles for x86_64 Linux |
 | Mac app (`mac/`) | Mac (Xcode) | ✅ builds and launches on the M5 (see "macOS USB access" below) |
 | Fedora app (`linux/`) | Fedora | ⚠️ compiles and starts against Homebrew GTK 4.24 / libadwaita 1.10 on the Mac; **not run on Fedora** |
 | Companion APK (`android/`) | Mac or Fedora | ✅ debug APK built; end-to-end tested on an Android 15 emulator |
@@ -52,7 +52,7 @@ Other commands: `ls <serial> <path>`, `pull`, `push`, `clip`, `install`, `serve`
 cargo run -p droiddeck-core --example e2e -- <serial> android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, notifications, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **30/30 passed**. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
+This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, notifications, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **34/34 passed**, including app names and icons, Wi-Fi mirroring through screen capture, and remote control through the Accessibility service. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
 
 ## 2. Mac app (MacBook Air M5)
 
@@ -106,8 +106,9 @@ Make sure `~/.local/bin` is on your `PATH`.
 
 - **libadwaita 1.6 or newer** is required (`Adw.ButtonRow`, `Adw.Dialog`). Fedora 41 and later have it.
 - **Without GStreamer:** `cargo build --release -p droiddeck-gtk --no-default-features` builds the app without the mirroring page.
-- **Phone in Files (Nautilus):** DroidDeck serves the phone over WebDAV on `127.0.0.1` and mounts it with `gio mount dav://127.0.0.1:<port>/`. Nautilus shows it in the sidebar, and other apps get a FUSE path under `/run/user/$UID/gvfs/`. This replaces the `fuser` mount in the plan: it reuses the WebDAV server that is tested on the Mac and needs no FUSE code of its own.
+- **Phone in Files (Nautilus):** by default DroidDeck mounts the phone with FUSE at `~/DroidDeck/<phone name>` and adds a sidebar bookmark (`sudo dnf install fuse3`; the `fuse` cargo feature is on by default). A file is copied from the phone when it is opened and copied back when it is closed after a write, because adb can't seek inside files. Setting `mount_mode` to `webdav`, or a failed FUSE mount, uses the GVfs WebDAV mount instead (`gio mount dav://127.0.0.1:<port>/`). To build without FUSE: `--no-default-features --features mirror`.
 - **Clipboard:** GNOME on Wayland doesn't let background apps watch the clipboard. DroidDeck syncs when its window gets focus. For hotkeys, add GNOME custom shortcuts (Settings › Keyboard › Custom Shortcuts) for `droiddeck --push-clipboard` and `droiddeck --pull-clipboard`.
+- **Webcam:** needs `v4l2loopback` (see INSTALL.md) and the GStreamer packages above.
 - **USB permission:** if the device shows "no permissions", copy `linux/data/51-android.rules` to `/etc/udev/rules.d/` and run `sudo udevadm control --reload`.
 
 ## 4. Companion app (Android)

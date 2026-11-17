@@ -316,6 +316,9 @@ fn main() {
                 println!("  link event: {d} connected={c} {why}");
             }
         }
+        let apps = dd.list_apps(serial.clone(), false).unwrap_or_default();
+        let me = apps.iter().find(|a| a.package == "za.co.hbit.droiddeck");
+        check("app-names-icons", me.map(|a| a.label == "DroidDeck" && !a.icon_png.is_empty()).unwrap_or(false), format!("{:?}", me.map(|a| (&a.label, a.icon_png.len()))));
         let contacts = dd.contacts(serial.clone());
         if contacts.is_err() {
             println!("  link status: {:?}", dd.link_status());
@@ -349,6 +352,37 @@ fn main() {
                     check("wifi-files-write", r.is_ok() && st.as_ref().map(|s| s.as_ref().map(|s| s.size) == Some(13)).unwrap_or(false), format!("{r:?} {st:?}"));
                     let vols = lfs.volumes();
                     check("wifi-volumes", vols.as_ref().map(|v| !v.is_empty()).unwrap_or(false), format!("{vols:?}"));
+
+                    // Wi-Fi mirroring (screen capture) + accessibility remote control, no adb in the path.
+                    let pkg = "za.co.hbit.droiddeck";
+                    adb(&serial, &["shell", &format!("settings put secure enabled_accessibility_services {pkg}/{pkg}.ControlService; settings put secure accessibility_enabled 1")]);
+                    adb(&serial, &["shell", "appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow"]);
+                    std::thread::sleep(Duration::from_secs(2));
+                    let sink = Arc::new(CountSink { packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+                    let s2 = serial.clone();
+                    let tapper = std::thread::spawn(move || tap_text(&s2, "Start") || tap_text(&s2, "Start now"));
+                    let r = droiddeck_core::mirror::MirrorSession::start_link(conn.clone(), &ident, &format!("link:{}", p.device_id), MirrorOptions { max_size: 800, ..Default::default() }, sink.clone());
+                    let _ = tapper.join();
+                    match r {
+                        Ok(sess) => {
+                            let end = Instant::now() + Duration::from_secs(15);
+                            while Instant::now() < end && sink.packets.load(Ordering::SeqCst) < 5 {
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
+                            let (w, h) = *sink.size.lock().unwrap();
+                            check("wifi-mirror-video", w > 0 && sink.config.load(Ordering::SeqCst) >= 1 && sink.packets.load(Ordering::SeqCst) >= 1, format!("{w}x{h}, {} frames", sink.packets.load(Ordering::SeqCst)));
+                            // Open the notification shade through the accessibility service and check it took effect.
+                            let r = sess.press("notifications".into());
+                            std::thread::sleep(Duration::from_secs(2));
+                            let shade = adb(&serial, &["shell", "dumpsys window | grep -E 'mCurrentFocus|NotificationShade' | head -3"]);
+                            check("wifi-control-global", r.is_ok() && shade.contains("NotificationShade"), shade.lines().next().unwrap_or("").trim());
+                            let _ = sess.press("home".into());
+                            let r = sess.touch(0, (w / 2) as i32, (h / 2) as i32, 1).and_then(|_| sess.touch(1, (w / 2) as i32, (h / 2) as i32, 0));
+                            check("wifi-control-tap", r.is_ok(), format!("{r:?}"));
+                            sess.stop();
+                        }
+                        Err(e) => check("wifi-mirror-video", false, e),
+                    }
                     conn.close();
                 }
                 Err(e) => check("wifi-files-list", false, e),

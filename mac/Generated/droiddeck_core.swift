@@ -687,6 +687,10 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func linkStatus()  -> [LinkStatus]
     
+    /**
+     * Installed apps. Names and icons come from the companion app when it is
+     * connected; without adb (Wi-Fi only) the companion's list is used.
+     */
     func listApps(serial: String, includeSystem: Bool) throws  -> [AppInfo]
     
     func listDir(serial: String, path: String) throws  -> [FileEntry]
@@ -699,7 +703,9 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func mkdir(serial: String, path: String) throws 
     
     /**
-     * Serve the phone over WebDAV and mount it in Finder / Nautilus.
+     * Mount the phone in Finder / Nautilus. Fedora: native FUSE mount at
+     * ~/DroidDeck/<name> (setting `mount_mode` = "webdav" forces GVfs WebDAV);
+     * macOS: WebDAV via mount_webdav.
      */
     func mount(serial: String) throws  -> MountInfo
     
@@ -811,6 +817,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * clipboard helper management and the companion link manager.
      */
     func start() throws 
+    
+    /**
+     * Phone camera as a video stream (for the Fedora webcam). Needs adb and Android 12+.
+     */
+    func startCamera(serial: String, facing: String, sink: MirrorSink) throws  -> MirrorSession
     
     func startMirror(serial: String, options: MirrorOptions, sink: MirrorSink) throws  -> MirrorSession
     
@@ -1198,6 +1209,10 @@ open func linkStatus() -> [LinkStatus]  {
 })
 }
     
+    /**
+     * Installed apps. Names and icons come from the companion app when it is
+     * connected; without adb (Wi-Fi only) the companion's list is used.
+     */
 open func listApps(serial: String, includeSystem: Bool)throws  -> [AppInfo]  {
     return try  FfiConverterSequenceTypeAppInfo.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_list_apps(self.uniffiClonePointer(),
@@ -1236,7 +1251,9 @@ open func mkdir(serial: String, path: String)throws   {try rustCallWithError(Ffi
 }
     
     /**
-     * Serve the phone over WebDAV and mount it in Finder / Nautilus.
+     * Mount the phone in Finder / Nautilus. Fedora: native FUSE mount at
+     * ~/DroidDeck/<name> (setting `mount_mode` = "webdav" forces GVfs WebDAV);
+     * macOS: WebDAV via mount_webdav.
      */
 open func mount(serial: String)throws  -> MountInfo  {
     return try  FfiConverterTypeMountInfo_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1552,6 +1569,19 @@ open func start()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift)
     uniffi_droiddeck_core_fn_method_droiddeck_start(self.uniffiClonePointer(),$0
     )
 }
+}
+    
+    /**
+     * Phone camera as a video stream (for the Fedora webcam). Needs adb and Android 12+.
+     */
+open func startCamera(serial: String, facing: String, sink: MirrorSink)throws  -> MirrorSession  {
+    return try  FfiConverterTypeMirrorSession_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_start_camera(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(facing),
+        FfiConverterTypeMirrorSink_lower(sink),$0
+    )
+})
 }
     
 open func startMirror(serial: String, options: MirrorOptions, sink: MirrorSink)throws  -> MirrorSession  {
@@ -2300,6 +2330,11 @@ public protocol MirrorSessionProtocol: AnyObject, Sendable {
     
     func displayPower(on: Bool) throws 
     
+    /**
+     * True when mirroring over the companion link (Wi-Fi, no adb).
+     */
+    func isLink()  -> Bool
+    
     func isRunning()  -> Bool
     
     /**
@@ -2394,6 +2429,16 @@ open func displayPower(on: Bool)throws   {try rustCallWithError(FfiConverterType
         FfiConverterBool.lower(on),$0
     )
 }
+}
+    
+    /**
+     * True when mirroring over the companion link (Wi-Fi, no adb).
+     */
+open func isLink() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_mirrorsession_is_link(self.uniffiClonePointer(),$0
+    )
+})
 }
     
 open func isRunning() -> Bool  {
@@ -2855,17 +2900,35 @@ public func FfiConverterTypeMirrorSink_lower(_ value: MirrorSink) -> UnsafeMutab
 
 public struct AppInfo {
     public var package: String
+    /**
+     * Display name from the companion app; empty when unknown.
+     */
+    public var label: String
     public var apkPath: String
     public var versionCode: String
+    public var versionName: String
     public var system: Bool
+    /**
+     * 64x64 PNG from the companion app; empty when unknown.
+     */
+    public var iconPng: Data
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(package: String, apkPath: String, versionCode: String, system: Bool) {
+    public init(package: String, 
+        /**
+         * Display name from the companion app; empty when unknown.
+         */label: String, apkPath: String, versionCode: String, versionName: String, system: Bool, 
+        /**
+         * 64x64 PNG from the companion app; empty when unknown.
+         */iconPng: Data) {
         self.package = package
+        self.label = label
         self.apkPath = apkPath
         self.versionCode = versionCode
+        self.versionName = versionName
         self.system = system
+        self.iconPng = iconPng
     }
 }
 
@@ -2879,13 +2942,22 @@ extension AppInfo: Equatable, Hashable {
         if lhs.package != rhs.package {
             return false
         }
+        if lhs.label != rhs.label {
+            return false
+        }
         if lhs.apkPath != rhs.apkPath {
             return false
         }
         if lhs.versionCode != rhs.versionCode {
             return false
         }
+        if lhs.versionName != rhs.versionName {
+            return false
+        }
         if lhs.system != rhs.system {
+            return false
+        }
+        if lhs.iconPng != rhs.iconPng {
             return false
         }
         return true
@@ -2893,9 +2965,12 @@ extension AppInfo: Equatable, Hashable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(package)
+        hasher.combine(label)
         hasher.combine(apkPath)
         hasher.combine(versionCode)
+        hasher.combine(versionName)
         hasher.combine(system)
+        hasher.combine(iconPng)
     }
 }
 
@@ -2909,17 +2984,23 @@ public struct FfiConverterTypeAppInfo: FfiConverterRustBuffer {
         return
             try AppInfo(
                 package: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
                 apkPath: FfiConverterString.read(from: &buf), 
                 versionCode: FfiConverterString.read(from: &buf), 
-                system: FfiConverterBool.read(from: &buf)
+                versionName: FfiConverterString.read(from: &buf), 
+                system: FfiConverterBool.read(from: &buf), 
+                iconPng: FfiConverterData.read(from: &buf)
         )
     }
 
     public static func write(_ value: AppInfo, into buf: inout [UInt8]) {
         FfiConverterString.write(value.package, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
         FfiConverterString.write(value.apkPath, into: &buf)
         FfiConverterString.write(value.versionCode, into: &buf)
+        FfiConverterString.write(value.versionName, into: &buf)
         FfiConverterBool.write(value.system, into: &buf)
+        FfiConverterData.write(value.iconPng, into: &buf)
     }
 }
 
@@ -4164,19 +4245,35 @@ public struct MirrorOptions {
     public var turnScreenOff: Bool
     public var stayAwake: Bool
     public var control: Bool
+    /**
+     * Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
+     */
+    public var camera: Bool
+    /**
+     * "back" or "front"
+     */
+    public var cameraFacing: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
          * Longest side in pixels (0 = native)
-         */maxSize: UInt32, bitRate: UInt32, maxFps: UInt32, turnScreenOff: Bool, stayAwake: Bool, control: Bool) {
+         */maxSize: UInt32, bitRate: UInt32, maxFps: UInt32, turnScreenOff: Bool, stayAwake: Bool, control: Bool, 
+        /**
+         * Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
+         */camera: Bool, 
+        /**
+         * "back" or "front"
+         */cameraFacing: String) {
         self.maxSize = maxSize
         self.bitRate = bitRate
         self.maxFps = maxFps
         self.turnScreenOff = turnScreenOff
         self.stayAwake = stayAwake
         self.control = control
+        self.camera = camera
+        self.cameraFacing = cameraFacing
     }
 }
 
@@ -4205,6 +4302,12 @@ extension MirrorOptions: Equatable, Hashable {
         if lhs.control != rhs.control {
             return false
         }
+        if lhs.camera != rhs.camera {
+            return false
+        }
+        if lhs.cameraFacing != rhs.cameraFacing {
+            return false
+        }
         return true
     }
 
@@ -4215,6 +4318,8 @@ extension MirrorOptions: Equatable, Hashable {
         hasher.combine(turnScreenOff)
         hasher.combine(stayAwake)
         hasher.combine(control)
+        hasher.combine(camera)
+        hasher.combine(cameraFacing)
     }
 }
 
@@ -4232,7 +4337,9 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
                 maxFps: FfiConverterUInt32.read(from: &buf), 
                 turnScreenOff: FfiConverterBool.read(from: &buf), 
                 stayAwake: FfiConverterBool.read(from: &buf), 
-                control: FfiConverterBool.read(from: &buf)
+                control: FfiConverterBool.read(from: &buf), 
+                camera: FfiConverterBool.read(from: &buf), 
+                cameraFacing: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -4243,6 +4350,8 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.turnScreenOff, into: &buf)
         FfiConverterBool.write(value.stayAwake, into: &buf)
         FfiConverterBool.write(value.control, into: &buf)
+        FfiConverterBool.write(value.camera, into: &buf)
+        FfiConverterString.write(value.cameraFacing, into: &buf)
     }
 }
 
@@ -7584,7 +7693,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_link_status() != 52749) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_list_apps() != 56320) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_list_apps() != 50010) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_list_dir() != 34360) {
@@ -7596,7 +7705,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mkdir() != 54244) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_mount() != 60006) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_mount() != 38720) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mounts() != 49507) {
@@ -7701,6 +7810,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_start() != 32866) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_start_camera() != 4382) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_start_mirror() != 41758) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7792,6 +7904,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_display_power() != 63999) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_mirrorsession_is_link() != 50420) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_is_running() != 57160) {
