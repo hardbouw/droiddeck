@@ -45,4 +45,11 @@
     <string name="perm_control_desc">Tap and type from the desktop over Wi-Fi (Accessibility).</string>
     <string name="perm_overlay">Display over other apps</string>
     <string name="perm_overlay_desc">Lets mirroring and links from the desktop start without tapping a notification.</string>
+    <string name="update_downloading">Downloading DroidDeck update</string>
+    <string name="update_ready">DroidDeck update ready</string>
+    <string name="update_ready_text">Version %1$s. Tap to install.</string>
+    <string name="update_install">Install</string>
+    <string name="update_failed">DroidDeck update failed</string>
+    <string name="update_missing">The update file is gone. Send it again from the desktop.</string>
+    <string name="update_allow_sources">Allow DroidDeck to install apps, then come back</string>
 </resources>

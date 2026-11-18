@@ -44,4 +44,11 @@
     <string name="perm_control_desc">Tik en voer teks in vanaf die rekenaar oor Wi-Fi (Toeganklikheid).</string>
     <string name="perm_overlay">Wys oor ander toepassings</string>
     <string name="perm_overlay_desc">Laat spieëling en skakels van die rekenaar begin sonder om op ’n kennisgewing te tik.</string>
+    <string name="update_downloading">Laai DroidDeck-opdatering af</string>
+    <string name="update_ready">DroidDeck-opdatering gereed</string>
+    <string name="update_ready_text">Weergawe %1$s. Tik om te installeer.</string>
+    <string name="update_install">Installeer</string>
+    <string name="update_failed">DroidDeck-opdatering het misluk</string>
+    <string name="update_missing">Die opdateringslêer is weg. Stuur dit weer van die rekenaar af.</string>
+    <string name="update_allow_sources">Laat DroidDeck toe om programme te installeer en kom dan terug</string>
 </resources>

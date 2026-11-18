@@ -98,6 +98,32 @@ impl PhoneFs for LinkFs {
     }
 
     fn write_from(&self, path: &str, r: &mut dyn Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        self.write_op(pb::bulk_open::Op::Write, path, r, size, mtime, progress)
+    }
+
+    fn mkdir(&self, path: &str) -> Result<()> {
+        self.op(pb::file_request::Op::Mkdir, path, "").map(|_| ())
+    }
+    fn rename(&self, from: &str, to: &str) -> Result<()> {
+        self.op(pb::file_request::Op::Rename, from, to).map(|_| ())
+    }
+    fn move_replace(&self, from: &str, to: &str) -> Result<()> {
+        self.op(pb::file_request::Op::MoveReplace, from, to).map(|_| ())
+    }
+    fn copy(&self, from: &str, to: &str) -> Result<()> {
+        self.op(pb::file_request::Op::Copy, from, to).map(|_| ())
+    }
+    fn delete(&self, path: &str) -> Result<()> {
+        self.op(pb::file_request::Op::Delete, path, "").map(|_| ())
+    }
+    fn media_scan(&self, path: &str) -> Result<()> {
+        self.op(pb::file_request::Op::Scan, path, "").map(|_| ())
+    }
+}
+
+impl LinkFs {
+    /// Stream bytes to the phone over a bulk connection (WRITE, or UPDATE for a DroidDeck APK).
+    fn write_op(&self, op: pb::bulk_open::Op, path: &str, r: &mut dyn Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
         // The phone needs the size up front; spool unknown-size bodies to a temp file.
         let mut spooled;
         let (reader, size): (&mut dyn Read, u64) = match size {
@@ -108,7 +134,11 @@ impl PhoneFs for LinkFs {
                 (&mut spooled.0 as &mut dyn Read, len)
             }
         };
-        let mut s = self.bulk(pb::BulkOpen { op: pb::bulk_open::Op::Write as i32, path: path.to_string(), size, mtime })?;
+        let mut s = self.bulk(pb::BulkOpen { op: op as i32, path: path.to_string(), size, mtime })?;
+        if op == pb::bulk_open::Op::Update {
+            // The phone verifies the APK before answering.
+            s.sock.set_read_timeout(Some(Duration::from_secs(120))).ok();
+        }
         let mut buf = vec![0u8; 256 * 1024];
         let mut done = 0u64;
         while done < size {
@@ -132,24 +162,6 @@ impl PhoneFs for LinkFs {
         }
     }
 
-    fn mkdir(&self, path: &str) -> Result<()> {
-        self.op(pb::file_request::Op::Mkdir, path, "").map(|_| ())
-    }
-    fn rename(&self, from: &str, to: &str) -> Result<()> {
-        self.op(pb::file_request::Op::Rename, from, to).map(|_| ())
-    }
-    fn move_replace(&self, from: &str, to: &str) -> Result<()> {
-        self.op(pb::file_request::Op::MoveReplace, from, to).map(|_| ())
-    }
-    fn copy(&self, from: &str, to: &str) -> Result<()> {
-        self.op(pb::file_request::Op::Copy, from, to).map(|_| ())
-    }
-    fn delete(&self, path: &str) -> Result<()> {
-        self.op(pb::file_request::Op::Delete, path, "").map(|_| ())
-    }
-    fn media_scan(&self, path: &str) -> Result<()> {
-        self.op(pb::file_request::Op::Scan, path, "").map(|_| ())
-    }
 }
 
 fn tempfile_spool(r: &mut dyn Read) -> Result<(std::fs::File, u64)> {
@@ -160,4 +172,42 @@ fn tempfile_spool(r: &mut dyn Read) -> Result<(std::fs::File, u64)> {
     use std::io::Seek;
     f.seek(std::io::SeekFrom::Start(0))?;
     Ok((f, n))
+}
+
+/// Sends a DroidDeck APK as an update. Used through the transfer queue so the
+/// desktop shows progress; the phone downloads in the background and then
+/// notifies "Update ready — tap to install".
+pub struct UpdateFs(pub LinkFs);
+
+impl PhoneFs for UpdateFs {
+    fn id(&self) -> String {
+        self.0.id()
+    }
+    fn list(&self, _dir: &str) -> Result<Vec<FileEntry>> {
+        Ok(vec![])
+    }
+    fn stat(&self, _path: &str) -> Result<Option<FileEntry>> {
+        Ok(None)
+    }
+    fn read_to(&self, _path: &str, _w: &mut dyn Write, _p: Progress) -> Result<u64> {
+        Err(CoreError::unsupported("update channel is send-only"))
+    }
+    fn write_from(&self, path: &str, r: &mut dyn Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        self.0.write_op(pb::bulk_open::Op::Update, path, r, size, mtime, progress)
+    }
+    fn mkdir(&self, _path: &str) -> Result<()> {
+        Ok(())
+    }
+    fn rename(&self, _f: &str, _t: &str) -> Result<()> {
+        Err(CoreError::unsupported("update channel"))
+    }
+    fn move_replace(&self, _f: &str, _t: &str) -> Result<()> {
+        Err(CoreError::unsupported("update channel"))
+    }
+    fn copy(&self, _f: &str, _t: &str) -> Result<()> {
+        Err(CoreError::unsupported("update channel"))
+    }
+    fn delete(&self, _p: &str) -> Result<()> {
+        Err(CoreError::unsupported("update channel"))
+    }
 }

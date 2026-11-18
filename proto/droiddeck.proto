@@ -251,7 +251,11 @@ message BulkOpen {
   // FileReply (ok/error), then streams H.264 in scrcpy v5 framing:
   // codec id (u32), session headers and packets (12-byte headers).
   // size = max video size, mtime = bit rate.
-  enum Op { READ = 0; WRITE = 1; MIRROR = 2; }
+  // UPDATE: the desktop sends a newer DroidDeck APK (size = bytes, path = file
+  // name). The phone stores it in the background, checks package name,
+  // signature and version, replies with a FileReply, and posts an
+  // "Update ready — tap to install" notification.
+  enum Op { READ = 0; WRITE = 1; MIRROR = 2; UPDATE = 3; }
   Op op = 1;
   string path = 2;
   uint64 size = 3;

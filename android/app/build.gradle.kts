@@ -15,6 +15,11 @@ val localProps = Properties().apply {
 }
 fun propOrEnv(name: String): String? = localProps.getProperty(name) ?: System.getenv(name)
 
+// Version code = number of commits, so every build sent as an update is newer.
+val gitCommitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "za.co.hbit.droiddeck"
     compileSdk = 35
@@ -23,7 +28,7 @@ android {
         applicationId = "za.co.hbit.droiddeck"
         minSdk = 30
         targetSdk = 35
-        versionCode = (propOrEnv("DROIDDECK_VERSION_CODE") ?: "1").toInt()
+        versionCode = propOrEnv("DROIDDECK_VERSION_CODE")?.toInt() ?: gitCommitCount
         versionName = propOrEnv("DROIDDECK_VERSION_NAME") ?: "0.1.0"
     }
 

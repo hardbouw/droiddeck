@@ -1330,7 +1330,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     for s in app.core.link_status() {
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&s.name).as_str())
-            .subtitle(glib::markup_escape_text(&format!("{} · cert {}", if s.connected { format!("connected via {}", if s.via_usb { "USB" } else { "Wi-Fi" }) } else { "not connected".into() }, s.fingerprint)).as_str())
+            .subtitle(glib::markup_escape_text(&format!("{} · cert {}{}", if s.connected { format!("connected via {}", if s.via_usb { "USB" } else { "Wi-Fi" }) } else { "not connected".into() }, s.fingerprint, if s.app_version.is_empty() { String::new() } else { format!(" · app {}", s.app_version) })).as_str())
             .build();
         let un = gtk::Button::with_label("Unpair");
         un.set_valign(gtk::Align::Center);

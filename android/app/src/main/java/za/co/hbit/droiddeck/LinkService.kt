@@ -180,7 +180,11 @@ class LinkService : Service() {
             when (first.bodyCase) {
                 Envelope.BodyCase.HELLO -> control(sock, input, first, app.store.nameFor(peer).ifEmpty { first.hello.name })
                 Envelope.BodyCase.BULK_OPEN ->
-                    if (first.bulkOpen.op == BulkOpen.Op.MIRROR) ScreenMirror.run(this, sock, first.bulkOpen) else bulk(sock, input, first.bulkOpen)
+                    when (first.bulkOpen.op) {
+                        BulkOpen.Op.MIRROR -> ScreenMirror.run(this, sock, first.bulkOpen)
+                        BulkOpen.Op.UPDATE -> SelfUpdate.receive(this, sock, input, first.bulkOpen)
+                        else -> bulk(sock, input, first.bulkOpen)
+                    }
                 else -> sock.close()
             }
         } catch (e: Exception) {

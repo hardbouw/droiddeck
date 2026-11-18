@@ -122,6 +122,8 @@ pub struct LinkStatus {
     pub adb_serial: String,
     pub last_error: String,
     pub permissions: Vec<String>,
+    /// DroidDeck version on the phone (empty when not connected).
+    pub app_version: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1273,6 +1275,34 @@ impl DroidDeck {
         Ok(apps::backup(&self.inner.adb, &serial, &package, Path::new(&dest_dir))?.to_string_lossy().into_owned())
     }
 
+    /// Send a newer DroidDeck APK to the phone. Over the companion link the phone
+    /// downloads it in the background and then notifies "Update ready — tap to
+    /// install"; the transfer shows in the queue (returns its id). Without the
+    /// link but with adb, it installs straight away with `adb install -r` (returns 0).
+    pub fn update_companion(&self, serial: String, apk_path: String) -> std::result::Result<u64, CoreError> {
+        if !Path::new(&apk_path).is_file() {
+            return Err(CoreError::device(format!("{apk_path} not found")));
+        }
+        if let Some(l) = self.inner.link() {
+            if let Some(conn) = l.conn_for_serial(&serial) {
+                let id = l.device_id_for_serial(&serial).unwrap_or_else(|| conn.hello.device_id.clone());
+                let fs: Arc<dyn PhoneFs> = Arc::new(crate::link::fs::UpdateFs(LinkFs { device_id: id, conn, identity: self.inner.identity.clone() }));
+                let name = Path::new(&apk_path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "DroidDeck.apk".into());
+                return Ok(self.inner.transfers.push_to(fs, &apk_path, &name));
+            }
+        }
+        if self.inner.adb_ready(&serial) {
+            self.install_apk(serial, apk_path)?;
+            return Ok(0);
+        }
+        Err(CoreError::device("the phone is not connected"))
+    }
+
+    /// Version of the DroidDeck app on the phone (from the link), if connected.
+    pub fn companion_version(&self, serial: String) -> Option<String> {
+        self.inner.link().and_then(|l| l.conn_for_serial(&serial)).map(|c| c.hello.app_version.clone())
+    }
+
     pub fn launch_app(&self, serial: String, package: String) -> std::result::Result<(), CoreError> {
         apps::launch(&self.inner.adb, &serial, &package)
     }
@@ -1469,6 +1499,7 @@ impl DroidDeck {
                     adb_serial: p.adb_serial.clone(),
                     last_error: l.as_ref().map(|l| l.last_error(&p.device_id)).unwrap_or_default(),
                     permissions: conn.as_ref().map(|c| c.hello.permissions.clone()).unwrap_or_default(),
+                    app_version: conn.as_ref().map(|c| c.hello.app_version.clone()).unwrap_or_default(),
                 }
             })
             .collect()

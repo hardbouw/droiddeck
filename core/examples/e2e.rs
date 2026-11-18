@@ -319,6 +319,17 @@ fn main() {
         let apps = dd.list_apps(serial.clone(), false).unwrap_or_default();
         let me = apps.iter().find(|a| a.package == "za.co.hbit.droiddeck");
         check("app-names-icons", me.map(|a| a.label == "DroidDeck" && !a.icon_png.is_empty()).unwrap_or(false), format!("{:?}", me.map(|a| (&a.label, a.icon_png.len()))));
+        // DroidDeck self-update over the link: background download, check, "ready" notification.
+        match dd.update_companion(serial.clone(), apk.clone()) {
+            Ok(id) if id > 0 => {
+                let t = wait_transfer(&dd, id);
+                std::thread::sleep(Duration::from_secs(2));
+                let notifs = adb(&serial, &["shell", "dumpsys notification --noredact | sed -n '/Notification List:/,/Snoozed/p'"]);
+                check("update-sent", t.state == TransferState::Done, format!("{} bytes {}", t.done_bytes, t.error));
+                check("update-ready-notification", notifs.contains("DroidDeck update ready"), "");
+            }
+            other => check("update-sent", false, format!("{other:?}")),
+        }
         let contacts = dd.contacts(serial.clone());
         if contacts.is_err() {
             println!("  link status: {:?}", dd.link_status());
