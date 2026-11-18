@@ -32,6 +32,8 @@ pub type AdbDevicesFn = Arc<dyn Fn() -> Vec<(String, DeviceState)> + Send + Sync
 
 struct Slot {
     conn: Option<Arc<LinkConn>>,
+    /// adb serial the link is tunnelled through (None = direct Wi-Fi).
+    route: Option<String>,
     next_try: Instant,
     backoff: Duration,
     last_error: String,
@@ -189,12 +191,13 @@ impl LinkManager {
         for p in pairings {
             let due = {
                 let mut slots = self.slots.lock().unwrap();
-                let s = slots.entry(p.device_id.clone()).or_insert(Slot { conn: None, next_try: Instant::now(), backoff: Duration::from_secs(2), last_error: String::new() });
+                let s = slots.entry(p.device_id.clone()).or_insert(Slot { conn: None, route: None, next_try: Instant::now(), backoff: Duration::from_secs(2), last_error: String::new() });
                 if let Some(c) = &s.conn {
                     if c.is_alive() {
-                        // Upgrade a Wi-Fi link to USB when the cable appears.
-                        let usb_now = self.usb_serial_for(&p, &adb_devices).is_some();
-                        if usb_now && !c.via_usb {
+                        // Move the link to the fastest route when it changes
+                        // (cable plugged in, or Wi-Fi adb replacing a direct link).
+                        let best = self.usb_serial_for(&p, &adb_devices);
+                        if best.is_some() && best != s.route {
                             c.close();
                             s.conn = None;
                             s.next_try = Instant::now();
@@ -222,12 +225,13 @@ impl LinkManager {
                     }
                     let mut slots = self.slots.lock().unwrap();
                     if let Some(s) = slots.get_mut(&p.device_id) {
+                        s.route = if via_usb { serial.clone() } else { None };
                         s.conn = Some(conn);
                         s.backoff = Duration::from_secs(2);
                         s.last_error.clear();
                     }
                     drop(slots);
-                    (self.on_event)(LinkEvent::Connected { device_id: p.device_id.clone(), hello, via_usb, adb_serial: serial.unwrap_or_default() });
+                    (self.on_event)(LinkEvent::Connected { device_id: p.device_id.clone(), hello, via_usb, adb_serial: serial.clone().unwrap_or_default() });
                 }
                 Err(e) => {
                     let mut slots = self.slots.lock().unwrap();

@@ -420,6 +420,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_apply_sync(void*_Nonnull pt
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_backup_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustBuffer dest_dir, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_BEST_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_BEST_ROUTE
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_best_route(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CALL_ACTION
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CALL_ACTION
 void uniffi_droiddeck_core_fn_method_droiddeck_call_action(void*_Nonnull ptr, RustBuffer device, RustBuffer key, RustBuffer kind, RustCallStatus *_Nonnull out_status
@@ -1372,6 +1377,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_apply_sync(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_BACKUP_APP
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_BACKUP_APP
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_backup_app(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_BEST_ROUTE
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_BEST_ROUTE
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_best_route(void
     
 );
 #endif

@@ -6,7 +6,8 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
 
 1. **Turn on USB debugging.** Open Settings › About phone › Software information and tap *Build number* 7 times. Then turn on Settings › Developer options › USB debugging.
 2. **Plug into the Mac or the Fedora desktop.** Accept the *Allow USB debugging?* prompt and tick *Always allow from this computer*. Until you do, DroidDeck shows "Accept the USB debugging prompt on the phone".
-3. **Optional: wireless adb.** In DroidDeck, open the device details › *Wireless adb*. Or on the phone, open Developer options › Wireless debugging › *Pair device with pairing code*, then enter the address and code in DroidDeck › Settings › Wireless adb. DroidDeck reconnects after sleep, using the last address and mDNS.
+3. **USB ⇄ Wi-Fi switching (automatic).** DroidDeck always uses the fastest connection to the phone: USB, then Wi-Fi adb, then the companion link. Each phone appears once in the device list, with "Wi-Fi ready" when a second connection is standing by. While the phone is on USB, DroidDeck turns on adb over Wi-Fi (port 5555) and remembers its Wi-Fi and Tailscale addresses. Unplugging then continues over Wi-Fi within about 10 seconds, and plugging back in moves to USB straight away. Open mirror windows follow the switch: Sharp on USB, Fast on Wi-Fi. The Wi-Fi port stays open until the phone restarts; after a restart, plug it in once. You can turn this off under Settings › Wireless adb.
+4. **Optional: wireless adb.** In DroidDeck, open the device details › *Wireless adb*. Or on the phone, open Developer options › Wireless debugging › *Pair device with pairing code*, then enter the address and code in DroidDeck › Settings › Wireless adb. DroidDeck reconnects after sleep, using the last address and mDNS.
 
 ### Companion app (for Wi-Fi, notifications, calls, media, contacts)
 

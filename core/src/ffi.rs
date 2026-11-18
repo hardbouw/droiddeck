@@ -274,6 +274,8 @@ pub(crate) struct Inner {
     last_phone_clip: Mutex<String>,
     last_desktop_clip: Mutex<String>,
     known_devices: Mutex<HashMap<String, DeviceState>>,
+    /// hidden route serial → preferred serial of the same phone
+    best_route: Mutex<HashMap<String, String>>,
     started: AtomicBool,
     stopping: Arc<AtomicBool>,
     identity: tls::Identity,
@@ -327,6 +329,8 @@ impl Inner {
 
     /// Pick the filesystem for a device: MTP, adb, or the companion link.
     fn fs(&self, serial: &str) -> Result<Arc<dyn PhoneFs>> {
+        let best = self.best(serial);
+        let serial = best.as_str();
         if serial.starts_with("mtp:") {
             return self.mtp.lock().unwrap().get(serial).cloned().map(|f| f as Arc<dyn PhoneFs>).ok_or_else(|| CoreError::device("MTP device not open"));
         }
@@ -377,8 +381,24 @@ impl Inner {
         vec![]
     }
 
-    fn on_devices(self: &Arc<Self>, list: Vec<DeviceInfo>) {
-        // Start/stop per-device services on state changes.
+    /// The fastest live connection to the same phone as `serial` (USB beats
+    /// Wi-Fi adb beats the companion link). Unknown serials are returned as-is.
+    fn best(&self, serial: &str) -> String {
+        self.best_route.lock().unwrap().get(serial).cloned().unwrap_or_else(|| serial.to_string())
+    }
+
+    fn on_devices(self: &Arc<Self>, raw: Vec<DeviceInfo>) {
+        let list = crate::tracker::merge_routes(raw);
+        {
+            let mut map = self.best_route.lock().unwrap();
+            map.clear();
+            for d in &list {
+                for r in &d.other_routes {
+                    map.insert(r.clone(), d.serial.clone());
+                }
+            }
+        }
+        // Start/stop per-device services on state changes (only on the preferred route).
         let mut newly_ready = Vec::new();
         {
             let mut known = self.known_devices.lock().unwrap();
@@ -396,6 +416,22 @@ impl Inner {
             }
             *known = current;
         }
+        // Helpers on routes that are now hidden (Wi-Fi while USB is plugged in) stop.
+        if let Some(c) = self.clip() {
+            for d in &list {
+                for r in &d.other_routes {
+                    c.stop(r);
+                }
+            }
+        }
+        // While a phone is on USB, get Wi-Fi adb ready so unplugging switches over.
+        for d in &list {
+            if d.transport == Transport::Usb && newly_ready.contains(&d.serial) && self.setting_bool("wifi_fallback", true) {
+                let me = Arc::clone(self);
+                let serial = d.serial.clone();
+                std::thread::spawn(move || me.prepare_wifi(&serial));
+            }
+        }
         self.listener.devices_changed(list);
         if !newly_ready.is_empty() && self.setting_bool("clip_auto", true) {
             let me = Arc::clone(self);
@@ -411,6 +447,74 @@ impl Inner {
         }
         if let Some(l) = self.link() {
             l.kick_if_needed();
+        }
+    }
+
+    /// On USB: switch the phone's adbd to also listen on TCP 5555 and remember
+    /// its Wi-Fi / Tailscale addresses, so it can be reached after unplugging.
+    fn prepare_wifi(self: &Arc<Self>, serial: &str) {
+        // Props (hardware serial) arrive shortly after the device appears.
+        let mut phone_id = String::new();
+        for _ in 0..30 {
+            if let Some(d) = self.tracker().and_then(|t| t.get(serial)) {
+                if !d.phone_id.is_empty() {
+                    phone_id = d.phone_id;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        if phone_id.is_empty() {
+            return;
+        }
+        let ips = self.adb.shell_ok(serial, "ip -4 -o addr show").map(|o| device::parse_reachable_ips(&o)).unwrap_or_default();
+        if ips.is_empty() {
+            return; // not on Wi-Fi
+        }
+        let _ = self.db.set_setting(&format!("wifi_addrs.{phone_id}"), &ips.join(","));
+        let port = self.adb.shell_ok(serial, "getprop service.adb.tcp.port").unwrap_or_default();
+        if port.trim() != "5555" {
+            // Restarts adbd once: USB drops for a second and comes straight back.
+            match self.srv().run(&["-s", serial, "tcpip", "5555"]) {
+                Ok(_) => log::info!("Wi-Fi adb ready on {} (port 5555)", ips.join(", ")),
+                Err(e) => log::warn!("could not enable Wi-Fi adb: {e}"),
+            }
+        }
+    }
+
+    /// Reconnect Wi-Fi adb to phones that were prepared over USB and are now
+    /// unplugged. Runs every 10 s; probes the port first so it never blocks long.
+    fn wifi_reconnect_loop(self: Arc<Self>) {
+        let mut next: HashMap<String, Instant> = HashMap::new();
+        while !self.stopping.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_secs(2));
+            if !self.setting_bool("wifi_fallback", true) {
+                continue;
+            }
+            let present: Vec<String> = self
+                .tracker()
+                .map(|t| t.snapshot().into_iter().filter(|d| d.state == DeviceState::Device && d.transport != Transport::Link).map(|d| d.phone_id).collect())
+                .unwrap_or_default();
+            for (key, addrs) in self.db.settings_with_prefix("wifi_addrs.") {
+                let phone_id = key.trim_start_matches("wifi_addrs.").to_string();
+                if present.contains(&phone_id) {
+                    next.remove(&phone_id);
+                    continue;
+                }
+                if next.get(&phone_id).map(|t| Instant::now() < *t).unwrap_or(false) {
+                    continue;
+                }
+                next.insert(phone_id.clone(), Instant::now() + Duration::from_secs(10));
+                for ip in addrs.split(',').filter(|s| !s.is_empty()) {
+                    let Ok(addr) = format!("{ip}:5555").parse::<std::net::SocketAddr>() else { continue };
+                    if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
+                        if phone::connect_wireless(&self.srv(), &addr.to_string()).is_ok() {
+                            log::info!("switched {phone_id} to Wi-Fi ({addr})");
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -734,6 +838,7 @@ impl DroidDeck {
             last_phone_clip: Mutex::new(String::new()),
             last_desktop_clip: Mutex::new(String::new()),
             known_devices: Mutex::new(HashMap::new()),
+            best_route: Mutex::new(HashMap::new()),
             started: AtomicBool::new(false),
             stopping: Arc::new(AtomicBool::new(false)),
             identity,
@@ -810,10 +915,17 @@ impl DroidDeck {
                 }
             }),
             Arc::new(move || {
+                // Only each phone's fastest adb route, so the link follows USB/Wi-Fi switches.
                 weak2
                     .upgrade()
                     .and_then(|i| i.tracker())
-                    .map(|t| t.snapshot().into_iter().filter(|d| !d.serial.starts_with("link:") && !d.serial.starts_with("mtp:")).map(|d| (d.serial, d.state)).collect())
+                    .map(|t| {
+                        crate::tracker::merge_routes(t.snapshot())
+                            .into_iter()
+                            .filter(|d| !d.serial.starts_with("link:") && !d.serial.starts_with("mtp:"))
+                            .map(|d| (d.serial, d.state))
+                            .collect()
+                    })
                     .unwrap_or_default()
             }),
         );
@@ -822,6 +934,8 @@ impl DroidDeck {
 
         let me = Arc::clone(inner);
         std::thread::Builder::new().name("dd-autosync".into()).spawn(move || me.auto_import_loop())?;
+        let me = Arc::clone(inner);
+        std::thread::Builder::new().name("dd-wifi-fallback".into()).spawn(move || me.wifi_reconnect_loop())?;
         log::info!("DroidDeck core started (adb {} on port {})", inner.server.lock().unwrap().adb_path.display(), DROIDDECK_ADB_PORT);
         Ok(())
     }
@@ -871,8 +985,14 @@ impl DroidDeck {
 
     // ---------- devices ----------
 
+    /// Devices, one row per phone (its fastest connection; see `other_routes`).
     pub fn devices(&self) -> Vec<DeviceInfo> {
-        self.inner.tracker().map(|t| t.snapshot()).unwrap_or_default()
+        crate::tracker::merge_routes(self.inner.tracker().map(|t| t.snapshot()).unwrap_or_default())
+    }
+
+    /// The connection currently used for this phone (the fastest one).
+    pub fn best_route(&self, serial: String) -> String {
+        self.inner.best(&serial)
     }
 
     pub fn refresh_battery(&self, serial: String) {
@@ -882,6 +1002,7 @@ impl DroidDeck {
     }
 
     pub fn volumes(&self, serial: String) -> Vec<StorageVolume> {
+        let serial = self.inner.best(&serial);
         self.inner.volumes(&serial)
     }
 
@@ -1219,6 +1340,7 @@ impl DroidDeck {
     // ---------- apps ----------
 
     pub fn install_apk(&self, serial: String, apk_path: String) -> std::result::Result<String, CoreError> {
+        let serial = self.inner.best(&serial);
         let server = self.inner.srv();
         let r = apps::install(&server, &serial, Path::new(&apk_path));
         let _ = self.inner.db.log_transfer(&TransferLogEntry {
@@ -1239,6 +1361,7 @@ impl DroidDeck {
     /// Installed apps. Names and icons come from the companion app when it is
     /// connected; without adb (Wi-Fi only) the companion's list is used.
     pub fn list_apps(&self, serial: String, include_system: bool) -> std::result::Result<Vec<AppInfo>, CoreError> {
+        let serial = self.inner.best(&serial);
         let companion: Vec<AppInfo> = match self.inner.link_request(&serial, Body::AppsRequest(pb::AppsRequest { include_system, icons: true }), Duration::from_secs(60)) {
             Ok(env) => match env.body {
                 Some(Body::AppsReply(r)) => r
@@ -1268,10 +1391,12 @@ impl DroidDeck {
     }
 
     pub fn uninstall_app(&self, serial: String, package: String) -> std::result::Result<(), CoreError> {
+        let serial = self.inner.best(&serial);
         apps::uninstall(&self.inner.adb, &serial, &package)
     }
 
     pub fn backup_app(&self, serial: String, package: String, dest_dir: String) -> std::result::Result<String, CoreError> {
+        let serial = self.inner.best(&serial);
         Ok(apps::backup(&self.inner.adb, &serial, &package, Path::new(&dest_dir))?.to_string_lossy().into_owned())
     }
 
@@ -1311,6 +1436,7 @@ impl DroidDeck {
 
     /// Media key: via the companion (targets the active media session) or adb key events.
     pub fn media_key(&self, serial: String, key: MediaKey) -> std::result::Result<(), CoreError> {
+        let serial = self.inner.best(&serial);
         let kind = match key {
             MediaKey::PlayPause => Some(pb::media_command::Kind::PlayPause),
             MediaKey::Next => Some(pb::media_command::Kind::Next),
@@ -1351,6 +1477,7 @@ impl DroidDeck {
 
     /// Save a screenshot PNG into `dest_dir`; returns its path.
     pub fn screenshot(&self, serial: String, dest_dir: String) -> std::result::Result<String, CoreError> {
+        let serial = self.inner.best(&serial);
         let png = phone::screenshot_png(&self.inner.adb, &serial)?;
         std::fs::create_dir_all(&dest_dir)?;
         let p = Path::new(&dest_dir).join(format!("Phone screenshot {}.png", db::now()));
@@ -1383,6 +1510,7 @@ impl DroidDeck {
 
     /// Turn on adb-over-Wi-Fi for a USB phone and connect to it. Returns host:port.
     pub fn enable_wireless(&self, serial: String) -> std::result::Result<String, CoreError> {
+        let serial = self.inner.best(&serial);
         let addr = {
             let server = self.inner.srv();
             phone::enable_tcpip(&server, &self.inner.adb, &serial)?
@@ -1582,6 +1710,7 @@ impl DroidDeck {
     // ---------- mirroring ----------
 
     pub fn start_mirror(&self, serial: String, options: MirrorOptions, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
+        let serial = self.inner.best(&serial);
         if self.inner.adb_ready(&serial) {
             return MirrorSession::start(&self.inner.adb, &serial, options, sink);
         }
@@ -1597,6 +1726,7 @@ impl DroidDeck {
     /// Apps that can be opened in their own desktop window (have a launcher icon),
     /// with names and icons when the companion app is connected.
     pub fn launchable_apps(&self, serial: String) -> std::result::Result<Vec<AppInfo>, CoreError> {
+        let serial = self.inner.best(&serial);
         if !self.inner.adb_ready(&serial) {
             return Err(CoreError::device("opening phone apps on the desktop needs adb (USB or wireless debugging)"));
         }
@@ -1609,6 +1739,7 @@ impl DroidDeck {
     /// separate virtual display, starts the app there and streams only that.
     /// Input goes to that display, so only this app is controlled.
     pub fn open_app(&self, serial: String, package: String, quality: crate::mirror::MirrorQuality, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
+        let serial = self.inner.best(&serial);
         if !self.inner.adb_ready(&serial) {
             return Err(CoreError::device("opening phone apps on the desktop needs adb (USB or wireless debugging)"));
         }
@@ -1621,6 +1752,7 @@ impl DroidDeck {
 
     /// Phone camera as a video stream (for the Fedora webcam). Needs adb and Android 12+.
     pub fn start_camera(&self, serial: String, facing: String, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
+        let serial = self.inner.best(&serial);
         if !self.inner.adb_ready(&serial) {
             return Err(CoreError::device("the webcam needs adb (USB or wireless debugging)"));
         }

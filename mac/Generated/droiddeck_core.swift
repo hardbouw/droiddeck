@@ -614,6 +614,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func backupApp(serial: String, package: String, destDir: String) throws  -> String
     
+    /**
+     * The connection currently used for this phone (the fastest one).
+     */
+    func bestRoute(serial: String)  -> String
+    
     func callAction(device: String, key: String, kind: CallActionKind) throws 
     
     func cancelTransfer(id: UInt64) 
@@ -651,6 +656,9 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func desktopFingerprint()  -> String
     
+    /**
+     * Devices, one row per phone (its fastest connection; see `other_routes`).
+     */
     func devices()  -> [DeviceInfo]
     
     func diagnosticsReport()  -> String
@@ -1003,6 +1011,17 @@ open func backupApp(serial: String, package: String, destDir: String)throws  -> 
 })
 }
     
+    /**
+     * The connection currently used for this phone (the fastest one).
+     */
+open func bestRoute(serial: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_best_route(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
+    )
+})
+}
+    
 open func callAction(device: String, key: String, kind: CallActionKind)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_call_action(self.uniffiClonePointer(),
         FfiConverterString.lower(device),
@@ -1120,6 +1139,9 @@ open func desktopFingerprint() -> String  {
 })
 }
     
+    /**
+     * Devices, one row per phone (its fastest connection; see `other_routes`).
+     */
 open func devices() -> [DeviceInfo]  {
     return try!  FfiConverterSequenceTypeDeviceInfo.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_devices(self.uniffiClonePointer(),$0
@@ -3550,6 +3572,15 @@ public struct DeviceInfo {
      * Hint shown for unauthorized / no-permission rows, empty otherwise.
      */
     public var hint: String
+    /**
+     * Physical phone id (hardware serial), the same over USB and Wi-Fi. Empty until read.
+     */
+    public var phoneId: String
+    /**
+     * Other connections to the same phone that are hidden behind this one
+     * (e.g. the Wi-Fi adb serial while USB is plugged in).
+     */
+    public var otherRoutes: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3562,7 +3593,14 @@ public struct DeviceInfo {
          */linkConnected: Bool, 
         /**
          * Hint shown for unauthorized / no-permission rows, empty otherwise.
-         */hint: String) {
+         */hint: String, 
+        /**
+         * Physical phone id (hardware serial), the same over USB and Wi-Fi. Empty until read.
+         */phoneId: String, 
+        /**
+         * Other connections to the same phone that are hidden behind this one
+         * (e.g. the Wi-Fi adb serial while USB is plugged in).
+         */otherRoutes: [String]) {
         self.serial = serial
         self.state = state
         self.transport = transport
@@ -3579,6 +3617,8 @@ public struct DeviceInfo {
         self.product = product
         self.linkConnected = linkConnected
         self.hint = hint
+        self.phoneId = phoneId
+        self.otherRoutes = otherRoutes
     }
 }
 
@@ -3637,6 +3677,12 @@ extension DeviceInfo: Equatable, Hashable {
         if lhs.hint != rhs.hint {
             return false
         }
+        if lhs.phoneId != rhs.phoneId {
+            return false
+        }
+        if lhs.otherRoutes != rhs.otherRoutes {
+            return false
+        }
         return true
     }
 
@@ -3657,6 +3703,8 @@ extension DeviceInfo: Equatable, Hashable {
         hasher.combine(product)
         hasher.combine(linkConnected)
         hasher.combine(hint)
+        hasher.combine(phoneId)
+        hasher.combine(otherRoutes)
     }
 }
 
@@ -3684,7 +3732,9 @@ public struct FfiConverterTypeDeviceInfo: FfiConverterRustBuffer {
                 usbPath: FfiConverterOptionString.read(from: &buf), 
                 product: FfiConverterOptionString.read(from: &buf), 
                 linkConnected: FfiConverterBool.read(from: &buf), 
-                hint: FfiConverterString.read(from: &buf)
+                hint: FfiConverterString.read(from: &buf), 
+                phoneId: FfiConverterString.read(from: &buf), 
+                otherRoutes: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -3705,6 +3755,8 @@ public struct FfiConverterTypeDeviceInfo: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.product, into: &buf)
         FfiConverterBool.write(value.linkConnected, into: &buf)
         FfiConverterString.write(value.hint, into: &buf)
+        FfiConverterString.write(value.phoneId, into: &buf)
+        FfiConverterSequenceString.write(value.otherRoutes, into: &buf)
     }
 }
 
@@ -3734,16 +3786,26 @@ public struct DeviceProps {
     public var androidVersion: String
     public var sdk: String
     public var deviceName: String
+    /**
+     * Hardware serial (ro.serialno): the same over USB and Wi-Fi, so it
+     * identifies the physical phone across connections.
+     */
+    public var hwSerial: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(manufacturer: String, model: String, marketingName: String, androidVersion: String, sdk: String, deviceName: String) {
+    public init(manufacturer: String, model: String, marketingName: String, androidVersion: String, sdk: String, deviceName: String, 
+        /**
+         * Hardware serial (ro.serialno): the same over USB and Wi-Fi, so it
+         * identifies the physical phone across connections.
+         */hwSerial: String) {
         self.manufacturer = manufacturer
         self.model = model
         self.marketingName = marketingName
         self.androidVersion = androidVersion
         self.sdk = sdk
         self.deviceName = deviceName
+        self.hwSerial = hwSerial
     }
 }
 
@@ -3772,6 +3834,9 @@ extension DeviceProps: Equatable, Hashable {
         if lhs.deviceName != rhs.deviceName {
             return false
         }
+        if lhs.hwSerial != rhs.hwSerial {
+            return false
+        }
         return true
     }
 
@@ -3782,6 +3847,7 @@ extension DeviceProps: Equatable, Hashable {
         hasher.combine(androidVersion)
         hasher.combine(sdk)
         hasher.combine(deviceName)
+        hasher.combine(hwSerial)
     }
 }
 
@@ -3799,7 +3865,8 @@ public struct FfiConverterTypeDeviceProps: FfiConverterRustBuffer {
                 marketingName: FfiConverterString.read(from: &buf), 
                 androidVersion: FfiConverterString.read(from: &buf), 
                 sdk: FfiConverterString.read(from: &buf), 
-                deviceName: FfiConverterString.read(from: &buf)
+                deviceName: FfiConverterString.read(from: &buf), 
+                hwSerial: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3810,6 +3877,7 @@ public struct FfiConverterTypeDeviceProps: FfiConverterRustBuffer {
         FfiConverterString.write(value.androidVersion, into: &buf)
         FfiConverterString.write(value.sdk, into: &buf)
         FfiConverterString.write(value.deviceName, into: &buf)
+        FfiConverterString.write(value.hwSerial, into: &buf)
     }
 }
 
@@ -7832,6 +7900,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_backup_app() != 60236) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_best_route() != 33841) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_call_action() != 21580) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7877,7 +7948,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_desktop_fingerprint() != 10205) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_devices() != 48223) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_devices() != 49394) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_diagnostics_report() != 24592) {

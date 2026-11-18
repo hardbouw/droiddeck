@@ -170,6 +170,12 @@ impl Db {
         Ok(())
     }
 
+    pub fn settings_with_prefix(&self, prefix: &str) -> Vec<(String, String)> {
+        let c = self.conn.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT key,value FROM settings WHERE key LIKE ?1 || '%'") else { return vec![] };
+        st.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?))).map(|rows| rows.filter_map(|r| r.ok()).collect()).unwrap_or_default()
+    }
+
     // ---- clipboard ----
     /// Add a clip unless it equals the most recent one. Returns the stored entry.
     pub fn add_clip(&self, source: &str, device: &str, kind: &str, text: &str, image_path: &str) -> Result<Option<ClipEntry>> {

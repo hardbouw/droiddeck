@@ -59,6 +59,11 @@ struct SettingsView: View {
             }
 
             Section("Wireless adb") {
+                Toggle("Switch to Wi-Fi automatically when USB is unplugged", isOn: Binding(
+                    get: { model.core?.getSetting(key: "wifi_fallback") != "0" },
+                    set: { try? model.core?.setSetting(key: "wifi_fallback", value: $0 ? "1" : "0") }))
+                Text("While the phone is on USB, DroidDeck turns on adb over Wi-Fi (port 5555) and remembers its Wi-Fi and Tailscale addresses. Unplugging then continues over Wi-Fi; plugging back in switches to USB. This lasts until the phone restarts; plug it in once after a restart.")
+                    .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     TextField("host:port", text: $wifiHost)
                     TextField("pairing code", text: $wifiCode).frame(width: 120)

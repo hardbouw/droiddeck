@@ -419,7 +419,7 @@ fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
     view.append_column(&col(&tr("col.model"), |d| d.model.clone(), true));
     view.append_column(&col(&tr("col.android"), |d| if d.android_version.is_empty() { "—".into() } else { d.android_version.clone() }, false));
     view.append_column(&col(&tr("col.battery"), battery_text, false));
-    view.append_column(&col(&tr("col.connection"), |d| transport_label(d.transport).to_string(), false));
+    view.append_column(&col(&tr("col.connection"), |d| if d.other_routes.is_empty() { transport_label(d.transport).to_string() } else { format!("{} · Wi-Fi ready", transport_label(d.transport)) }, false));
     view.append_column(&col(&tr("col.state"), state_label, true));
 
     let me = app.clone();
@@ -1398,6 +1398,16 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     page.add(&link);
 
     let wifi = adw::PreferencesGroup::builder().title("Wireless adb").description("Phone: Developer options › Wireless debugging › Pair device with pairing code").build();
+    let fallback = adw::SwitchRow::builder()
+        .title("Switch to Wi-Fi automatically when USB is unplugged")
+        .subtitle("While on USB, adb over Wi-Fi (port 5555) is turned on; lasts until the phone restarts")
+        .active(app.core.get_setting("wifi_fallback".into()).as_deref() != Some("0"))
+        .build();
+    let me = app.clone();
+    fallback.connect_active_notify(move |r| {
+        let _ = me.core.set_setting("wifi_fallback".into(), if r.is_active() { "1".into() } else { "0".into() });
+    });
+    wifi.add(&fallback);
     let host = adw::EntryRow::builder().title("host:port").build();
     let code = adw::EntryRow::builder().title("Pairing code (for Pair)").build();
     wifi.add(&host);

@@ -35,6 +35,15 @@ struct MirrorView: View {
     let target: MirrorTarget
     @StateObject private var state = MirrorState()
     @State private var quality: MirrorQuality = .balanced
+    /// Connection in use; changes when the phone moves between USB and Wi-Fi.
+    @State private var route: String = ""
+    @State private var phoneId: String = ""
+
+    func current() -> MirrorTarget { MirrorTarget(serial: route.isEmpty ? target.serial : route, mode: target.mode) }
+
+    func defaultQuality(for serial: String) -> MirrorQuality {
+        model.devices.first(where: { $0.serial == serial })?.transport == .usb ? .sharp : .fast
+    }
 
     var isCamera: Bool { if case .camera = target.mode { return true } else { return false } }
     var isApp: Bool { if case .app = target.mode { return true } else { return false } }
@@ -74,7 +83,7 @@ struct MirrorView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 210)
                 .help("Fast suits Wi-Fi and Tailscale; Sharp suits USB")
-                .onChange(of: quality) { _, q in state.restart(core: model.core, target: target, quality: q) }
+                .onChange(of: quality) { _, q in state.restart(core: model.core, target: current(), quality: q) }
                 Spacer()
                 Text(state.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -86,10 +95,25 @@ struct MirrorView: View {
         .frame(minWidth: 320, minHeight: 500)
         .navigationTitle(title)
         .onAppear {
-            // Slow links (Wi-Fi adb, Tailscale, companion link) start on Fast.
-            let t = model.devices.first(where: { $0.serial == target.serial })?.transport
-            quality = (t == .usb) ? .balanced : .fast
-            state.start(core: model.core, target: target, quality: quality)
+            route = model.core?.bestRoute(serial: target.serial) ?? target.serial
+            phoneId = model.devices.first(where: { $0.serial == route || $0.otherRoutes.contains(target.serial) })?.phoneId ?? ""
+            // USB starts Sharp; slow links (Wi-Fi adb, Tailscale, companion link) start Fast.
+            quality = defaultQuality(for: route)
+            state.start(core: model.core, target: current(), quality: quality)
+        }
+        .onChange(of: model.devices) { _, devices in
+            // Follow the phone when it switches between USB and Wi-Fi.
+            guard let d = devices.first(where: { (!phoneId.isEmpty && $0.phoneId == phoneId) || $0.serial == route || $0.otherRoutes.contains(route) }),
+                  d.state == .device, d.serial != route else { return }
+            route = d.serial
+            if phoneId.isEmpty { phoneId = d.phoneId }
+            let q = d.transport == .usb ? MirrorQuality.sharp : .fast
+            state.status = d.transport == .usb ? "Switched to USB" : "Switched to Wi-Fi"
+            if q != quality {
+                quality = q // onChange(of: quality) restarts on the new route
+            } else {
+                state.restart(core: model.core, target: current(), quality: q)
+            }
         }
         .onDisappear { state.stop() }
     }

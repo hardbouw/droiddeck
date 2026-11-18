@@ -59,7 +59,10 @@ struct DevicesView: View {
                         .width(70)
                     TableColumn("col.battery") { d in Text(d.batteryText) }
                         .width(80)
-                    TableColumn("col.connection") { d in Text(d.transport.label) }
+                    TableColumn("col.connection") { d in
+                        Text(d.otherRoutes.isEmpty ? d.transport.label : "\(d.transport.label) · Wi-Fi ready")
+                            .help(d.otherRoutes.isEmpty ? "" : "Also connected via \(d.otherRoutes.joined(separator: ", ")); DroidDeck switches automatically when you unplug")
+                    }
                         .width(100)
                     TableColumn("col.state") { d in
                         if d.hint.isEmpty {

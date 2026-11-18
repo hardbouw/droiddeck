@@ -33,6 +33,11 @@ pub struct DeviceInfo {
     pub link_connected: bool,
     /// Hint shown for unauthorized / no-permission rows, empty otherwise.
     pub hint: String,
+    /// Physical phone id (hardware serial), the same over USB and Wi-Fi. Empty until read.
+    pub phone_id: String,
+    /// Other connections to the same phone that are hidden behind this one
+    /// (e.g. the Wi-Fi adb serial while USB is plugged in).
+    pub other_routes: Vec<String>,
 }
 
 impl DeviceInfo {
@@ -62,6 +67,8 @@ impl DeviceInfo {
             product: e.product.clone(),
             link_connected: false,
             hint,
+            phone_id: String::new(),
+            other_routes: vec![],
         }
     }
 
@@ -73,6 +80,9 @@ impl DeviceInfo {
             self.model = p.model.clone();
         }
         self.android_version = p.android_version.clone();
+        if !p.hw_serial.is_empty() {
+            self.phone_id = p.hw_serial.clone();
+        }
         self.sdk = p.sdk.clone();
         self.name = [&p.device_name, &p.marketing_name, &p.model]
             .iter()
@@ -87,6 +97,47 @@ impl DeviceInfo {
         self.battery_status = b.status.clone();
         self.battery_temp_c = Some(b.temperature_c);
     }
+}
+
+/// Speed rank of a connection: lower is faster.
+pub fn route_rank(d: &DeviceInfo) -> u8 {
+    if d.state != DeviceState::Device {
+        return 9;
+    }
+    match d.transport {
+        Transport::Usb => 0,
+        Transport::Wifi => 1,
+        Transport::Link => 2,
+        _ => 3,
+    }
+}
+
+/// Collapse several connections to the same phone into one row: the fastest
+/// usable route is shown, the others are listed in `other_routes`.
+pub fn merge_routes(list: Vec<DeviceInfo>) -> Vec<DeviceInfo> {
+    let mut out: Vec<DeviceInfo> = Vec::new();
+    let mut by_phone: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut sorted = list;
+    sorted.sort_by_key(route_rank);
+    for d in sorted {
+        if d.phone_id.is_empty() {
+            out.push(d);
+            continue;
+        }
+        match by_phone.get(&d.phone_id) {
+            Some(&i) => {
+                let best = &mut out[i];
+                best.other_routes.push(d.serial.clone());
+                best.link_connected |= d.link_connected;
+            }
+            None => {
+                by_phone.insert(d.phone_id.clone(), out.len());
+                out.push(d);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.serial.cmp(&b.serial));
+    out
 }
 
 pub type DevicesCallback = Arc<dyn Fn(Vec<DeviceInfo>) + Send + Sync>;
@@ -374,6 +425,24 @@ impl DeviceTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routes_prefer_usb() {
+        let mk = |serial: &str, t: Transport, id: &str| {
+            let mut d = DeviceInfo::from_entry(&device::parse_devices_l(&format!("{serial} device transport_id:1\n"))[0]);
+            d.transport = t;
+            d.phone_id = id.into();
+            d
+        };
+        let merged = merge_routes(vec![mk("100.64.10.20:5555", Transport::Wifi, "R5C"), mk("R5CXYZ", Transport::Usb, "R5C"), mk("other", Transport::Usb, "")]);
+        assert_eq!(merged.len(), 2);
+        let phone = merged.iter().find(|d| d.phone_id == "R5C").unwrap();
+        assert_eq!(phone.serial, "R5CXYZ");
+        assert_eq!(phone.other_routes, vec!["100.64.10.20:5555".to_string()]);
+        // USB unplugged: Wi-Fi takes over
+        let merged = merge_routes(vec![mk("100.64.10.20:5555", Transport::Wifi, "R5C")]);
+        assert_eq!(merged[0].serial, "100.64.10.20:5555");
+    }
 
     #[test]
     fn merge_add_change_remove() {

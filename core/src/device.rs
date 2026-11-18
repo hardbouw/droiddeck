@@ -137,6 +137,9 @@ pub struct DeviceProps {
     pub android_version: String,
     pub sdk: String,
     pub device_name: String,
+    /// Hardware serial (ro.serialno): the same over USB and Wi-Fi, so it
+    /// identifies the physical phone across connections.
+    pub hw_serial: String,
 }
 
 /// Parse `getprop` output (`[key]: [value]` lines).
@@ -167,6 +170,7 @@ pub fn props_from_getprop(m: &HashMap<String, String>) -> DeviceProps {
         android_version: g("ro.build.version.release"),
         sdk: g("ro.build.version.sdk"),
         device_name: String::new(),
+        hw_serial: ["ro.serialno", "ro.boot.serialno"].iter().find_map(|k| m.get(*k).filter(|v| !v.is_empty()).cloned()).unwrap_or_default(),
     }
 }
 
@@ -257,6 +261,30 @@ pub struct StorageVolume {
     pub free_bytes: u64,
 }
 
+/// IPv4 addresses a desktop can use to reach the phone over the network
+/// (Wi-Fi and VPNs such as Tailscale; mobile data and loopback are skipped).
+/// Input: `ip -4 -o addr show`.
+pub fn parse_reachable_ips(out: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    for line in out.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        let Some(ifname) = cols.get(1) else { continue };
+        if !(ifname.starts_with("wlan") || ifname.starts_with("tun") || ifname.starts_with("eth") || ifname.starts_with("tailscale")) {
+            continue;
+        }
+        if let Some(i) = cols.iter().position(|c| *c == "inet") {
+            if let Some(ip) = cols.get(i + 1).and_then(|a| a.split('/').next()) {
+                if !v.contains(&ip.to_string()) {
+                    v.push(ip.to_string());
+                }
+            }
+        }
+    }
+    // LAN first (fastest), then VPN.
+    v.sort_by_key(|ip| if ip.starts_with("100.") { 1 } else { 0 });
+    v
+}
+
 /// Parse `df -k` (toybox) output for the given paths.
 pub fn parse_df_k(out: &str) -> HashMap<String, (u64, u64)> {
     let mut m = HashMap::new();
@@ -325,6 +353,12 @@ mod tests {
     fn state_labels() {
         assert_eq!(DeviceState::parse("device"), DeviceState::Device);
         assert_eq!(DeviceState::parse("weird"), DeviceState::Other);
+    }
+
+    #[test]
+    fn reachable_ips() {
+        let out = "1: lo    inet 127.0.0.1/8 scope host lo\n30: wlan0    inet 192.168.0.27/24 brd 192.168.0.255 scope global wlan0\n40: rmnet_data2    inet 55.28.21.120/28 scope global rmnet_data2\n50: tun1    inet 100.64.10.20/32 scope global tun1\n";
+        assert_eq!(parse_reachable_ips(out), vec!["192.168.0.27".to_string(), "100.64.10.20".to_string()]);
     }
 
     #[test]
