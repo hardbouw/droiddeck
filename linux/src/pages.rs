@@ -47,11 +47,11 @@ fn battery_text(d: &DeviceInfo) -> String {
 }
 
 fn page_box() -> gtk::Box {
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    b.set_margin_top(8);
-    b.set_margin_bottom(8);
-    b.set_margin_start(8);
-    b.set_margin_end(8);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    b.set_margin_top(24);
+    b.set_margin_bottom(24);
+    b.set_margin_start(24);
+    b.set_margin_end(24);
     b
 }
 
@@ -386,68 +386,89 @@ impl Pages {
 // ---------------- Devices ----------------
 
 fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
-    let sel = gtk::SingleSelection::new(Some(store.clone()));
-    sel.set_autoselect(false);
-    sel.set_can_unselect(true);
-    let view = gtk::ColumnView::new(Some(sel.clone()));
-    view.set_show_row_separators(true);
-    view.set_vexpand(true);
+    let b = page_box();
+    let hero = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+    hero.add_css_class("deck-hero");
+    let icon = gtk::Image::from_icon_name("phone-symbolic");
+    icon.set_pixel_size(64);
+    icon.add_css_class("accent");
+    hero.append(&icon);
+    let intro = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let title = gtk::Label::new(Some("Bring your devices together"));
+    title.add_css_class("title-1");
+    title.set_xalign(0.0);
+    intro.append(&title);
+    let description = gtk::Label::new(Some("Move files, share your clipboard, and bring your phone screen to your desktop."));
+    description.set_xalign(0.0);
+    description.set_wrap(true);
+    description.add_css_class("dim-label");
+    intro.append(&description);
+    hero.append(&intro);
+    b.append(&hero);
+    let heading = gtk::Label::new(Some("Your devices"));
+    heading.add_css_class("title-3");
+    heading.set_xalign(0.0);
+    b.append(&heading);
 
-    let col = |title: &str, f: fn(&DeviceInfo) -> String, expand: bool| {
-        let factory = gtk::SignalListItemFactory::new();
-        let is_state = title == tr("col.state");
-        factory.connect_setup(|_, item| {
-            let l = gtk::Label::new(None);
-            l.set_xalign(0.0);
-            item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&l));
-        });
-        factory.connect_bind(move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-            let obj = item.item().and_downcast::<BoxedAnyObject>().unwrap();
-            let d = obj.borrow::<DeviceInfo>();
-            let l = item.child().and_downcast::<gtk::Label>().unwrap();
-            l.set_text(&f(&d));
-            if !d.hint.is_empty() && is_state {
-                l.add_css_class("warning");
-            } else {
-                l.remove_css_class("warning");
-            }
-        });
-        let c = gtk::ColumnViewColumn::new(Some(title), Some(factory));
-        c.set_expand(expand);
-        c
-    };
-    view.append_column(&col(&tr("col.name"), |d| format!("{}{}", d.name, if d.link_connected { "  🔗" } else { "" }), true));
-    view.append_column(&col(&tr("col.model"), |d| d.model.clone(), true));
-    view.append_column(&col(&tr("col.android"), |d| if d.android_version.is_empty() { "—".into() } else { d.android_version.clone() }, false));
-    view.append_column(&col(&tr("col.battery"), battery_text, false));
-    view.append_column(&col(&tr("col.connection"), |d| if d.other_routes.is_empty() { transport_label(d.transport).to_string() } else { format!("{} · Wi-Fi ready", transport_label(d.transport)) }, false));
-    view.append_column(&col(&tr("col.state"), state_label, true));
-
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("boxed-list");
+    list.add_css_class("deck-devices");
+    list.bind_model(Some(store), |obj| {
+        let obj = obj.downcast_ref::<BoxedAnyObject>().unwrap();
+        let d = obj.borrow::<DeviceInfo>();
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&d.name).as_str())
+            .subtitle(glib::markup_escape_text(&format!("{} · {} · {}\n{}", d.model, transport_label(d.transport), battery_text(&d), state_label(&d))).as_str())
+            .activatable(true).build();
+        let icon = gtk::Image::from_icon_name("phone-symbolic");
+        icon.set_pixel_size(32);
+        icon.add_css_class(if d.state == DeviceState::Device { "accent" } else { "warning" });
+        row.add_prefix(&icon);
+        let arrow = gtk::Image::from_icon_name("go-next-symbolic");
+        arrow.add_css_class("dim-label");
+        row.add_suffix(&arrow);
+        row.upcast()
+    });
     let me = app.clone();
-    view.connect_activate(move |v, pos| {
-        let Some(model) = v.model() else { return };
-        if let Some(obj) = model.item(pos).and_downcast::<BoxedAnyObject>() {
+    let devices = store.clone();
+    list.connect_row_activated(move |_, row| {
+        if let Some(obj) = devices.item(row.index() as u32).and_downcast::<BoxedAnyObject>() {
             let d = obj.borrow::<DeviceInfo>().clone();
             if d.state == DeviceState::Device {
                 *me.selected.borrow_mut() = Some(d.serial.clone());
+                me.update_battery_label();
+                if let Some(p) = me.pages.borrow().as_ref() { p.files.device_changed(&me); }
             }
             device_dialog(&me, &d);
         }
     });
-    // Single click also opens details (rows are activatable).
-    view.set_single_click_activate(true);
-
-    let b = page_box();
-    let empty = adw::StatusPage::builder().icon_name("phone-symbolic").title(tr("hint.no_devices")).description("DroidDeck runs its own adb server on port 5038.").build();
-    let stack = gtk::Stack::new();
-    stack.add_named(&scrolled(&view), Some("list"));
-    stack.add_named(&empty, Some("empty"));
-    stack.set_visible_child_name("empty");
-    let st = stack.clone();
+    let empty = adw::StatusPage::builder().icon_name("cable-connector-symbolic")
+        .title("Connect your phone")
+        .description("Connect your Android phone with a USB cable, unlock it, and approve the connection prompt. To go wireless, open your device details after connecting over USB and pair the companion app.").build();
+    let state = gtk::Stack::new();
+    state.set_vexpand(true);
+    state.add_named(&list, Some("list"));
+    state.add_named(&empty, Some("empty"));
+    state.set_visible_child_name("empty");
+    let st = state.clone();
     store.connect_items_changed(move |s, _, _, _| st.set_visible_child_name(if s.n_items() == 0 { "empty" } else { "list" }));
-    b.append(&stack);
-    b.upcast()
+    b.append(&state);
+
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    actions.set_homogeneous(true);
+    for (label, action) in [(tr("action.send_file"), "app.send-file"), (tr("action.open_files"), "app.open-files"), (tr("action.clip_push"), "app.push-clipboard")] {
+        let button = gtk::Button::with_label(&label);
+        button.set_action_name(Some(action));
+        button.add_css_class("pill");
+        actions.append(&button);
+    }
+    actions.set_sensitive(false);
+    let me = app.clone();
+    let quick = actions.clone();
+    store.connect_items_changed(move |_, _, _, _| quick.set_sensitive(me.selected_device().is_some()));
+    b.append(&actions);
+    scrolled(&b).upcast()
 }
 
 fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {

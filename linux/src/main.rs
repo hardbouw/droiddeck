@@ -408,19 +408,26 @@ fn install_actions(app: &Rc<App>) {
 }
 
 fn build_window(app: &Rc<App>) {
-    let win = adw::ApplicationWindow::builder().application(&app.gapp).title("DroidDeck").default_width(1080).default_height(700).build();
+    let win = adw::ApplicationWindow::builder().application(&app.gapp).title("DroidDeck").default_width(1180).default_height(800).build();
     let toasts = adw::ToastOverlay::new();
     *app.toasts.borrow_mut() = Some(toasts.clone());
 
     let header = adw::HeaderBar::new();
     let stack = adw::ViewStack::new();
-    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
-    header.set_title_widget(Some(&switcher));
+    let title = adw::WindowTitle::new(&tr("tab.devices"), "Your phone, connected.");
+    header.set_title_widget(Some(&title));
+    let page_title = title.clone();
+    stack.connect_visible_child_notify(move |s| {
+        if let Some(child) = s.visible_child() {
+            page_title.set_title(s.page(&child).title().as_deref().unwrap_or("DroidDeck"));
+        }
+    });
 
     let battery = gtk::Label::new(Some(&tr("hint.no_devices")));
     battery.add_css_class("dim-label");
     *app.battery_label.borrow_mut() = Some(battery.clone());
-    header.pack_start(&battery);
+    battery.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    battery.set_max_width_chars(22);
 
     let menu = gio::Menu::new();
     menu.append(Some(&tr("action.send_file")), Some("app.send-file"));
@@ -448,6 +455,93 @@ fn build_window(app: &Rc<App>) {
     toasts.set_child(Some(&stack));
     view.set_content(Some(&toasts));
 
+    // Persistent, grouped navigation leaves the header free for the current page.
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sidebar.add_css_class("deck-sidebar");
+    sidebar.set_size_request(220, -1);
+    let sidebar_header = adw::HeaderBar::new();
+    sidebar_header.set_show_end_title_buttons(false);
+    let brand = adw::WindowTitle::new("DroidDeck", "Your phone, connected.");
+    sidebar_header.set_title_widget(Some(&brand));
+    sidebar.append(&sidebar_header);
+    header.set_show_start_title_buttons(false);
+    let navigation = gtk::ListBox::new();
+    navigation.add_css_class("navigation-sidebar");
+    navigation.set_margin_start(10);
+    navigation.set_margin_end(10);
+    let groups: &[(&str, &[&str])] = &[
+        ("Workspace", &["devices", "files", "photos", "clipboard"]),
+        ("Phone", &["notifications", "apps", "phone_apps"]),
+        ("Tools", &["mirror", "webcam", "transfers", "sync", "speed"]),
+        ("Preferences", &["settings"]),
+    ];
+    for (group, names) in groups {
+        let label = gtk::Label::new(Some(group));
+        label.set_xalign(0.0);
+        label.add_css_class("deck-group");
+        let heading = gtk::ListBoxRow::new();
+        heading.set_selectable(false);
+        heading.set_activatable(false);
+        heading.set_child(Some(&label));
+        navigation.append(&heading);
+        for name in *names {
+            let Some(child) = stack.child_by_name(name) else { continue };
+            let page = stack.page(&child);
+            let row = gtk::ListBoxRow::new();
+            row.set_widget_name(name);
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            content.set_margin_top(9);
+            content.set_margin_bottom(9);
+            content.set_margin_start(10);
+            content.set_margin_end(10);
+            let icon = gtk::Image::from_icon_name(page.icon_name().as_deref().unwrap_or("phone-symbolic"));
+            content.append(&icon);
+            let label = gtk::Label::new(page.title().as_deref());
+            label.set_xalign(0.0);
+            content.append(&label);
+            row.set_child(Some(&content));
+            navigation.append(&row);
+            if *name == "devices" { navigation.select_row(Some(&row)); }
+        }
+    }
+    let page_stack = stack.clone();
+    navigation.connect_row_selected(move |_, row| {
+        if let Some(row) = row { page_stack.set_visible_child_name(row.widget_name().as_str()); }
+    });
+    let nav = navigation.clone();
+    stack.connect_visible_child_notify(move |s| {
+        let Some(name) = s.visible_child_name() else { return };
+        let mut child = nav.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            if widget.widget_name() == name {
+                if let Ok(row) = widget.downcast::<gtk::ListBoxRow>() {
+                    if !row.is_selected() { nav.select_row(Some(&row)); }
+                }
+                break;
+            }
+        }
+    });
+    let nav_scroll = gtk::ScrolledWindow::builder().child(&navigation).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    sidebar.append(&nav_scroll);
+    sidebar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    battery.set_margin_top(18);
+    battery.set_margin_bottom(18);
+    battery.set_margin_start(18);
+    battery.set_margin_end(18);
+    sidebar.append(&battery);
+    let split = gtk::Paned::new(gtk::Orientation::Horizontal);
+    split.set_start_child(Some(&sidebar));
+    split.set_end_child(Some(&view));
+    split.set_resize_start_child(false);
+    split.set_shrink_start_child(false);
+    split.set_shrink_end_child(false);
+    split.set_position(240);
+    win.add_css_class("droiddeck");
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(&gtk::prelude::WidgetExt::display(&win), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+
     // Drop APKs anywhere to install; other files go to the phone.
     let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
     let me = app.clone();
@@ -472,7 +566,7 @@ fn build_window(app: &Rc<App>) {
     });
     view.add_controller(drop);
 
-    win.set_content(Some(&view));
+    win.set_content(Some(&split));
     let me = app.clone();
     win.connect_is_active_notify(move |w| {
         if w.is_active() {

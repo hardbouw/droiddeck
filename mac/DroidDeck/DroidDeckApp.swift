@@ -10,9 +10,10 @@ struct DroidDeckApp: App {
         WindowGroup("DroidDeck", id: "main") {
             ContentView()
                 .environmentObject(model)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 980, minHeight: 660)
                 .background(WindowOpenerInstaller())
         }
+        .defaultSize(width: 1180, height: 800)
         .commands {
             CommandGroup(after: .newItem) {
                 Button(LocalizedStringKey("action.send_file")) { model.sendFilesToPhone() }

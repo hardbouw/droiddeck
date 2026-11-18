@@ -7,10 +7,30 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(NavSection.allCases, selection: $model.section) { s in
-                Label(s.titleKey, systemImage: s.icon).tag(s)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.title2).foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("DroidDeck").font(.headline)
+                        Text("Your phone, connected.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(20)
+                List(selection: $model.section) {
+                    navGroup("Workspace", [.devices, .files, .photos, .clipboard])
+                    navGroup("Phone", [.notifications, .contacts, .apps, .phoneApps])
+                    navGroup("Tools", [.mirror, .webcam, .transfers, .sync, .speedTest])
+                    navGroup("Preferences", [.settings])
+                }
+                .listStyle(.sidebar)
+                Divider().padding(.horizontal, 16)
+                Label(model.selectedDevice?.name ?? "Ready to connect",
+                      systemImage: model.selectedDevice == nil ? "circle.dotted" : "checkmark.circle.fill")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).padding(18)
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 225, max: 270)
         } detail: {
             VStack(spacing: 0) {
                 if let err = model.startError {
@@ -19,13 +39,24 @@ struct ContentView: View {
                 if let call = model.calls.values.first {
                     CallBanner(call: call)
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.section.titleKey).font(.system(size: 28, weight: .bold, design: .rounded))
+                    Text(model.section.subtitle).font(.callout).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 20)
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.06)))
+                    .padding(.horizontal, 24).padding(.bottom, 24)
             }
+            .background(Color(nsColor: .windowBackgroundColor))
             .toolbar {
                 ToolbarItem(placement: .navigation) { DevicePicker() }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { model.sendFilesToPhone() } label: { Label("action.send_file", systemImage: "square.and.arrow.up") }
+                        .disabled(model.selectedDevice == nil)
                         .help(Text("action.send_file"))
                     Button { model.pushClipboard() } label: { Label("action.clip_push", systemImage: "arrow.up.doc.on.clipboard") }
                         .help(Text("action.clip_push"))
@@ -58,6 +89,14 @@ struct ContentView: View {
         }
         .sheet(item: $model.pairingTicket) { t in PairingSheet(ticket: t) }
         .animation(.default, value: model.toast)
+    }
+
+    @ViewBuilder private func navGroup(_ title: String, _ items: [NavSection]) -> some View {
+        Section(title) {
+            ForEach(items) { s in
+                Label(s.titleKey, systemImage: s.icon).padding(.vertical, 4).tag(s)
+            }
+        }
     }
 
     @ViewBuilder var detail: some View {
@@ -162,5 +201,26 @@ struct PairingSheet: View {
         }
         .padding(24)
         .frame(width: 420)
+    }
+}
+
+extension NavSection {
+    var subtitle: String {
+        switch self {
+        case .devices: return "A little closer to your phone. Everything starts here."
+        case .files: return "Browse, send, and open files across your devices."
+        case .photos: return "Your latest moments, on a bigger screen."
+        case .clipboard: return "Pick up a thought where you left it."
+        case .notifications: return "Stay in the loop while your phone stays put."
+        case .contacts: return "Your people, within reach."
+        case .apps: return "Manage the apps installed on your phone."
+        case .phoneApps: return "Bring your phone’s apps to your desktop."
+        case .mirror: return "Your phone screen, with room to do more."
+        case .webcam: return "Put your phone’s camera to work."
+        case .transfers: return "Follow every file from here to there."
+        case .sync: return "Keep your folders moving together."
+        case .speedTest: return "See how fast your connection can go."
+        case .settings: return "Make DroidDeck feel like yours."
+        }
     }
 }

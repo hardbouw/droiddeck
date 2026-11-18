@@ -1,0 +1,8 @@
+/* Use system colors so the workspace follows GNOME light, dark and accent preferences. */
+.droiddeck .deck-sidebar { background: @sidebar_bg_color; color: @sidebar_fg_color; }
+.droiddeck .deck-group { font-size: 11px; font-weight: 700; opacity: 0.55; margin: 18px 10px 7px; }
+.droiddeck .navigation-sidebar row { border-radius: 10px; }
+.droiddeck .deck-hero { background: alpha(@accent_bg_color, 0.08); border-radius: 20px; padding: 28px; }
+.droiddeck .deck-devices row { padding: 14px 10px; }
+.droiddeck .boxed-list { border-radius: 14px; }
+.droiddeck .accent { color: @accent_color; }

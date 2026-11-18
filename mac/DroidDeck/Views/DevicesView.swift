@@ -34,54 +34,113 @@ extension DeviceInfo {
 
 struct DevicesView: View {
     @EnvironmentObject var model: AppModel
-    @State private var selection: String? = nil
-    @State private var detail: DeviceInfo? = nil
+    @Environment(\.openWindow) private var openWindow
+    @State private var detail: DeviceInfo?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if model.devices.isEmpty {
-                ContentUnavailableView {
-                    Label("hint.no_devices", systemImage: "cable.connector")
-                } description: {
-                    Text("DroidDeck runs its own adb server on port 5038.")
-                }
-            } else {
-                Table(model.devices, selection: $selection) {
-                    TableColumn("col.name") { d in
-                        HStack {
-                            Image(systemName: d.transport == .mtp ? "externaldrive" : "iphone.gen3")
-                            Text(d.name)
-                            if d.linkConnected { Image(systemName: "link").foregroundStyle(.blue).help("Companion link connected") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 20) {
+                    Image(systemName: "iphone.and.arrow.forward")
+                        .font(.system(size: 44, weight: .light)).foregroundStyle(Color.accentColor)
+                        .frame(width: 88, height: 100)
+                        .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 22))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.readyDevices.isEmpty ? "Bring your devices together" : "You’re all connected")
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
+                        Text(model.readyDevices.isEmpty
+                             ? "Connect your Android phone with a USB cable, unlock it, and allow access to get started."
+                             : "Move files, share your clipboard, or bring your phone screen to your desktop.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let d = model.selectedDevice {
+                            Label("\(d.name) · \(d.transport.label)", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium)).foregroundStyle(.green)
                         }
                     }
-                    TableColumn("col.model") { d in Text(d.model) }
-                    TableColumn("col.android") { d in Text(d.androidVersion.isEmpty ? "—" : d.androidVersion) }
-                        .width(70)
-                    TableColumn("col.battery") { d in Text(d.batteryText) }
-                        .width(80)
-                    TableColumn("col.connection") { d in
-                        Text(d.otherRoutes.isEmpty ? d.transport.label : "\(d.transport.label) · Wi-Fi ready")
-                            .help(d.otherRoutes.isEmpty ? "" : "Also connected via \(d.otherRoutes.joined(separator: ", ")); DroidDeck switches automatically when you unplug")
+                    Spacer(minLength: 0)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.accentColor.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+
+                HStack {
+                    Text("Your devices").font(.headline)
+                    Spacer()
+                    Text("\(model.devices.count) discovered").font(.caption).foregroundStyle(.secondary)
+                }
+                if model.devices.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Label("Connect with USB", systemImage: "cable.connector").font(.headline)
+                        Text("Unlock your phone and approve the connection prompt. Your device will appear here automatically.")
+                            .foregroundStyle(.secondary)
+                        Divider()
+                        Label("Go wireless", systemImage: "wifi").font(.headline)
+                        Text("Connect over USB first, then open your device details to pair the companion app for Wi-Fi.")
+                            .foregroundStyle(.secondary)
                     }
-                        .width(100)
-                    TableColumn("col.state") { d in
-                        if d.hint.isEmpty {
-                            Text(d.state.label).foregroundStyle(d.state == .device ? .green : .secondary)
-                        } else {
-                            Label(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.hint, systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                        }
+                    .padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16)], spacing: 16) {
+                    ForEach(model.devices) { d in
+                        Button {
+                            if d.state == .device { model.selectedSerial = d.serial }
+                            detail = d
+                        } label: {
+                            VStack(alignment: .leading, spacing: 18) {
+                                HStack {
+                                    Image(systemName: d.transport == .mtp ? "externaldrive.fill" : "iphone.gen3")
+                                        .font(.title).foregroundStyle(Color.accentColor)
+                                    Spacer()
+                                    Label(d.state.label, systemImage: d.state == .device ? "checkmark.circle.fill" : "exclamationmark.circle")
+                                        .font(.caption).foregroundStyle(d.state == .device ? Color.green : Color.orange)
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(d.name).font(.title3.weight(.semibold)).lineLimit(1)
+                                    Text(d.model + (d.androidVersion.isEmpty ? "" : " · Android \(d.androidVersion)"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                if !d.hint.isEmpty {
+                                    Text(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.hint)
+                                        .font(.caption).foregroundStyle(.orange)
+                                }
+                                Divider()
+                                HStack {
+                                    Label(d.transport.label, systemImage: d.transport == .usb ? "cable.connector" : "wifi")
+                                    Spacer()
+                                    Label(d.batteryText, systemImage: d.charging ? "battery.100percent.bolt" : "battery.100percent")
+                                }.font(.caption).foregroundStyle(.secondary)
+                                HStack {
+                                    Text("Device details").font(.caption.weight(.medium))
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right").font(.caption)
+                                }.foregroundStyle(Color.accentColor)
+                            }
+                            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(model.selectedDevice?.serial == d.serial ? Color.accentColor.opacity(0.5) : Color.primary.opacity(0.1)))
+                            .contentShape(RoundedRectangle(cornerRadius: 16))
+                        }.buttonStyle(.plain)
                     }
                 }
-                .onChange(of: selection) { _, new in
-                    guard let new, let d = model.devices.first(where: { $0.serial == new }) else { return }
-                    if d.state == .device { model.selectedSerial = new }
-                    detail = d
-                    selection = nil
+                if !model.readyDevices.isEmpty {
+                    Text("Quick actions").font(.headline)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160))], spacing: 12) {
+                        quickAction("action.send_file", "square.and.arrow.up") { model.sendFilesToPhone() }
+                        quickAction("tab.files", "folder") { model.section = .files }
+                        quickAction("tab.clipboard", "doc.on.clipboard") { model.section = .clipboard }
+                        quickAction("action.mirror", "rectangle.on.rectangle") { model.section = .mirror }
+                    }
                 }
-            }
+            }.padding(24)
         }
         .sheet(item: $detail) { d in DeviceDetailSheet(serial: d.serial) }
+    }
+
+    private func quickAction(_ title: LocalizedStringKey, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        }.buttonStyle(.bordered)
     }
 }
 
