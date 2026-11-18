@@ -4,8 +4,9 @@
 #
 #   fbuild ~/Documents/Coding\ Projects/DroidDeck scripts/build-rpm.sh
 #
-# Output: dist/droiddeck-<version>-<release>.fc45.x86_64.rpm (and $FBUILD_OUT when set), where
-# <release> is the commit count, so every newer build upgrades the installed one.
+# Output: releases/linux/droiddeck-<version>-<release>.fc45.x86_64.rpm (and $FBUILD_OUT when set),
+# committed to the repo; it replaces the older RPM there. <release> is the commit count, so every
+# newer build upgrades the installed one (sudo dnf install releases/linux/droiddeck-*.rpm).
 #
 # Linux platform-tools are fetched by scripts/fetch-platform-tools.sh into the Cargo target
 # folder, never into vendor/ (a Mac checkout keeps the macOS adb there); scrcpy-server is
@@ -60,11 +61,12 @@ rpmbuild --quiet -bb linux/packaging/rpm/droiddeck.spec \
   --define "dd_version $version" --define "dd_release $release" \
   --define "dd_date $(LC_ALL=C date -u '+%a %b %d %Y')"
 
-mkdir -p dist
+mkdir -p releases/linux
+rm -f releases/linux/droiddeck-*.rpm
 for rpm in "$top"/RPMS/x86_64/*.rpm; do
-  cp -f "$rpm" dist/
+  cp -f "$rpm" releases/linux/
   [ -n "${FBUILD_OUT:-}" ] && cp -f "$rpm" "$FBUILD_OUT/"
-  echo "build-rpm: dist/$(basename "$rpm") ($("$pt/adb" version | sed -n 's/^Version //p' | head -1) adb)"
+  echo "build-rpm: releases/linux/$(basename "$rpm") ($("$pt/adb" version | sed -n 's/^Version //p' | head -1) adb)"
 done
 echo "build-rpm: the Nautilus script, once per user:"
 echo '  install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"'

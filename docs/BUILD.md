@@ -114,7 +114,8 @@ The laptop doesn't need to build: `scripts/build-rpm.sh` makes an x86_64 Fedora 
 fbuild . 'cargo test --workspace && scripts/build-rpm.sh'
 ```
 
-It writes `dist/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (copied to `~/Builds/droiddeck/`)
+It writes `releases/linux/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (replacing the older one;
+commit it, and it is also copied to `~/Builds/droiddeck/`)
 with the same files as `install.sh`, under `/usr`: `/usr/bin/droiddeck`, the desktop entry and
 icon, and `adb` (Linux platform-tools, fetched into the Cargo target folder so a Mac checkout's own
 `vendor/platform-tools` is never replaced), `scrcpy-server` and the Nautilus script in
