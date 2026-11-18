@@ -58,13 +58,14 @@ struct ContentView: View {
                     Button { model.sendFilesToPhone() } label: { Label("action.send_file", systemImage: "square.and.arrow.up") }
                         .disabled(model.selectedDevice == nil)
                         .help(Text("action.send_file"))
-                    Button { model.pushClipboard() } label: { Label("action.clip_push", systemImage: "arrow.up.doc.on.clipboard") }
+                    Button { model.pushClipboard() } label: { Label("action.clip_push", systemImage: "clipboard.fill") }
                         .help(Text("action.clip_push"))
-                    Button { model.pullClipboard() } label: { Label("action.clip_pull", systemImage: "arrow.down.doc.on.clipboard") }
+                    Button { model.pullClipboard() } label: { Label("action.clip_pull", systemImage: "clipboard") }
                         .help(Text("action.clip_pull"))
                     Button { model.openInFinder() } label: { Label("action.open_files", systemImage: "externaldrive.connected.to.line.below") }
                         .help(Text("action.open_files"))
                 }
+                .disabled(model.readyDevices.isEmpty)
             }
         }
         .overlay(alignment: .bottom) {
@@ -100,6 +101,20 @@ struct ContentView: View {
     }
 
     @ViewBuilder var detail: some View {
+        if model.readyDevices.isEmpty && [.files, .photos, .apps, .phoneApps, .contacts, .mirror, .webcam].contains(model.section) {
+            ContentUnavailableView {
+                Label("Connect your phone", systemImage: model.section.icon)
+            } description: {
+                Text("Connect your Android phone to start using this workspace.")
+            } actions: {
+                Button("View devices") { model.section = .devices }.buttonStyle(.borderedProminent)
+            }
+        } else {
+            connectedDetail
+        }
+    }
+
+    @ViewBuilder private var connectedDetail: some View {
         switch model.section {
         case .devices: DevicesView()
         case .files: FilesView()

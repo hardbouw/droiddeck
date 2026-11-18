@@ -34,7 +34,6 @@ extension DeviceInfo {
 
 struct DevicesView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) private var openWindow
     @State private var detail: DeviceInfo?
 
     var body: some View {
