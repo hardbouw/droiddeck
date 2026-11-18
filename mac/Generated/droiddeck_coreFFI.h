@@ -560,6 +560,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_install_apk(void*_Nonnull p
 void uniffi_droiddeck_core_fn_method_droiddeck_launch_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LAUNCHABLE_APPS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LAUNCHABLE_APPS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_launchable_apps(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LINK_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LINK_STATUS
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_link_status(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -633,6 +638,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_notification_history(void*_
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_REPLY
 void uniffi_droiddeck_core_fn_method_droiddeck_notification_reply(void*_Nonnull ptr, RustBuffer device, RustBuffer key, int32_t action_index, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
+void*_Nonnull uniffi_droiddeck_core_fn_method_droiddeck_open_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustBuffer quality, void*_Nonnull sink, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
@@ -1050,6 +1060,11 @@ void uniffi_droiddeck_core_fn_method_mirrorsink_on_packet(void*_Nonnull ptr, Rus
 void uniffi_droiddeck_core_fn_method_mirrorsink_on_stopped(void*_Nonnull ptr, RustBuffer reason, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_FUNC_MIRROR_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_FUNC_MIRROR_PRESET
+RustBuffer uniffi_droiddeck_core_fn_func_mirror_preset(RustBuffer quality, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_DROIDDECK_CORE_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_DROIDDECK_CORE_RUSTBUFFER_ALLOC
 RustBuffer ffi_droiddeck_core_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1330,6 +1345,12 @@ void ffi_droiddeck_core_rust_future_free_void(uint64_t handle
 void ffi_droiddeck_core_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_FUNC_MIRROR_PRESET
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_FUNC_MIRROR_PRESET
+uint16_t uniffi_droiddeck_core_checksum_func_mirror_preset(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_ADB_PATH
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_ADB_PATH
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_adb_path(void
@@ -1522,6 +1543,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_launch_app(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LAUNCHABLE_APPS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LAUNCHABLE_APPS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_launchable_apps(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LINK_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LINK_STATUS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_link_status(void
@@ -1609,6 +1636,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_history(vo
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_REPLY
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_reply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_open_app(void
     
 );
 #endif

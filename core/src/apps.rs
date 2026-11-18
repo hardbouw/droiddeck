@@ -185,3 +185,30 @@ mod merge_tests {
         assert_eq!(m[1].display_name(), "com.a");
     }
 }
+
+/// Packages with a launcher icon (`cmd package query-activities` output).
+pub fn parse_launcher_packages(out: &str) -> std::collections::BTreeSet<String> {
+    out.lines()
+        .filter_map(|l| l.trim().strip_prefix("packageName=").map(|p| p.trim().to_string()))
+        .collect()
+}
+
+pub fn launcher_packages(adb: &AdbClient, serial: &str) -> Result<std::collections::BTreeSet<String>> {
+    let out = adb.shell_ok(serial, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")?;
+    let mut set = parse_launcher_packages(&out);
+    if set.is_empty() {
+        // --brief prints "package/activity" lines
+        set = out.lines().filter_map(|l| l.trim().split('/').next()).filter(|p| p.contains('.') && !p.contains(' ')).map(|s| s.to_string()).collect();
+    }
+    Ok(set)
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    #[test]
+    fn launcher_parse() {
+        let full = "  Activity #0:\n    packageName=com.whatsapp\n    name=.Main\n  Activity #1:\n    packageName=com.android.chrome\n";
+        let s = super::parse_launcher_packages(full);
+        assert!(s.contains("com.whatsapp") && s.contains("com.android.chrome"));
+    }
+}

@@ -25,9 +25,9 @@ struct DroidDeckApp: App {
             }
         }
 
-        WindowGroup("Mirror", id: "mirror", for: String.self) { $serial in
-            if let serial {
-                MirrorView(serial: serial).environmentObject(model)
+        WindowGroup("Mirror", id: "mirror", for: MirrorTarget.self) { $target in
+            if let target {
+                MirrorView(target: target).environmentObject(model)
             }
         }
 

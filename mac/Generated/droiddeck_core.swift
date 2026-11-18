@@ -690,6 +690,12 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func launchApp(serial: String, package: String) throws 
     
+    /**
+     * Apps that can be opened in their own desktop window (have a launcher icon),
+     * with names and icons when the companion app is connected.
+     */
+    func launchableApps(serial: String) throws  -> [AppInfo]
+    
     func linkStatus()  -> [LinkStatus]
     
     /**
@@ -734,6 +740,13 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func notificationHistory(limit: UInt32)  -> [StoredNotification]
     
     func notificationReply(device: String, key: String, actionIndex: Int32, text: String) throws 
+    
+    /**
+     * Open one phone app in its own desktop window: scrcpy-server creates a
+     * separate virtual display, starts the app there and streams only that.
+     * Input goes to that display, so only this app is controlled.
+     */
+    func openApp(serial: String, package: String, quality: MirrorQuality, sink: MirrorSink) throws  -> MirrorSession
     
     func openUrlOnPhone(serial: String, url: String) throws 
     
@@ -1226,6 +1239,18 @@ open func launchApp(serial: String, package: String)throws   {try rustCallWithEr
 }
 }
     
+    /**
+     * Apps that can be opened in their own desktop window (have a launcher icon),
+     * with names and icons when the companion app is connected.
+     */
+open func launchableApps(serial: String)throws  -> [AppInfo]  {
+    return try  FfiConverterSequenceTypeAppInfo.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_launchable_apps(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
+    )
+})
+}
+    
 open func linkStatus() -> [LinkStatus]  {
     return try!  FfiConverterSequenceTypeLinkStatus.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_link_status(self.uniffiClonePointer(),$0
@@ -1358,6 +1383,22 @@ open func notificationReply(device: String, key: String, actionIndex: Int32, tex
         FfiConverterString.lower(text),$0
     )
 }
+}
+    
+    /**
+     * Open one phone app in its own desktop window: scrcpy-server creates a
+     * separate virtual display, starts the app there and streams only that.
+     * Input goes to that display, so only this app is controlled.
+     */
+open func openApp(serial: String, package: String, quality: MirrorQuality, sink: MirrorSink)throws  -> MirrorSession  {
+    return try  FfiConverterTypeMirrorSession_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_open_app(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(package),
+        FfiConverterTypeMirrorQuality_lower(quality),
+        FfiConverterTypeMirrorSink_lower(sink),$0
+    )
+})
 }
     
 open func openUrlOnPhone(serial: String, url: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -4306,6 +4347,15 @@ public struct MirrorOptions {
      * "back" or "front"
      */
     public var cameraFacing: String
+    /**
+     * Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
+     * so only the started app is shown and controlled. Empty = mirror the phone screen.
+     */
+    public var newDisplay: String
+    /**
+     * Package to launch on that display (with `new_display`).
+     */
+    public var startApp: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4318,7 +4368,14 @@ public struct MirrorOptions {
          */camera: Bool, 
         /**
          * "back" or "front"
-         */cameraFacing: String) {
+         */cameraFacing: String, 
+        /**
+         * Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
+         * so only the started app is shown and controlled. Empty = mirror the phone screen.
+         */newDisplay: String, 
+        /**
+         * Package to launch on that display (with `new_display`).
+         */startApp: String) {
         self.maxSize = maxSize
         self.bitRate = bitRate
         self.maxFps = maxFps
@@ -4327,6 +4384,8 @@ public struct MirrorOptions {
         self.control = control
         self.camera = camera
         self.cameraFacing = cameraFacing
+        self.newDisplay = newDisplay
+        self.startApp = startApp
     }
 }
 
@@ -4361,6 +4420,12 @@ extension MirrorOptions: Equatable, Hashable {
         if lhs.cameraFacing != rhs.cameraFacing {
             return false
         }
+        if lhs.newDisplay != rhs.newDisplay {
+            return false
+        }
+        if lhs.startApp != rhs.startApp {
+            return false
+        }
         return true
     }
 
@@ -4373,6 +4438,8 @@ extension MirrorOptions: Equatable, Hashable {
         hasher.combine(control)
         hasher.combine(camera)
         hasher.combine(cameraFacing)
+        hasher.combine(newDisplay)
+        hasher.combine(startApp)
     }
 }
 
@@ -4392,7 +4459,9 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
                 stayAwake: FfiConverterBool.read(from: &buf), 
                 control: FfiConverterBool.read(from: &buf), 
                 camera: FfiConverterBool.read(from: &buf), 
-                cameraFacing: FfiConverterString.read(from: &buf)
+                cameraFacing: FfiConverterString.read(from: &buf), 
+                newDisplay: FfiConverterString.read(from: &buf), 
+                startApp: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -4405,6 +4474,8 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
         FfiConverterBool.write(value.control, into: &buf)
         FfiConverterBool.write(value.camera, into: &buf)
         FfiConverterString.write(value.cameraFacing, into: &buf)
+        FfiConverterString.write(value.newDisplay, into: &buf)
+        FfiConverterString.write(value.startApp, into: &buf)
     }
 }
 
@@ -6555,6 +6626,92 @@ extension MediaKey: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum MirrorQuality {
+    
+    /**
+     * For slow links (Wi-Fi, Tailscale relay): 1024 px, 2.5 Mbit/s, 30 fps.
+     */
+    case fast
+    /**
+     * 1440 px, 5 Mbit/s, 60 fps.
+     */
+    case balanced
+    /**
+     * Full resolution up to 1920 px, 10 Mbit/s, 60 fps (USB).
+     */
+    case sharp
+}
+
+
+#if compiler(>=6)
+extension MirrorQuality: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMirrorQuality: FfiConverterRustBuffer {
+    typealias SwiftType = MirrorQuality
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MirrorQuality {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .fast
+        
+        case 2: return .balanced
+        
+        case 3: return .sharp
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MirrorQuality, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .fast:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .balanced:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sharp:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMirrorQuality_lift(_ buf: RustBuffer) throws -> MirrorQuality {
+    return try FfiConverterTypeMirrorQuality.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMirrorQuality_lower(_ value: MirrorQuality) -> RustBuffer {
+    return FfiConverterTypeMirrorQuality.lower(value)
+}
+
+
+extension MirrorQuality: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum SyncActionKind {
     
     case copyToPhone
@@ -7634,6 +7791,16 @@ fileprivate struct FfiConverterSequenceTypeTransferLogEntry: FfiConverterRustBuf
         return seq
     }
 }
+/**
+ * Mirroring options for a quality preset.
+ */
+public func mirrorPreset(quality: MirrorQuality) -> MirrorOptions  {
+    return try!  FfiConverterTypeMirrorOptions_lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_func_mirror_preset(
+        FfiConverterTypeMirrorQuality_lower(quality),$0
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -7649,6 +7816,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_droiddeck_core_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_func_mirror_preset() != 52231) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_adb_path() != 13181) {
         return InitializationResult.apiChecksumMismatch
@@ -7746,6 +7916,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_launch_app() != 34415) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_launchable_apps() != 29992) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_link_status() != 52749) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7789,6 +7962,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_reply() != 35291) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_open_app() != 57845) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_open_url_on_phone() != 30813) {

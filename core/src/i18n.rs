@@ -47,6 +47,8 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("tab.sync", "Folder sync", "Vouer-sinkronisering"),
     ("tab.contacts", "Contacts", "Kontakte"),
     ("tab.settings", "Settings", "Instellings"),
+    ("tab.phone_apps", "Phone apps", "Foontoepe"),
+    ("tab.webcam", "Webcam", "Webkamera"),
     ("col.name", "Name", "Naam"),
     ("col.model", "Model", "Model"),
     ("col.android", "Android", "Android"),

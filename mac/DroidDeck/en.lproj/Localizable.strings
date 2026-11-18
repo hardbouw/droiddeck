@@ -10,6 +10,8 @@
 "tab.sync" = "Folder sync";
 "tab.contacts" = "Contacts";
 "tab.settings" = "Settings";
+"tab.phone_apps" = "Phone apps";
+"tab.webcam" = "Webcam";
 "col.name" = "Name";
 "col.model" = "Model";
 "col.android" = "Android";

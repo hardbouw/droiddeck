@@ -6,7 +6,7 @@
 use crate::App;
 use adw::prelude::*;
 use droiddeck_core::i18n::tr;
-use droiddeck_core::mirror::{MirrorOptions, MirrorSession, MirrorSink};
+use droiddeck_core::mirror::{mirror_preset, MirrorQuality, MirrorSession, MirrorSink};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -50,6 +50,13 @@ struct State {
 }
 
 pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
+    mirror_view(app, None)
+}
+
+/// Mirror view. With `only_app` = (package, name) it opens that app on its own
+/// virtual display (separate window, only that app is shown and controlled)
+/// and starts immediately.
+pub fn mirror_view(app: &Rc<App>, only_app: Option<(String, String)>) -> gtk::Widget {
     let _ = gst::init();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -62,6 +69,12 @@ pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
     status.set_hexpand(true);
     status.set_xalign(0.0);
     bar.append(&start);
+    let quality = gtk::DropDown::from_strings(&["Fast", "Balanced", "Sharp"]);
+    quality.set_tooltip_text(Some("Fast suits Wi-Fi and Tailscale; Sharp suits USB"));
+    // Slow links start on Fast.
+    let usb = app.selected_device().map(|d| d.transport == droiddeck_core::device::Transport::Usb).unwrap_or(false);
+    quality.set_selected(if usb { 1 } else { 0 });
+    bar.append(&quality);
     bar.append(&stop);
     let state = Rc::new(RefCell::new(State { session: None, pipeline: None, size: Arc::new(Mutex::new((0, 0))) }));
     for (label, key) in [("◀", "back"), ("●", "home"), ("▢", "app_switch"), ("🔉", "volume_down"), ("🔊", "volume_up"), ("⏻", "power")] {
@@ -94,8 +107,11 @@ pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
 
     // Start
     let (me, st, pic) = (app.clone(), state.clone(), picture.clone());
+    let fixed_serial = if only_app.is_some() { app.serial() } else { None };
+    let only = only_app.clone();
+    let quality_dd = quality.clone();
     start.connect_clicked(move |_| {
-        let Some(serial) = me.serial() else { return };
+        let Some(serial) = fixed_serial.clone().or_else(|| me.serial()) else { return };
         if st.borrow().session.is_some() {
             return;
         }
@@ -114,11 +130,21 @@ pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
         let _ = pipeline.set_state(gst::State::Playing);
         let size = st.borrow().size.clone();
         let sink_impl = Arc::new(Sink { appsrc, size, status: stx.clone() });
-        let opts = MirrorOptions::default();
+        let q = match quality_dd.selected() {
+            0 => MirrorQuality::Fast,
+            2 => MirrorQuality::Sharp,
+            _ => MirrorQuality::Balanced,
+        };
+        let opts = mirror_preset(q);
+        let only = only.clone();
         let core = me.core.clone();
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            let _ = tx.send_blocking(core.start_mirror(serial, opts, sink_impl));
+            let r = match only {
+                Some((pkg, _)) => core.open_app(serial, pkg, q, sink_impl),
+                None => core.start_mirror(serial, opts, sink_impl),
+            };
+            let _ = tx.send_blocking(r);
         });
         let (st2, me2, pic2) = (st.clone(), me.clone(), pic.clone());
         glib::spawn_future_local(async move {
@@ -259,7 +285,37 @@ pub fn mirror_page(app: &Rc<App>) -> gtk::Widget {
         glib::Propagation::Proceed
     });
     picture.add_controller(keys);
+    // Restart with the new preset when quality changes during a session.
+    let (st, st_btn) = (state.clone(), start.clone());
+    quality.connect_selected_notify(move |_| {
+        if st.borrow().session.is_some() {
+            stop_mirror(&st);
+            st_btn.emit_clicked();
+        }
+    });
+    // Stop when the view goes away (window closed).
+    let st = state.clone();
+    root.connect_unrealize(move |_| stop_mirror(&st));
+    if only_app.is_some() {
+        start.set_visible(false);
+        let b = start.clone();
+        glib::idle_add_local_once(move || b.emit_clicked());
+    }
     root.upcast()
+}
+
+/// Open one phone app in its own window.
+pub fn open_app_window(app: &Rc<App>, package: &str, name: &str) {
+    let view = mirror_view(app, Some((package.to_string(), name.to_string())));
+    let header = adw::HeaderBar::new();
+    let tv = adw::ToolbarView::new();
+    tv.add_top_bar(&header);
+    tv.set_content(Some(&view));
+    let win = adw::Window::builder().title(name).default_width(440).default_height(860).content(&tv).build();
+    if let Some(w) = app.window.borrow().as_ref() {
+        win.set_transient_for(Some(w));
+    }
+    win.present();
 }
 
 fn stop_mirror(st: &Rc<RefCell<State>>) {

@@ -116,7 +116,9 @@ impl Pages {
         #[cfg(feature = "mirror")]
         stack.add_titled_with_icon(&crate::mirror::mirror_page(app), Some("mirror"), &tr("action.mirror"), "video-display-symbolic");
         #[cfg(feature = "mirror")]
-        stack.add_titled_with_icon(&crate::webcam::webcam_page(app), Some("webcam"), "Webcam", "camera-web-symbolic");
+        stack.add_titled_with_icon(&phone_apps_page(app), Some("phone_apps"), &tr("tab.phone_apps"), "view-app-grid-symbolic");
+        #[cfg(feature = "mirror")]
+        stack.add_titled_with_icon(&crate::webcam::webcam_page(app), Some("webcam"), &tr("tab.webcam"), "camera-web-symbolic");
         stack.add_titled_with_icon(&settings_page(app), Some("settings"), &tr("tab.settings"), "emblem-system-symbolic");
 
         let p = Self {
@@ -1125,6 +1127,57 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
                 row.add_suffix(&backup);
                 row.add_suffix(&un);
                 l.append(&row);
+            }
+        });
+    });
+    b.upcast()
+}
+
+// ---------------- Phone apps (each in its own window) ----------------
+
+#[cfg(feature = "mirror")]
+fn phone_apps_page(app: &Rc<App>) -> gtk::Widget {
+    let b = page_box();
+    let bar = toolbar();
+    let hint = gtk::Label::new(Some("Click an app to open it in its own window. Only that app is shown and controlled. Needs adb (USB or wireless debugging)."));
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    hint.set_hexpand(true);
+    let load = button(&tr("action.refresh"));
+    bar.append(&hint);
+    bar.append(&load);
+    b.append(&bar);
+    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(10).min_children_per_line(3).homogeneous(true).build();
+    b.append(&scrolled(&flow));
+    let (me, fl) = (app.clone(), flow.clone());
+    load.connect_clicked(move |_| {
+        let Some(s) = me.serial() else { return };
+        let fl = fl.clone();
+        me.run("Phone apps", move |c| c.launchable_apps(s), move |me, apps| {
+            while let Some(c) = fl.first_child() {
+                fl.remove(&c);
+            }
+            for a in apps {
+                let v = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                let icon = gtk::Image::from_icon_name("application-x-executable");
+                icon.set_pixel_size(48);
+                if !a.icon_png.is_empty() {
+                    if let Ok(t) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from(&a.icon_png)) {
+                        icon.set_paintable(Some(&t));
+                    }
+                }
+                let name = a.display_name().to_string();
+                let l = gtk::Label::new(Some(&name));
+                l.set_wrap(true);
+                l.set_max_width_chars(12);
+                l.set_justify(gtk::Justification::Center);
+                v.append(&icon);
+                v.append(&l);
+                let btn = gtk::Button::builder().child(&v).tooltip_text(&a.package).build();
+                btn.add_css_class("flat");
+                let (me2, pkg) = (me.clone(), a.package.clone());
+                btn.connect_clicked(move |_| crate::mirror::open_app_window(&me2, &pkg, &name));
+                fl.append(&btn);
             }
         });
     });

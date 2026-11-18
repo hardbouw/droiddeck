@@ -59,11 +59,48 @@ pub struct MirrorOptions {
     pub camera: bool,
     /// "back" or "front"
     pub camera_facing: String,
+    /// Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
+    /// so only the started app is shown and controlled. Empty = mirror the phone screen.
+    pub new_display: String,
+    /// Package to launch on that display (with `new_display`).
+    pub start_app: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MirrorQuality {
+    /// For slow links (Wi-Fi, Tailscale relay): 1024 px, 2.5 Mbit/s, 30 fps.
+    Fast,
+    /// 1440 px, 5 Mbit/s, 60 fps.
+    Balanced,
+    /// Full resolution up to 1920 px, 10 Mbit/s, 60 fps (USB).
+    Sharp,
+}
+
+/// Mirroring options for a quality preset.
+#[uniffi::export]
+pub fn mirror_preset(quality: MirrorQuality) -> MirrorOptions {
+    let (max_size, bit_rate, max_fps) = match quality {
+        MirrorQuality::Fast => (1024, 2_500_000, 30),
+        MirrorQuality::Balanced => (1440, 5_000_000, 60),
+        MirrorQuality::Sharp => (1920, 10_000_000, 60),
+    };
+    MirrorOptions { max_size, bit_rate, max_fps, ..Default::default() }
 }
 
 impl Default for MirrorOptions {
     fn default() -> Self {
-        Self { max_size: 1920, bit_rate: 8_000_000, max_fps: 60, turn_screen_off: false, stay_awake: true, control: true, camera: false, camera_facing: "back".into() }
+        Self {
+            max_size: 1920,
+            bit_rate: 8_000_000,
+            max_fps: 60,
+            turn_screen_off: false,
+            stay_awake: true,
+            control: true,
+            camera: false,
+            camera_facing: "back".into(),
+            new_display: String::new(),
+            start_app: String::new(),
+        }
     }
 }
 
@@ -75,12 +112,18 @@ impl MirrorOptions {
 }
 
 pub fn server_args(scid: u32, o: &MirrorOptions) -> String {
-    let source = if o.camera {
+    let mut source = if o.camera {
         let facing = if o.camera_facing == "front" { "front" } else { "back" };
         format!(" video_source=camera camera_facing={facing}")
     } else {
         String::new()
     };
+    let safe = |v: &str| v.chars().all(|c| c.is_ascii_alphanumeric() || "._/x".contains(c));
+    if !o.camera && !o.new_display.is_empty() && safe(&o.new_display) {
+        // Apps left on the virtual display move back to the main screen when it closes.
+        source.push_str(&format!(" new_display={} vd_destroy_content=false vd_system_decorations=false", o.new_display));
+    }
+
     let control = o.control && !o.camera;
     format!(
         "CLASSPATH={SERVER_REMOTE} app_process / com.genymobile.scrcpy.Server {SCRCPY_VERSION} scid={scid:08x} log_level=info \
@@ -351,6 +394,10 @@ impl MirrorSession {
             link: None,
         });
         sink.on_started(device_name, codec_id);
+        // Launch the requested app on the (virtual) display.
+        if !opts.start_app.is_empty() {
+            session.send_raw(&msg::start_app(&opts.start_app))?;
+        }
         // Drain device messages (clipboard etc.) from the control socket.
         if let Some(mut c) = control {
             std::thread::spawn(move || {
@@ -693,6 +740,11 @@ mod tests {
         assert!(a.contains("Server 5.0.1 scid=00000abc"));
         assert!(a.contains("send_stream_meta=true"));
         assert!(!a.contains("video_source"));
+        let app = server_args(1, &MirrorOptions { new_display: "1080x1920/400".into(), start_app: "com.whatsapp".into(), ..Default::default() });
+        assert!(app.contains("new_display=1080x1920/400 vd_destroy_content=false"));
+        assert!(!app.contains("start_app")); // sent as a control message instead
+        let bad = server_args(1, &MirrorOptions { new_display: "1x1; reboot".into(), ..Default::default() });
+        assert!(!bad.contains("reboot"));
         let w = server_args(1, &MirrorOptions::webcam("front"));
         assert!(w.contains("video_source=camera camera_facing=front"));
         assert!(w.contains("control=false"));

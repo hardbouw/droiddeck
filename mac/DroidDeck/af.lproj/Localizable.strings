@@ -10,6 +10,8 @@
 "tab.sync" = "Vouer-sinkronisering";
 "tab.contacts" = "Kontakte";
 "tab.settings" = "Instellings";
+"tab.phone_apps" = "Foontoepe";
+"tab.webcam" = "Webkamera";
 "col.name" = "Naam";
 "col.model" = "Model";
 "col.android" = "Android";

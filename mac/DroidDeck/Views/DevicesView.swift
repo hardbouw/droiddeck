@@ -125,7 +125,7 @@ struct DeviceDetailSheet: View {
                     Divider()
                     HStack {
                         Button("action.open_files") { model.selectedSerial = serial; model.openInFinder() }
-                        Button("action.mirror") { openWindow(id: "mirror", value: serial) }
+                        Button("action.mirror") { openWindow(id: "mirror", value: MirrorTarget(serial: serial, mode: .screen)) }
                             .disabled(d.transport == .mtp)
                         Button("Screenshot") {
                             let dest = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!.path
@@ -212,7 +212,7 @@ struct MenuBarContent: View {
         Button("action.clip_pull") { model.pullClipboard() }
         Button("action.open_files") { model.openInFinder() }
         if let d = model.selectedDevice, d.transport != .mtp {
-            Button("action.mirror") { openWindow(id: "mirror", value: d.serial); NSApp.activate(ignoringOtherApps: true) }
+            Button("action.mirror") { openWindow(id: "mirror", value: MirrorTarget(serial: d.serial, mode: .screen)); NSApp.activate(ignoringOtherApps: true) }
         }
         Divider()
         Button("action.open_droiddeck") {

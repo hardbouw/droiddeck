@@ -267,6 +267,26 @@ fn main() {
         Err(e) => check("mirror-video", false, e),
     }
 
+    // 5b. one app in its own window (virtual display) — Settings
+    let sink = Arc::new(CountSink { packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+    match dd.open_app(serial.clone(), "com.android.settings".into(), droiddeck_core::mirror::MirrorQuality::Fast, sink.clone()) {
+        Ok(sess) => {
+            let end = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < end && sink.packets.load(Ordering::SeqCst) < 5 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let (w, h) = *sink.size.lock().unwrap();
+            let displays = adb(&serial, &["shell", "dumpsys display | grep -c 'scrcpy'"]);
+            check("app-window-video", w > 0 && sink.packets.load(Ordering::SeqCst) >= 1, format!("{w}x{h}, {} frames, virtual displays: {}", sink.packets.load(Ordering::SeqCst), displays.trim()));
+            let focus = adb(&serial, &["shell", "dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -3"]);
+            check("app-window-started", focus.contains("com.android.settings"), focus.lines().next().unwrap_or("").trim());
+            sess.stop();
+        }
+        Err(e) => check("app-window-video", false, e),
+    }
+    let launch = dd.launchable_apps(serial.clone());
+    check("launchable-apps", launch.as_ref().map(|l| l.iter().any(|a| a.package == "com.android.settings")).unwrap_or(false), format!("{:?}", launch.map(|l| l.len())));
+
     // 6. companion app
     if let Some(apk) = apk {
         let r = dd.install_apk(serial.clone(), apk.clone());
