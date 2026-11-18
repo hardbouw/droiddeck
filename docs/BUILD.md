@@ -111,8 +111,12 @@ The laptop doesn't need to build: `scripts/build-rpm.sh` makes an x86_64 Fedora 
 `fbuild` from the private `hardbouw/buildhost` repo:
 
 ```bash
-fbuild . 'cargo test --workspace && scripts/build-rpm.sh'
+scripts/release-linux.sh
 ```
+
+(tests, builds and checks it from a clean clone of HEAD, then commits the RPM to `releases/linux/`
+and pushes; agents run it after every change to the Fedora app, see CLAUDE.md). The build step on
+its own is `fbuild . scripts/build-rpm.sh`.
 
 It writes `releases/linux/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (replacing the older one;
 commit it, and it is also copied to `~/Builds/droiddeck/`)

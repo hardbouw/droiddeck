@@ -1,0 +1,37 @@
+# DroidDeck agent instructions
+
+DroidDeck is Hardus's personal Android ↔ Mac/Fedora app (README.md, docs/PLAN.md, docs/BUILD.md).
+These rules apply to every coding agent (Claude, Codex or any other); AGENTS.md points here.
+
+## Fedora RPM after every change (Hardus, 2026-11-18)
+
+Hardus doesn't build on the Fedora laptop: he pulls this repo there and installs
+`releases/linux/droiddeck-*.rpm` himself. So after **any change that reaches the Fedora app**
+(`linux/`, `core/`, `Cargo.toml`/`Cargo.lock`, `proto/`, `scripts/build-rpm.sh`,
+`scripts/fetch-*.sh`, `linux/packaging/`, the desktop entry or icon), the agent itself, on the Mac:
+
+1. Commits its change to `main` (only its own files; never another session's uncommitted edits).
+2. Runs:
+
+   ```bash
+   scripts/release-linux.sh
+   ```
+
+   It clones HEAD, runs `cargo test --workspace` and `scripts/build-rpm.sh` in the
+   `fedora-builder:45` amd64 container (`fbuild` from `hardbouw/buildhost`, checked out next to
+   this repo), installs the RPM in a plain fedora:45 container and checks `droiddeck --version`
+   finds adb and scrcpy-server, then commits the new RPM to `releases/linux/` (replacing the old
+   one) and pushes.
+3. Tells Hardus the RPM name and the laptop command (`git pull`, then
+   `sudo dnf install ./releases/linux/<rpm>`). Never run sudo on the laptop.
+
+If the script fails, fix the cause; don't commit an RPM by hand. If Docker or buildhost is
+missing, say so instead of skipping silently. Changes that only touch the Mac app (`mac/`), the
+phone app (`android/`) or docs need no RPM.
+
+## Other rules
+
+- One branch, `main`. No GitHub Actions; everything builds locally.
+- `releases/mac`, `releases/windows` and `releases/android` are placeholders for now; there is no
+  update server or in-app updater (docs/PLAN.md).
+- Don't commit keys, keystores or `local.properties`; `vendor/` downloads stay git-ignored.
