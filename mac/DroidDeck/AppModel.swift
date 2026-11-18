@@ -31,7 +31,7 @@ final class CoreListener: EventListener, @unchecked Sendable {
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
-    case devices, files, clipboard, photos, notifications, apps, phoneApps, transfers, sync, contacts, mirror, webcam, settings
+    case devices, files, clipboard, photos, notifications, apps, phoneApps, transfers, sync, contacts, mirror, webcam, speedTest, settings
     var id: String { rawValue }
     var titleKey: LocalizedStringKey {
         switch self {
@@ -47,6 +47,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .mirror: return "action.mirror"
         case .phoneApps: return "tab.phone_apps"
         case .webcam: return "tab.webcam"
+        case .speedTest: return "tab.speed_test"
         case .settings: return "tab.settings"
         }
     }
@@ -64,6 +65,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .mirror: return "rectangle.on.rectangle"
         case .phoneApps: return "apps.iphone"
         case .webcam: return "web.camera"
+        case .speedTest: return "gauge.with.dots.needle.67percent"
         case .settings: return "gearshape"
         }
     }

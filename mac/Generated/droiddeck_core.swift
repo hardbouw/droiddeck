@@ -518,6 +518,22 @@ fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -647,6 +663,8 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func dataDir()  -> String
     
     func delete(serial: String, path: String) throws 
+    
+    func deleteSpeedResult(id: Int64) throws 
     
     /**
      * Called by the UI when the desktop clipboard changes (Mac: pasteboard
@@ -817,6 +835,12 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func retryTransfer(id: UInt64)  -> UInt64?
     
     /**
+     * Upload and download `size_mb` MB of random data over one route and measure
+     * latency. The result is saved with your `note` (e.g. cable or network name).
+     */
+    func runSpeedTest(serial: String, routeId: String, sizeMb: UInt32, note: String, listener: SpeedTestListener) throws  -> SpeedResult
+    
+    /**
      * Save a screenshot PNG into `dest_dir`; returns its path.
      */
     func screenshot(serial: String, destDir: String) throws  -> String
@@ -843,6 +867,14 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * Stop everything and kill DroidDeck's adb server on 5038 (5037 is never touched).
      */
     func shutdown() 
+    
+    func speedHistory(limit: UInt32)  -> [SpeedResult]
+    
+    /**
+     * Connections to this phone that can be speed-tested (fastest first):
+     * USB, Wi-Fi adb (or Tailscale), and the companion link.
+     */
+    func speedRoutes(serial: String)  -> [SpeedRoute]
     
     /**
      * Start the private adb server (port 5038), device tracking, transfers,
@@ -1123,6 +1155,13 @@ open func delete(serial: String, path: String)throws   {try rustCallWithError(Ff
     uniffi_droiddeck_core_fn_method_droiddeck_delete(self.uniffiClonePointer(),
         FfiConverterString.lower(serial),
         FfiConverterString.lower(path),$0
+    )
+}
+}
+    
+open func deleteSpeedResult(id: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_delete_speed_result(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(id),$0
     )
 }
 }
@@ -1593,6 +1632,22 @@ open func retryTransfer(id: UInt64) -> UInt64?  {
 }
     
     /**
+     * Upload and download `size_mb` MB of random data over one route and measure
+     * latency. The result is saved with your `note` (e.g. cable or network name).
+     */
+open func runSpeedTest(serial: String, routeId: String, sizeMb: UInt32, note: String, listener: SpeedTestListener)throws  -> SpeedResult  {
+    return try  FfiConverterTypeSpeedResult_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_run_speed_test(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(routeId),
+        FfiConverterUInt32.lower(sizeMb),
+        FfiConverterString.lower(note),
+        FfiConverterTypeSpeedTestListener_lower(listener),$0
+    )
+})
+}
+    
+    /**
      * Save a screenshot PNG into `dest_dir`; returns its path.
      */
 open func screenshot(serial: String, destDir: String)throws  -> String  {
@@ -1665,6 +1720,26 @@ open func shutdown()  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_shutdown(self.uniffiClonePointer(),$0
     )
 }
+}
+    
+open func speedHistory(limit: UInt32) -> [SpeedResult]  {
+    return try!  FfiConverterSequenceTypeSpeedResult.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_speed_history(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Connections to this phone that can be speed-tested (fastest first):
+     * USB, Wi-Fi adb (or Tailscale), and the companion link.
+     */
+open func speedRoutes(serial: String) -> [SpeedRoute]  {
+    return try!  FfiConverterSequenceTypeSpeedRoute.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_speed_routes(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
+    )
+})
 }
     
     /**
@@ -3014,6 +3089,194 @@ public func FfiConverterTypeMirrorSink_lift(_ pointer: UnsafeMutableRawPointer) 
 #endif
 public func FfiConverterTypeMirrorSink_lower(_ value: MirrorSink) -> UnsafeMutableRawPointer {
     return FfiConverterTypeMirrorSink.lower(value)
+}
+
+
+
+
+
+
+public protocol SpeedTestListener: AnyObject, Sendable {
+    
+    /**
+     * phase: "latency", "upload", "download"
+     */
+    func onProgress(phase: String, done: UInt64, total: UInt64, mbPerS: Double) 
+    
+}
+open class SpeedTestListenerImpl: SpeedTestListener, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_droiddeck_core_fn_clone_speedtestlistener(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_droiddeck_core_fn_free_speedtestlistener(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * phase: "latency", "upload", "download"
+     */
+open func onProgress(phase: String, done: UInt64, total: UInt64, mbPerS: Double)  {try! rustCall() {
+    uniffi_droiddeck_core_fn_method_speedtestlistener_on_progress(self.uniffiClonePointer(),
+        FfiConverterString.lower(phase),
+        FfiConverterUInt64.lower(done),
+        FfiConverterUInt64.lower(total),
+        FfiConverterDouble.lower(mbPerS),$0
+    )
+}
+}
+    
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSpeedTestListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // This creates 1-element array, since this seems to be the only way to construct a const
+    // pointer that we can pass to the Rust code.
+    static let vtable: [UniffiVTableCallbackInterfaceSpeedTestListener] = [UniffiVTableCallbackInterfaceSpeedTestListener(
+        onProgress: { (
+            uniffiHandle: UInt64,
+            phase: RustBuffer,
+            done: UInt64,
+            total: UInt64,
+            mbPerS: Double,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSpeedTestListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onProgress(
+                     phase: try FfiConverterString.lift(phase),
+                     done: try FfiConverterUInt64.lift(done),
+                     total: try FfiConverterUInt64.lift(total),
+                     mbPerS: try FfiConverterDouble.lift(mbPerS)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeSpeedTestListener.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface SpeedTestListener: handle missing in uniffiFree")
+            }
+        }
+    )]
+}
+
+private func uniffiCallbackInitSpeedTestListener() {
+    uniffi_droiddeck_core_fn_init_callback_vtable_speedtestlistener(UniffiCallbackInterfaceSpeedTestListener.vtable)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpeedTestListener: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<SpeedTestListener>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SpeedTestListener
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SpeedTestListener {
+        return SpeedTestListenerImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SpeedTestListener) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpeedTestListener {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SpeedTestListener, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedTestListener_lift(_ pointer: UnsafeMutableRawPointer) throws -> SpeedTestListener {
+    return try FfiConverterTypeSpeedTestListener.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedTestListener_lower(_ value: SpeedTestListener) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSpeedTestListener.lower(value)
 }
 
 
@@ -5394,6 +5657,248 @@ public func FfiConverterTypePhotoItem_lower(_ value: PhotoItem) -> RustBuffer {
 }
 
 
+public struct SpeedResult {
+    public var id: Int64
+    public var ts: Int64
+    public var device: String
+    public var routeKind: String
+    public var routeDetail: String
+    /**
+     * Your label, e.g. the cable or network name
+     */
+    public var note: String
+    public var sizeBytes: UInt64
+    /**
+     * MB/s (1 MB = 1,000,000 bytes)
+     */
+    public var uploadMbps: Double
+    public var downloadMbps: Double
+    public var latencyMs: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, ts: Int64, device: String, routeKind: String, routeDetail: String, 
+        /**
+         * Your label, e.g. the cable or network name
+         */note: String, sizeBytes: UInt64, 
+        /**
+         * MB/s (1 MB = 1,000,000 bytes)
+         */uploadMbps: Double, downloadMbps: Double, latencyMs: Double) {
+        self.id = id
+        self.ts = ts
+        self.device = device
+        self.routeKind = routeKind
+        self.routeDetail = routeDetail
+        self.note = note
+        self.sizeBytes = sizeBytes
+        self.uploadMbps = uploadMbps
+        self.downloadMbps = downloadMbps
+        self.latencyMs = latencyMs
+    }
+}
+
+#if compiler(>=6)
+extension SpeedResult: Sendable {}
+#endif
+
+
+extension SpeedResult: Equatable, Hashable {
+    public static func ==(lhs: SpeedResult, rhs: SpeedResult) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.ts != rhs.ts {
+            return false
+        }
+        if lhs.device != rhs.device {
+            return false
+        }
+        if lhs.routeKind != rhs.routeKind {
+            return false
+        }
+        if lhs.routeDetail != rhs.routeDetail {
+            return false
+        }
+        if lhs.note != rhs.note {
+            return false
+        }
+        if lhs.sizeBytes != rhs.sizeBytes {
+            return false
+        }
+        if lhs.uploadMbps != rhs.uploadMbps {
+            return false
+        }
+        if lhs.downloadMbps != rhs.downloadMbps {
+            return false
+        }
+        if lhs.latencyMs != rhs.latencyMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(ts)
+        hasher.combine(device)
+        hasher.combine(routeKind)
+        hasher.combine(routeDetail)
+        hasher.combine(note)
+        hasher.combine(sizeBytes)
+        hasher.combine(uploadMbps)
+        hasher.combine(downloadMbps)
+        hasher.combine(latencyMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpeedResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpeedResult {
+        return
+            try SpeedResult(
+                id: FfiConverterInt64.read(from: &buf), 
+                ts: FfiConverterInt64.read(from: &buf), 
+                device: FfiConverterString.read(from: &buf), 
+                routeKind: FfiConverterString.read(from: &buf), 
+                routeDetail: FfiConverterString.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf), 
+                sizeBytes: FfiConverterUInt64.read(from: &buf), 
+                uploadMbps: FfiConverterDouble.read(from: &buf), 
+                downloadMbps: FfiConverterDouble.read(from: &buf), 
+                latencyMs: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpeedResult, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.ts, into: &buf)
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.routeKind, into: &buf)
+        FfiConverterString.write(value.routeDetail, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+        FfiConverterUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterDouble.write(value.uploadMbps, into: &buf)
+        FfiConverterDouble.write(value.downloadMbps, into: &buf)
+        FfiConverterDouble.write(value.latencyMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedResult_lift(_ buf: RustBuffer) throws -> SpeedResult {
+    return try FfiConverterTypeSpeedResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedResult_lower(_ value: SpeedResult) -> RustBuffer {
+    return FfiConverterTypeSpeedResult.lower(value)
+}
+
+
+public struct SpeedRoute {
+    /**
+     * adb serial, or `link:<id>` for the companion link
+     */
+    public var id: String
+    /**
+     * "USB", "Wi-Fi adb", "Tailscale", "Companion link"
+     */
+    public var kind: String
+    /**
+     * What the route runs over, e.g. "USB 5 Gb/s" or "Wi-Fi “Home” 5 GHz, 866 Mbps"
+     */
+    public var detail: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * adb serial, or `link:<id>` for the companion link
+         */id: String, 
+        /**
+         * "USB", "Wi-Fi adb", "Tailscale", "Companion link"
+         */kind: String, 
+        /**
+         * What the route runs over, e.g. "USB 5 Gb/s" or "Wi-Fi “Home” 5 GHz, 866 Mbps"
+         */detail: String) {
+        self.id = id
+        self.kind = kind
+        self.detail = detail
+    }
+}
+
+#if compiler(>=6)
+extension SpeedRoute: Sendable {}
+#endif
+
+
+extension SpeedRoute: Equatable, Hashable {
+    public static func ==(lhs: SpeedRoute, rhs: SpeedRoute) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(kind)
+        hasher.combine(detail)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSpeedRoute: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SpeedRoute {
+        return
+            try SpeedRoute(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SpeedRoute, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedRoute_lift(_ buf: RustBuffer) throws -> SpeedRoute {
+    return try FfiConverterTypeSpeedRoute.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSpeedRoute_lower(_ value: SpeedRoute) -> RustBuffer {
+    return FfiConverterTypeSpeedRoute.lower(value)
+}
+
+
 /**
  * Storage volumes visible to the shell user: internal storage plus SD cards.
  */
@@ -7732,6 +8237,56 @@ fileprivate struct FfiConverterSequenceTypePhotoItem: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSpeedResult: FfiConverterRustBuffer {
+    typealias SwiftType = [SpeedResult]
+
+    public static func write(_ value: [SpeedResult], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpeedResult.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpeedResult] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpeedResult]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpeedResult.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSpeedRoute: FfiConverterRustBuffer {
+    typealias SwiftType = [SpeedRoute]
+
+    public static func write(_ value: [SpeedRoute], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSpeedRoute.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SpeedRoute] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SpeedRoute]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSpeedRoute.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeStorageVolume: FfiConverterRustBuffer {
     typealias SwiftType = [StorageVolume]
 
@@ -7961,6 +8516,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_delete() != 35185) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_delete_speed_result() != 16842) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_desktop_clipboard_changed() != 38250) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8108,6 +8666,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_retry_transfer() != 1227) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_run_speed_test() != 20409) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_screenshot() != 537) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8130,6 +8691,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_shutdown() != 41622) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_speed_history() != 19483) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_speed_routes() != 43309) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_start() != 32866) {
@@ -8285,12 +8852,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_mirrorsink_on_stopped() != 29647) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_speedtestlistener_on_progress() != 9142) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_constructor_droiddeck_new() != 59466) {
         return InitializationResult.apiChecksumMismatch
     }
 
     uniffiCallbackInitEventListener()
     uniffiCallbackInitMirrorSink()
+    uniffiCallbackInitSpeedTestListener()
     return InitializationResult.ok
 }()
 

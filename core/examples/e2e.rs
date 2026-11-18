@@ -387,6 +387,20 @@ fn main() {
             }
             other => check("update-sent", false, format!("{other:?}")),
         }
+        // Speed test over every route (adb + companion link).
+        struct Q;
+        impl droiddeck_core::speedtest::SpeedTestListener for Q {
+            fn on_progress(&self, _p: String, _d: u64, _t: u64, _m: f64) {}
+        }
+        let routes = dd.speed_routes(serial.clone());
+        check("speed-routes", routes.len() >= 2 && routes.iter().any(|r| r.kind == "Companion link"), format!("{:?}", routes.iter().map(|r| format!("{}: {}", r.kind, r.detail)).collect::<Vec<_>>()));
+        for r in &routes {
+            let res = dd.run_speed_test(serial.clone(), r.id.clone(), 5, "e2e".into(), Arc::new(Q));
+            check(&format!("speed-test {}", r.kind), res.as_ref().map(|x| x.upload_mbps > 0.0 && x.download_mbps > 0.0).unwrap_or(false),
+                res.map(|x| format!("up {:.1} MB/s, down {:.1} MB/s, {:.0} ms", x.upload_mbps, x.download_mbps, x.latency_ms)).unwrap_or_else(|e| e.to_string()));
+        }
+        check("speed-history", dd.speed_history(10).len() >= routes.len(), "");
+
         let contacts = dd.contacts(serial.clone());
         if contacts.is_err() {
             println!("  link status: {:?}", dd.link_status());

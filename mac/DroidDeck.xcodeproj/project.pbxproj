@@ -11,6 +11,7 @@
 		27BE95D9650D7BE62AEE4DEC /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */; };
 		2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */; };
 		3240E17BF0555D969106F54B /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3661F59AF8F4234D31757C11 /* FilesView.swift */; };
+		61BDFB96443AC90EA9B7FB84 /* SpeedTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */; };
 		652BA11A24A5907F9DA7C93D /* DevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EA4003681CFD61747001164 /* DevicesView.swift */; };
 		68B87B4158E1F195529900FB /* MirrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F3647B0DA070AC94162F7F3 /* MirrorView.swift */; };
 		834505A15AA5E06D59500B3A /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BFA8B1A24238E410D6241B /* Notifier.swift */; };
@@ -39,6 +40,7 @@
 		42BFA8B1A24238E410D6241B /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidDeckApp.swift; sourceTree = "<group>"; };
 		7172F88E617B747F5120AD27 /* PhotosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosView.swift; sourceTree = "<group>"; };
+		A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTestView.swift; sourceTree = "<group>"; };
 		ABA0BA277C35E96C82B21681 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BE1DDB44A9C2AB88E1D9E589 /* DroidDeck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DroidDeck.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardView.swift; sourceTree = "<group>"; };
@@ -61,6 +63,7 @@
 				39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */,
 				7172F88E617B747F5120AD27 /* PhotosView.swift */,
 				D45E75FBB150566D773C5CB9 /* SettingsView.swift */,
+				A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -236,6 +239,7 @@
 				834505A15AA5E06D59500B3A /* Notifier.swift in Sources */,
 				894586217E94E390D60C3653 /* PhotosView.swift in Sources */,
 				EA71C672CAFA9EBCF2C21FBD /* SettingsView.swift in Sources */,
+				61BDFB96443AC90EA9B7FB84 /* SpeedTestView.swift in Sources */,
 				D6F411BDBBD8E80E04603AB6 /* droiddeck_core.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

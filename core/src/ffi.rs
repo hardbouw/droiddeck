@@ -1766,6 +1766,87 @@ impl DroidDeck {
         MirrorSession::start(&self.inner.adb, &serial, MirrorOptions::webcam(&facing), sink)
     }
 
+    // ---------- speed test ----------
+
+    /// Connections to this phone that can be speed-tested (fastest first):
+    /// USB, Wi-Fi adb (or Tailscale), and the companion link.
+    pub fn speed_routes(&self, serial: String) -> Vec<crate::speedtest::SpeedRoute> {
+        use crate::speedtest::{phone_wifi, usb_link_speed, SpeedRoute};
+        let best = self.inner.best(&serial);
+        let dev = self.devices().into_iter().find(|d| d.serial == best);
+        let mut serials: Vec<String> = Vec::new();
+        if let Some(d) = &dev {
+            if !d.serial.starts_with("link:") && !d.serial.starts_with("mtp:") {
+                serials.push(d.serial.clone());
+            }
+            serials.extend(d.other_routes.iter().filter(|s| !s.starts_with("link:")).cloned());
+        }
+        let raw = self.inner.tracker().map(|t| t.snapshot()).unwrap_or_default();
+        let mut out = Vec::new();
+        for s in serials {
+            let Some(d) = raw.iter().find(|d| d.serial == s && d.state == DeviceState::Device) else { continue };
+            let wifi = || phone_wifi(&self.inner.adb, &s).unwrap_or_else(|| "Wi-Fi".into());
+            let (kind, detail) = match d.transport {
+                Transport::Usb => ("USB".to_string(), usb_link_speed(&s).map(|sp| format!("USB {sp}")).unwrap_or_else(|| "USB".into())),
+                _ if s.starts_with("100.") => ("Tailscale".to_string(), format!("Tailscale via {}", wifi())),
+                _ => ("Wi-Fi adb".to_string(), wifi()),
+            };
+            out.push(SpeedRoute { id: s, kind, detail });
+        }
+        if let Some(l) = self.inner.link() {
+            if let Some(c) = l.conn_for_serial(&best) {
+                let id = l.device_id_for_serial(&best).unwrap_or_else(|| c.hello.device_id.clone());
+                let detail = if c.via_usb { "through adb (USB/Wi-Fi tunnel)".to_string() } else { format!("direct to {}", c.addr.ip()) };
+                out.push(SpeedRoute { id: format!("link:{id}"), kind: "Companion link".into(), detail });
+            }
+        }
+        out
+    }
+
+    /// Upload and download `size_mb` MB of random data over one route and measure
+    /// latency. The result is saved with your `note` (e.g. cable or network name).
+    pub fn run_speed_test(&self, serial: String, route_id: String, size_mb: u32, note: String, listener: Arc<dyn crate::speedtest::SpeedTestListener>) -> std::result::Result<crate::speedtest::SpeedResult, CoreError> {
+        let route = self.speed_routes(serial.clone()).into_iter().find(|r| r.id == route_id).ok_or_else(|| CoreError::device("that connection is no longer available"))?;
+        let size = size_mb.clamp(1, 2000) as u64 * 1_000_000;
+        let (up, down, lat) = if let Some(dev_id) = route_id.strip_prefix("link:") {
+            let l = self.inner.link().ok_or_else(|| CoreError::link("link not started"))?;
+            let conn = l.conn(dev_id).ok_or_else(|| CoreError::link("companion app not connected"))?;
+            let fs = LinkFs { device_id: dev_id.to_string(), conn: conn.clone(), identity: self.inner.identity.clone() };
+            let remote = "/storage/emulated/0/Android/data/za.co.hbit.droiddeck/files/speedtest.bin";
+            let ping = || conn.request(Body::Ping(pb::Ping { ts: db::now_ms() }), Duration::from_secs(10)).map(|_| ());
+            crate::speedtest::run(&fs, remote, size, &ping, &*listener)?
+        } else {
+            let fs = AdbFs::new(self.inner.adb.clone(), &route_id);
+            let remote = "/sdcard/Download/.droiddeck-speedtest.bin";
+            let adb = self.inner.adb.clone();
+            let rid = route_id.clone();
+            let ping = move || adb.shell_ok(&rid, "true").map(|_| ());
+            crate::speedtest::run(&fs, remote, size, &ping, &*listener)?
+        };
+        let mut r = crate::speedtest::SpeedResult {
+            id: 0,
+            ts: db::now(),
+            device: self.inner.device_name(&self.inner.best(&serial)),
+            route_kind: route.kind,
+            route_detail: route.detail,
+            note,
+            size_bytes: size,
+            upload_mbps: up,
+            download_mbps: down,
+            latency_ms: lat,
+        };
+        r.id = self.inner.db.add_speed_result(&r)?;
+        Ok(r)
+    }
+
+    pub fn speed_history(&self, limit: u32) -> Vec<crate::speedtest::SpeedResult> {
+        self.inner.db.speed_results(limit).unwrap_or_default()
+    }
+
+    pub fn delete_speed_result(&self, id: i64) -> std::result::Result<(), CoreError> {
+        self.inner.db.delete_speed_result(id)
+    }
+
     // ---------- folder sync ----------
 
     pub fn sync_pairs(&self) -> Vec<SyncPairInfo> {

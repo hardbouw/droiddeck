@@ -356,6 +356,13 @@ typedef void (*UniffiCallbackInterfaceMirrorSinkMethod3)(uint64_t, RustBuffer, v
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SPEED_TEST_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SPEED_TEST_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceSpeedTestListenerMethod0)(uint64_t, RustBuffer, uint64_t, uint64_t, double, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_EVENT_LISTENER
 typedef struct UniffiVTableCallbackInterfaceEventListener {
@@ -383,6 +390,14 @@ typedef struct UniffiVTableCallbackInterfaceMirrorSink {
     UniffiCallbackInterfaceMirrorSinkMethod3 _Nonnull onStopped;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceMirrorSink;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SPEED_TEST_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SPEED_TEST_LISTENER
+typedef struct UniffiVTableCallbackInterfaceSpeedTestListener {
+    UniffiCallbackInterfaceSpeedTestListenerMethod0 _Nonnull onProgress;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceSpeedTestListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_CLONE_DROIDDECK
@@ -488,6 +503,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_data_dir(void*_Nonnull ptr,
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DELETE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DELETE
 void uniffi_droiddeck_core_fn_method_droiddeck_delete(void*_Nonnull ptr, RustBuffer serial, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DELETE_SPEED_RESULT
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DELETE_SPEED_RESULT
+void uniffi_droiddeck_core_fn_method_droiddeck_delete_speed_result(void*_Nonnull ptr, int64_t id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DESKTOP_CLIPBOARD_CHANGED
@@ -735,6 +755,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_resend_clip(void*_Nonnull ptr, in
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_retry_transfer(void*_Nonnull ptr, uint64_t id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_RUN_SPEED_TEST
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_RUN_SPEED_TEST
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_run_speed_test(void*_Nonnull ptr, RustBuffer serial, RustBuffer route_id, uint32_t size_mb, RustBuffer note, void*_Nonnull listener, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SCREENSHOT
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SCREENSHOT
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_screenshot(void*_Nonnull ptr, RustBuffer serial, RustBuffer dest_dir, RustCallStatus *_Nonnull out_status
@@ -773,6 +798,16 @@ void uniffi_droiddeck_core_fn_method_droiddeck_set_volume(void*_Nonnull ptr, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SHUTDOWN
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SHUTDOWN
 void uniffi_droiddeck_core_fn_method_droiddeck_shutdown(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SPEED_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SPEED_HISTORY
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_speed_history(void*_Nonnull ptr, uint32_t limit, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SPEED_ROUTES
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SPEED_ROUTES
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_speed_routes(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_START
@@ -1068,6 +1103,26 @@ void uniffi_droiddeck_core_fn_method_mirrorsink_on_packet(void*_Nonnull ptr, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSINK_ON_STOPPED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSINK_ON_STOPPED
 void uniffi_droiddeck_core_fn_method_mirrorsink_on_stopped(void*_Nonnull ptr, RustBuffer reason, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_CLONE_SPEEDTESTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_CLONE_SPEEDTESTLISTENER
+void*_Nonnull uniffi_droiddeck_core_fn_clone_speedtestlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_FREE_SPEEDTESTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_FREE_SPEEDTESTLISTENER
+void uniffi_droiddeck_core_fn_free_speedtestlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_INIT_CALLBACK_VTABLE_SPEEDTESTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_INIT_CALLBACK_VTABLE_SPEEDTESTLISTENER
+void uniffi_droiddeck_core_fn_init_callback_vtable_speedtestlistener(const UniffiVTableCallbackInterfaceSpeedTestListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_SPEEDTESTLISTENER_ON_PROGRESS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_SPEEDTESTLISTENER_ON_PROGRESS
+void uniffi_droiddeck_core_fn_method_speedtestlistener_on_progress(void*_Nonnull ptr, RustBuffer phase, uint64_t done, uint64_t total, double mb_per_s, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_FUNC_MIRROR_PRESET
@@ -1469,6 +1524,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_delete(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DELETE_SPEED_RESULT
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DELETE_SPEED_RESULT
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_delete_speed_result(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DESKTOP_CLIPBOARD_CHANGED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DESKTOP_CLIPBOARD_CHANGED
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_desktop_clipboard_changed(void
@@ -1763,6 +1824,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_retry_transfer(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_RUN_SPEED_TEST
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_RUN_SPEED_TEST
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_run_speed_test(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SCREENSHOT
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SCREENSHOT
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_screenshot(void
@@ -1808,6 +1875,18 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_set_volume(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SHUTDOWN
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SHUTDOWN
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_shutdown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SPEED_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SPEED_HISTORY
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_speed_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SPEED_ROUTES
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SPEED_ROUTES
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_speed_routes(void
     
 );
 #endif
@@ -2114,6 +2193,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_mirrorsink_on_packet(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSINK_ON_STOPPED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSINK_ON_STOPPED
 uint16_t uniffi_droiddeck_core_checksum_method_mirrorsink_on_stopped(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_SPEEDTESTLISTENER_ON_PROGRESS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_SPEEDTESTLISTENER_ON_PROGRESS
+uint16_t uniffi_droiddeck_core_checksum_method_speedtestlistener_on_progress(void
     
 );
 #endif

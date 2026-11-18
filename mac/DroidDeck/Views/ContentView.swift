@@ -74,6 +74,7 @@ struct ContentView: View {
         case .mirror: MirrorLauncher()
         case .phoneApps: PhoneAppsView()
         case .webcam: WebcamView()
+        case .speedTest: SpeedTestView()
         case .settings: SettingsView()
         }
     }

@@ -21,6 +21,7 @@ pub mod mirror;
 pub mod mtp;
 pub mod phone;
 pub mod photos;
+pub mod speedtest;
 pub mod sync;
 pub mod tracker;
 pub mod transfers;

@@ -49,6 +49,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("tab.settings", "Settings", "Instellings"),
     ("tab.phone_apps", "Phone apps", "Foontoepe"),
     ("tab.webcam", "Webcam", "Webkamera"),
+    ("tab.speed_test", "Speed Test", "Spoedtoets"),
     ("col.name", "Name", "Naam"),
     ("col.model", "Model", "Model"),
     ("col.android", "Android", "Android"),

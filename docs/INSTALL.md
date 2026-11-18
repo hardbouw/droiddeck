@@ -40,7 +40,8 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 8. **Mirroring speed:** mirror and app windows have a Fast / Balanced / Sharp picker. Wi-Fi and Tailscale connections start on Fast (1024 px, 2.5 Mbit/s, 30 fps); USB starts on Balanced. Over a Tailscale relay (`tailscale ping` shows "via" a public address instead of "direct") every frame takes a round trip through the relay, so expect a delay. Being on the same Wi-Fi as the phone, or using USB, is much faster.
 9. **Photos gallery:** double-click a photo in the Photos tab to open it full size. Move with ← → (or the arrows or a swipe); videos play in place; Esc closes. Originals are copied from the phone on demand and cached, up to 2 GB.
 10. **Webcam:** the *Webcam* page opens the phone's front or back camera in a window (adb, Android 12+). In that window, ⟳ rotates the view, 📷 saves a photo to `~/Pictures/DroidDeck`, and Record saves a video to `~/Movies/DroidDeck` (no re-encoding; the rotation is stored in the file). macOS only accepts new system cameras from apps signed with a paid Apple developer account. To use the phone camera in Zoom, Meet or FaceTime anyway, capture that window in OBS Studio and use *Start Virtual Camera*.
-11. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
+11. **Speed Test:** pick a connection (USB, Wi-Fi adb or Tailscale, or the companion link) and a test size, add a label such as the cable or network name, and run it. DroidDeck uploads and then downloads random data and measures latency. Each run is saved with what it ran over: the USB link speed (e.g. "USB 5 Gb/s", or "480 Mb/s" for a USB 2 cable) or the phone's Wi-Fi network, band and link rate. The history lets you compare cables and networks.
+12. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
 
 ## Fedora desktop (GNOME on Wayland)
 
@@ -59,7 +60,8 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
    ```
    Then pick the DroidDeck camera device and the front or back camera, and click **Start webcam**. Rotate turns both the preview and what video apps see. The camera and Record buttons save photos to `~/Pictures/DroidDeck` and MP4 videos to `~/Videos/DroidDeck`. Without a loopback device the page still previews, takes photos and records. Double-click a photo in the Photos tab for a full-size gallery. Sound still comes from the computer's microphone. The webcam isn't available on the Mac: it would need a camera extension that the free Apple ID can't sign.
 6. **MTP devices** (Kindle, GoPro, Garmin, Quest) need `libmtp`. Use Settings › *Scan USB for MTP devices*. Android phones should stay in USB debugging mode, because ADB and MTP can't share the USB connection.
-7. Closing the window keeps DroidDeck running for notifications and clipboard. Quit from the ☰ menu (Ctrl+Q).
+7. **Speed Test** works as on the Mac. The USB link speed comes from `/sys/bus/usb`.
+8. Closing the window keeps DroidDeck running for notifications and clipboard. Quit from the ☰ menu (Ctrl+Q).
 
 ## Language
 

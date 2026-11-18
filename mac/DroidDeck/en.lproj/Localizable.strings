@@ -12,6 +12,7 @@
 "tab.settings" = "Settings";
 "tab.phone_apps" = "Phone apps";
 "tab.webcam" = "Webcam";
+"tab.speed_test" = "Speed Test";
 "col.name" = "Name";
 "col.model" = "Model";
 "col.android" = "Android";

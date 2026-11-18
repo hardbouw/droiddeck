@@ -15,6 +15,7 @@ use glib::BoxedAnyObject;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 fn fmt_bytes(n: u64) -> String {
     glib::format_size(n).to_string()
@@ -113,6 +114,7 @@ impl Pages {
         stack.add_titled_with_icon(&transfers_page(app, &transfers_list), Some("transfers"), &tr("tab.transfers"), "folder-download-symbolic");
 
         stack.add_titled_with_icon(&sync_page(app), Some("sync"), &tr("tab.sync"), "emblem-synchronizing-symbolic");
+        stack.add_titled_with_icon(&speed_test_page(app), Some("speed"), &tr("tab.speed_test"), "power-profile-performance-symbolic");
         #[cfg(feature = "mirror")]
         stack.add_titled_with_icon(&crate::mirror::mirror_page(app), Some("mirror"), &tr("action.mirror"), "video-display-symbolic");
         #[cfg(feature = "mirror")]
@@ -1405,6 +1407,142 @@ fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
     bar.append(&log_btn);
     b.append(&bar);
     b.append(&scrolled(list));
+    b.upcast()
+}
+
+// ---------------- Speed test ----------------
+
+struct SpeedListener(async_channel::Sender<(String, u64, u64, f64)>);
+impl droiddeck_core::speedtest::SpeedTestListener for SpeedListener {
+    fn on_progress(&self, phase: String, done: u64, total: u64, mb_per_s: f64) {
+        let _ = self.0.send_blocking((phase, done, total, mb_per_s));
+    }
+}
+
+/// Compare USB cables and Wi-Fi networks by real transfer speed.
+fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
+    use droiddeck_core::speedtest::SpeedRoute;
+    let b = page_box();
+    let routes: Rc<RefCell<Vec<SpeedRoute>>> = Rc::new(RefCell::new(vec![]));
+    let route_dd = gtk::DropDown::from_strings(&[]);
+    route_dd.set_hexpand(true);
+    let size_dd = gtk::DropDown::from_strings(&["10 MB", "50 MB", "200 MB", "500 MB"]);
+    size_dd.set_selected(1);
+    let note = gtk::Entry::builder().placeholder_text("Label (cable or network name)").hexpand(true).build();
+    let run_btn = button("Run speed test");
+    run_btn.add_css_class("suggested-action");
+    let refresh = button(&tr("action.refresh"));
+    let bar1 = toolbar();
+    bar1.append(&route_dd);
+    bar1.append(&size_dd);
+    bar1.append(&refresh);
+    let bar2 = toolbar();
+    bar2.append(&note);
+    bar2.append(&run_btn);
+    b.append(&bar1);
+    b.append(&bar2);
+    let progress = gtk::ProgressBar::new();
+    progress.set_show_text(true);
+    progress.set_visible(false);
+    b.append(&progress);
+    let result = gtk::Label::new(Some("Upload then download of random data, plus 7 round trips for latency. 1 MB/s = 8 Mbit/s."));
+    result.set_xalign(0.0);
+    result.set_wrap(true);
+    result.add_css_class("title-3");
+    b.append(&result);
+    let hist = gtk::ListBox::new();
+    hist.add_css_class("boxed-list");
+    hist.set_selection_mode(gtk::SelectionMode::None);
+    let hl = gtk::Label::new(Some("History"));
+    hl.add_css_class("heading");
+    hl.set_xalign(0.0);
+    b.append(&hl);
+    b.append(&scrolled(&hist));
+
+    let load_history: Rc<dyn Fn()> = {
+        let (me, hist) = (app.clone(), hist.clone());
+        Rc::new(move || {
+            clear_listbox(&hist);
+            for r in me.core.speed_history(200) {
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(&format!("↑ {:.1} MB/s   ↓ {:.1} MB/s   {:.0} ms", r.upload_mbps, r.download_mbps, r.latency_ms)).as_str())
+                    .subtitle(glib::markup_escape_text(&format!("{} · {} · {} · {}", fmt_time(r.ts), r.route_kind, if r.note.is_empty() { &r.route_detail } else { &r.note }, fmt_bytes(r.size_bytes))).as_str())
+                    .build();
+                let del = gtk::Button::from_icon_name("user-trash-symbolic");
+                del.add_css_class("flat");
+                del.set_valign(gtk::Align::Center);
+                let (core, id, h) = (me.core.clone(), r.id, hist.clone());
+                del.connect_clicked(move |btn| {
+                    let _ = core.delete_speed_result(id);
+                    if let Some(row) = btn.ancestor(adw::ActionRow::static_type()) {
+                        h.remove(&row);
+                    }
+                });
+                row.add_suffix(&del);
+                hist.append(&row);
+            }
+        })
+    };
+    load_history();
+
+    let load_routes: Rc<dyn Fn()> = {
+        let (me, routes, dd) = (app.clone(), routes.clone(), route_dd.clone());
+        Rc::new(move || {
+            let Some(s) = me.serial() else { return };
+            let (routes, dd) = (routes.clone(), dd.clone());
+            me.run("Speed test", move |c| Ok(c.speed_routes(s)), move |_, list| {
+                let labels: Vec<String> = list.iter().map(|r| format!("{} — {}", r.kind, r.detail)).collect();
+                let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                dd.set_model(Some(&gtk::StringList::new(&refs)));
+                *routes.borrow_mut() = list;
+            });
+        })
+    };
+    load_routes();
+    let lr = load_routes.clone();
+    refresh.connect_clicked(move |_| lr());
+
+    let (me, routes2) = (app.clone(), routes.clone());
+    run_btn.connect_clicked(move |btn| {
+        let Some(serial) = me.serial() else { return };
+        let Some(route) = routes2.borrow().get(route_dd.selected() as usize).cloned() else { return };
+        let size = [10u32, 50, 200, 500][size_dd.selected() as usize % 4];
+        let label = note.text().to_string();
+        btn.set_sensitive(false);
+        progress.set_visible(true);
+        progress.set_fraction(0.0);
+        let (ptx, prx) = async_channel::unbounded::<(String, u64, u64, f64)>();
+        let pb = progress.clone();
+        glib::spawn_future_local(async move {
+            while let Ok((phase, done, total, mbps)) = prx.recv().await {
+                pb.set_fraction(if total > 0 { done as f64 / total as f64 } else { 0.0 });
+                pb.set_text(Some(&format!("{phase} · {mbps:.1} MB/s")));
+            }
+        });
+        let (btn2, pb2, res, lh) = (btn.clone(), progress.clone(), result.clone(), load_history.clone());
+        let (btn3, pb3) = (btn.clone(), progress.clone());
+        let core = me.core.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let r = core.run_speed_test(serial, route.id, size, label, Arc::new(SpeedListener(ptx)));
+            let _ = tx.send_blocking(r);
+        });
+        let me2 = me.clone();
+        glib::spawn_future_local(async move {
+            let r = rx.recv().await;
+            btn3.set_sensitive(true);
+            pb3.set_visible(false);
+            match r {
+                Ok(Ok(r)) => {
+                    res.set_text(&format!("↑ {:.1} MB/s    ↓ {:.1} MB/s    {:.0} ms   ({}: {})", r.upload_mbps, r.download_mbps, r.latency_ms, r.route_kind, r.route_detail));
+                    lh();
+                }
+                Ok(Err(e)) => me2.toast(&format!("Speed test: {e}")),
+                Err(_) => {}
+            }
+            let _ = (&btn2, &pb2);
+        });
+    });
     b.upcast()
 }
 

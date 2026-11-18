@@ -134,6 +134,18 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS speed_tests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  route_kind TEXT NOT NULL,
+  route_detail TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  size_bytes INTEGER NOT NULL,
+  upload_mbps REAL NOT NULL,
+  download_mbps REAL NOT NULL,
+  latency_ms REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync_pairs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   device TEXT NOT NULL,
@@ -381,6 +393,41 @@ impl Db {
 
     pub fn delete_pairing(&self, device_id: &str) -> Result<()> {
         self.conn.lock().unwrap().execute("DELETE FROM pairings WHERE device_id=?1", [device_id])?;
+        Ok(())
+    }
+
+    // ---- speed tests ----
+    pub fn add_speed_result(&self, r: &crate::speedtest::SpeedResult) -> Result<i64> {
+        let c = self.conn.lock().unwrap();
+        c.execute(
+            "INSERT INTO speed_tests(ts,device,route_kind,route_detail,note,size_bytes,upload_mbps,download_mbps,latency_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![r.ts, r.device, r.route_kind, r.route_detail, r.note, r.size_bytes as i64, r.upload_mbps, r.download_mbps, r.latency_ms],
+        )?;
+        Ok(c.last_insert_rowid())
+    }
+
+    pub fn speed_results(&self, limit: u32) -> Result<Vec<crate::speedtest::SpeedResult>> {
+        let c = self.conn.lock().unwrap();
+        let mut st = c.prepare("SELECT id,ts,device,route_kind,route_detail,note,size_bytes,upload_mbps,download_mbps,latency_ms FROM speed_tests ORDER BY id DESC LIMIT ?1")?;
+        let rows = st.query_map([limit], |r| {
+            Ok(crate::speedtest::SpeedResult {
+                id: r.get(0)?,
+                ts: r.get(1)?,
+                device: r.get(2)?,
+                route_kind: r.get(3)?,
+                route_detail: r.get(4)?,
+                note: r.get(5)?,
+                size_bytes: r.get::<_, i64>(6)? as u64,
+                upload_mbps: r.get(7)?,
+                download_mbps: r.get(8)?,
+                latency_ms: r.get(9)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn delete_speed_result(&self, id: i64) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM speed_tests WHERE id=?1", [id])?;
         Ok(())
     }
 
