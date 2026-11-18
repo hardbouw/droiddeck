@@ -7,7 +7,6 @@
     <string name="channel_events">Messages from desktop</string>
     <string name="service_running">Ready for your desktop</string>
     <string name="service_connected">Connected to %1$s</string>
-    <string name="setup_title">Setup</string>
     <string name="perm_notifications">Notification access</string>
     <string name="perm_notifications_desc">Mirror notifications, replies and call alerts on the desktop.</string>
     <string name="perm_files">All files access</string>
@@ -52,4 +51,25 @@
     <string name="update_failed">DroidDeck update failed</string>
     <string name="update_missing">The update file is gone. Send it again from the desktop.</string>
     <string name="update_allow_sources">Allow DroidDeck to install apps, then come back</string>
+    <string name="settings">Settings</string>
+    <string name="permissions">Permissions</string>
+    <string name="about">About</string>
+    <string name="back">Back</string>
+    <string name="version">Version</string>
+    <string name="version_label">Version %1$s</string>
+    <string name="perms_all_granted">All permissions granted</string>
+    <string name="permissions_intro">DroidDeck works over adb without any of these. Each one turns on a feature of the companion app.</string>
+    <string name="about_summary">Version %1$s</string>
+    <string name="about_package">Package</string>
+    <string name="about_device_id">Device ID</string>
+    <string name="about_certificate">Phone certificate (SHA-256)</string>
+    <string name="about_link">Link</string>
+    <string name="about_text">DroidDeck connects this phone to your Mac and Fedora desktop: files, clipboard, notifications, calls, media, mirroring and remote control. Everything stays on your network; there are no accounts, cloud services or update servers.</string>
+    <string name="about_licences">Personal use. Uses AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) and ML Kit barcode scanning (ML Kit Terms).</string>
+    <string name="perm_installs">Install updates</string>
+    <string name="perm_installs_desc">Lets DroidDeck install updates sent from the desktop.</string>
+    <plurals name="perms_missing">
+        <item quantity="one">%d permission needs attention</item>
+        <item quantity="other">%d permissions need attention</item>
+    </plurals>
 </resources>

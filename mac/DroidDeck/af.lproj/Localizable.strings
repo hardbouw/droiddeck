@@ -59,6 +59,9 @@
 "action.apply" = "Pas toe";
 "action.diagnostics" = "Voer diagnose uit…";
 "label.search" = "Soek";
+"label.about" = "Meer oor";
+"label.about_app" = "Meer oor DroidDeck";
+"label.version" = "Weergawe";
 "label.battery" = "Battery";
 "label.charging" = "laai";
 "label.link" = "Metgesel-skakel";

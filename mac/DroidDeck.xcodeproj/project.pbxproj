@@ -186,6 +186,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
 			name = "Bundle adb and scrcpy-server";
 			outputFileListPaths = (
@@ -194,7 +195,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nV=\"$PROJECT_DIR/../vendor\"\nif [ -x \"$V/platform-tools/adb\" ]; then\n  mkdir -p \"$RES/platform-tools\"\n  cp -f \"$V/platform-tools/adb\" \"$RES/platform-tools/adb\"\n  cp -f \"$V/platform-tools/NOTICE.txt\" \"$RES/platform-tools/NOTICE.txt\" 2>/dev/null || true\nelse\n  echo \"warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh\"\nfi\nif [ -f \"$V/scrcpy-server\" ]; then\n  cp -f \"$V/scrcpy-server\" \"$RES/scrcpy-server\"\nelse\n  echo \"warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh\"\nfi\n";
+			shellScript = "set -e\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nV=\"$PROJECT_DIR/../vendor\"\nif [ -x \"$V/platform-tools/adb\" ]; then\n  mkdir -p \"$RES/platform-tools\"\n  cp -f \"$V/platform-tools/adb\" \"$RES/platform-tools/adb\"\n  cp -f \"$V/platform-tools/NOTICE.txt\" \"$RES/platform-tools/NOTICE.txt\" 2>/dev/null || true\nelse\n  echo \"warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh\"\nfi\n# Build number = git commit count (same scheme as the Android app).\nif COUNT=$(git -C \"$PROJECT_DIR/..\" rev-list --count HEAD 2>/dev/null); then\n  /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $COUNT\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nfi\nif [ -f \"$V/scrcpy-server\" ]; then\n  cp -f \"$V/scrcpy-server\" \"$RES/scrcpy-server\"\nelse\n  echo \"warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh\"\nfi\n";
 		};
 		68CBD08B170641374B956DFD /* Build Rust core */ = {
 			isa = PBXShellScriptBuildPhase;

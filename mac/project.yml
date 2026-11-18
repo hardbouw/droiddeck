@@ -46,6 +46,9 @@ targets:
     postBuildScripts:
       - name: Bundle adb and scrcpy-server
         basedOnDependencyAnalysis: false
+        # Listing Info.plist makes this run after Xcode writes it (build number below).
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         script: |
           set -e
           RES="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
@@ -56,6 +59,10 @@ targets:
             cp -f "$V/platform-tools/NOTICE.txt" "$RES/platform-tools/NOTICE.txt" 2>/dev/null || true
           else
             echo "warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh"
+          fi
+          # Build number = git commit count (same scheme as the Android app).
+          if COUNT=$(git -C "$PROJECT_DIR/.." rev-list --count HEAD 2>/dev/null); then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $COUNT" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           fi
           if [ -f "$V/scrcpy-server" ]; then
             cp -f "$V/scrcpy-server" "$RES/scrcpy-server"

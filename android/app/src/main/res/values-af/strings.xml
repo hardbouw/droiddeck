@@ -6,7 +6,6 @@
     <string name="channel_events">Boodskappe van rekenaar</string>
     <string name="service_running">Gereed vir jou rekenaar</string>
     <string name="service_connected">Gekoppel aan %1$s</string>
-    <string name="setup_title">Opstelling</string>
     <string name="perm_notifications">Kennisgewingtoegang</string>
     <string name="perm_notifications_desc">Wys kennisgewings, antwoorde en oproepe op die rekenaar.</string>
     <string name="perm_files">Toegang tot alle lêers</string>
@@ -51,4 +50,25 @@
     <string name="update_failed">DroidDeck-opdatering het misluk</string>
     <string name="update_missing">Die opdateringslêer is weg. Stuur dit weer van die rekenaar af.</string>
     <string name="update_allow_sources">Laat DroidDeck toe om programme te installeer en kom dan terug</string>
+    <string name="settings">Instellings</string>
+    <string name="permissions">Toestemmings</string>
+    <string name="about">Meer oor</string>
+    <string name="back">Terug</string>
+    <string name="version">Weergawe</string>
+    <string name="version_label">Weergawe %1$s</string>
+    <string name="perms_all_granted">Alle toestemmings gegee</string>
+    <string name="permissions_intro">DroidDeck werk oor adb sonder enige van hierdie. Elkeen skakel ’n funksie van die metgesel-toep aan.</string>
+    <string name="about_summary">Weergawe %1$s</string>
+    <string name="about_package">Pakket</string>
+    <string name="about_device_id">Toestel-ID</string>
+    <string name="about_certificate">Foonsertifikaat (SHA-256)</string>
+    <string name="about_link">Skakel</string>
+    <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, kennisgewings, oproepe, media, spieëling en afstandbeheer. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie.</string>
+    <string name="about_licences">Persoonlike gebruik. Gebruik AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) en ML Kit-strepieskodeskandering (ML Kit-bepalings).</string>
+    <string name="perm_installs">Installeer opdaterings</string>
+    <string name="perm_installs_desc">Laat DroidDeck opdaterings installeer wat van die rekenaar gestuur word.</string>
+    <plurals name="perms_missing">
+        <item quantity="one">%d toestemming het aandag nodig</item>
+        <item quantity="other">%d toestemmings het aandag nodig</item>
+    </plurals>
 </resources>

@@ -465,6 +465,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_clip_set_pinned(void*_Nonnull ptr
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_clipboard_history(void*_Nonnull ptr, RustBuffer query, uint32_t limit, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_COMPANION_VERSION
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_COMPANION_VERSION
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_companion_version(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CONTACTS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CONTACTS
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_contacts(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
@@ -818,6 +823,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_unmount(void*_Nonnull ptr, RustBu
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_UNPAIR
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_UNPAIR
 void uniffi_droiddeck_core_fn_method_droiddeck_unpair(void*_Nonnull ptr, RustBuffer device_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_UPDATE_COMPANION
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_UPDATE_COMPANION
+uint64_t uniffi_droiddeck_core_fn_method_droiddeck_update_companion(void*_Nonnull ptr, RustBuffer serial, RustBuffer apk_path, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_VERSION
@@ -1398,6 +1408,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_history(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_COMPANION_VERSION
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_COMPANION_VERSION
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_companion_version(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CONTACTS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CONTACTS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_contacts(void
@@ -1821,6 +1837,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_unmount(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_UNPAIR
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_UNPAIR
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_unpair(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_UPDATE_COMPANION
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_UPDATE_COMPANION
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_update_companion(void
     
 );
 #endif

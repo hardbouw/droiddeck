@@ -19,6 +19,7 @@ import android.service.quicksettings.TileService
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -33,8 +34,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -69,10 +78,12 @@ class MainActivity : ComponentActivity() {
 
 private data class Perm(val title: Int, val desc: Int, val granted: Boolean, val action: (() -> Unit)?)
 
+private enum class Screen { HOME, SETTINGS, PERMISSIONS, ABOUT }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScreen() {
     val ctx = LocalContext.current as ComponentActivity
-    val app = ctx.application as DroidDeckApp
     var tick by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -81,78 +92,193 @@ private fun MainScreen() {
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     val askPerm = androidx.activity.compose.rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
-
+    var screen by remember { mutableStateOf(Screen.HOME) }
+    BackHandler(enabled = screen != Screen.HOME) {
+        screen = if (screen == Screen.SETTINGS) Screen.HOME else Screen.SETTINGS
+    }
     @Suppress("UNUSED_EXPRESSION") tick
-    val perms = listOf(
-        Perm(R.string.perm_notifications, R.string.perm_notifications_desc, notificationAccess(ctx)) {
-            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        },
-        Perm(R.string.perm_restricted, R.string.perm_restricted_desc, notificationAccess(ctx)) {
-            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
-        },
-        Perm(R.string.perm_files, R.string.perm_files_desc, Environment.isExternalStorageManager()) {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
-        },
-        Perm(R.string.perm_contacts, R.string.perm_contacts_desc, granted(ctx, Manifest.permission.READ_CONTACTS)) {
-            askPerm.launch(Manifest.permission.READ_CONTACTS)
-        },
-        Perm(R.string.perm_post, R.string.perm_post_desc, granted(ctx, Manifest.permission.POST_NOTIFICATIONS)) {
-            askPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-        },
-        Perm(R.string.perm_battery, R.string.perm_battery_desc, ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) {
-            @Suppress("BatteryLife")
-            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
-        },
-        Perm(R.string.perm_control, R.string.perm_control_desc, ControlService.instance != null) {
-            ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        },
-        Perm(R.string.perm_overlay, R.string.perm_overlay_desc, Settings.canDrawOverlays(ctx)) {
-            ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
-        },
-    )
-    val desktops = remember(tick) { app.store.desktops() }
-    val connected = remember(tick) { LinkService.connectedNames() }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        Text(
-            if (connected.isEmpty()) stringResource(R.string.service_running) else stringResource(R.string.service_connected, connected.distinct().joinToString()),
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text("Phone certificate ${Identity.shortFingerprint(Identity.fingerprint)}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { ctx.startActivity(Intent(ctx, ScanActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_qr)) }
-        OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, ClipboardActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.tile_send_clipboard))
-        }
-
-        Text(stringResource(R.string.paired_desktops), style = MaterialTheme.typography.titleMedium)
-        if (desktops.isEmpty()) Text(stringResource(R.string.no_desktops), style = MaterialTheme.typography.bodyMedium)
-        desktops.forEach { d ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name, style = MaterialTheme.typography.titleSmall)
-                        Text(Identity.shortFingerprint(d.fingerprint), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+    val perms = permissions(ctx) { askPerm.launch(it) }
+    val title = when (screen) {
+        Screen.HOME -> stringResource(R.string.app_name)
+        Screen.SETTINGS -> stringResource(R.string.settings)
+        Screen.PERMISSIONS -> stringResource(R.string.permissions)
+        Screen.ABOUT -> stringResource(R.string.about)
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    if (screen != Screen.HOME) {
+                        IconButton(onClick = { screen = if (screen == Screen.SETTINGS) Screen.HOME else Screen.SETTINGS }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        }
                     }
-                    TextButton(onClick = { app.store.removeDesktop(d.id); tick++ }) { Text(stringResource(R.string.remove)) }
-                }
-            }
-        }
-
-        Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.titleMedium)
-        perms.forEach { p ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(p.title), style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(p.desc), style = MaterialTheme.typography.bodySmall)
+                },
+                actions = {
+                    if (screen == Screen.HOME) {
+                        IconButton(onClick = { screen = Screen.SETTINGS }) {
+                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
+                        }
                     }
-                    if (p.granted) Text(stringResource(R.string.granted), color = MaterialTheme.colorScheme.primary)
-                    else if (p.action != null) Button(onClick = p.action) { Text(stringResource(R.string.grant)) }
-                }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (screen) {
+                Screen.HOME -> HomeContent(tick, perms.count { !it.granted }, { tick++ }) { screen = Screen.PERMISSIONS }
+                Screen.SETTINGS -> SettingsContent(perms.count { !it.granted }) { screen = it }
+                Screen.PERMISSIONS -> PermissionsContent(perms)
+                Screen.ABOUT -> AboutContent()
             }
         }
     }
+}
+
+private fun permissions(ctx: ComponentActivity, ask: (String) -> Unit): List<Perm> = listOf(
+    Perm(R.string.perm_notifications, R.string.perm_notifications_desc, notificationAccess(ctx)) {
+        ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    },
+    Perm(R.string.perm_restricted, R.string.perm_restricted_desc, notificationAccess(ctx)) {
+        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+    },
+    Perm(R.string.perm_files, R.string.perm_files_desc, Environment.isExternalStorageManager()) {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+    },
+    Perm(R.string.perm_contacts, R.string.perm_contacts_desc, granted(ctx, Manifest.permission.READ_CONTACTS)) {
+        ask(Manifest.permission.READ_CONTACTS)
+    },
+    Perm(R.string.perm_post, R.string.perm_post_desc, granted(ctx, Manifest.permission.POST_NOTIFICATIONS)) {
+        ask(Manifest.permission.POST_NOTIFICATIONS)
+    },
+    Perm(R.string.perm_battery, R.string.perm_battery_desc, ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) {
+        @Suppress("BatteryLife")
+        ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+    },
+    Perm(R.string.perm_control, R.string.perm_control_desc, ControlService.instance != null) {
+        ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    },
+    Perm(R.string.perm_overlay, R.string.perm_overlay_desc, Settings.canDrawOverlays(ctx)) {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+    },
+    Perm(R.string.perm_installs, R.string.perm_installs_desc, ctx.packageManager.canRequestPackageInstalls()) {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+    },
+)
+
+@Composable
+private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermissions: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as DroidDeckApp
+    val desktops = remember(tick) { app.store.desktops() }
+    val connected = remember(tick) { LinkService.connectedNames() }
+    Text(
+        if (connected.isEmpty()) stringResource(R.string.service_running) else stringResource(R.string.service_connected, connected.distinct().joinToString()),
+        color = MaterialTheme.colorScheme.primary,
+    )
+    if (missing > 0) {
+        Card(onClick = openPermissions, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Text(pluralStringResource(R.plurals.perms_missing, missing, missing), Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            }
+        }
+    }
+    Button(onClick = { ctx.startActivity(Intent(ctx, ScanActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_qr)) }
+    OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, ClipboardActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.tile_send_clipboard))
+    }
+    Text(stringResource(R.string.paired_desktops), style = MaterialTheme.typography.titleMedium)
+    if (desktops.isEmpty()) Text(stringResource(R.string.no_desktops), style = MaterialTheme.typography.bodyMedium)
+    desktops.forEach { d ->
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, style = MaterialTheme.typography.titleSmall)
+                    Text(Identity.shortFingerprint(d.fingerprint), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = { app.store.removeDesktop(d.id); changed() }) { Text(stringResource(R.string.remove)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsContent(missing: Int, open: (Screen) -> Unit) {
+    SettingsRow(Icons.Filled.Lock, stringResource(R.string.permissions),
+        if (missing == 0) stringResource(R.string.perms_all_granted) else pluralStringResource(R.plurals.perms_missing, missing, missing)) { open(Screen.PERMISSIONS) }
+    SettingsRow(Icons.Filled.Info, stringResource(R.string.about), stringResource(R.string.about_summary, appVersion(LocalContext.current))) { open(Screen.ABOUT) }
+}
+
+@Composable
+private fun SettingsRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, summary: String, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        }
+    }
+}
+
+@Composable
+private fun PermissionsContent(perms: List<Perm>) {
+    Text(stringResource(R.string.permissions_intro), style = MaterialTheme.typography.bodyMedium)
+    perms.forEach { p ->
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(p.title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(p.desc), style = MaterialTheme.typography.bodySmall)
+                }
+                if (p.granted) Text(stringResource(R.string.granted), color = MaterialTheme.colorScheme.primary)
+                else if (p.action != null) Button(onClick = p.action) { Text(stringResource(R.string.grant)) }
+            }
+        }
+    }
+}
+
+private fun appVersion(ctx: android.content.Context): String {
+    val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+    return "${info.versionName} (${info.longVersionCode})"
+}
+
+@Composable
+private fun AboutContent() {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as DroidDeckApp
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.size(96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
+        )
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.version_label, appVersion(ctx)), style = MaterialTheme.typography.titleMedium)
+    }
+    Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium)
+    @Composable fun row(k: String, v: String) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(k, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(v, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+        }
+    }
+    row(stringResource(R.string.version), appVersion(ctx))
+    row(stringResource(R.string.about_package), ctx.packageName)
+    row(stringResource(R.string.about_device_id), app.store.deviceId)
+    row(stringResource(R.string.about_certificate), Identity.fingerprint.chunked(2).joinToString(":").uppercase())
+    row(stringResource(R.string.about_link), "TLS 1.3 · port ${LinkService.PORT} · protocol ${LinkService.PROTOCOL}")
+    Text(stringResource(R.string.about_licences), style = MaterialTheme.typography.bodySmall)
 }
 
 private fun granted(ctx: android.content.Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED

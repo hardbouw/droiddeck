@@ -103,8 +103,24 @@ struct SettingsView: View {
                     }
                     Button("Open data folder") { if let d = model.core?.dataDir() { NSWorkspace.shared.open(URL(fileURLWithPath: d)) } }
                 }
-                Text("Core \(model.core?.version() ?? "?") · adb: \(model.core?.adbPath() ?? "?")").font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                Text("Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).").font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("About") {
+                HStack(spacing: 16) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("DroidDeck").font(.title2.bold())
+                        Text("Version \(appVersion)").font(.headline)
+                        Text("Your Android phone on this Mac: files, clipboard, notifications, calls, media, mirroring and remote control. Everything stays on your network.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                LabeledContent("App version", value: appVersion)
+                LabeledContent("Core version", value: model.core?.version() ?? "?")
+                LabeledContent("Phone link", value: "TLS 1.3 · protocol 1")
+                LabeledContent("adb") { Text(model.core?.adbPath() ?? "?").font(.caption.monospaced()).textSelection(.enabled) }
+                Text("Personal use. Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -115,6 +131,13 @@ struct SettingsView: View {
             language = l.isEmpty ? "system" : l
             reload()
         }
+    }
+
+    var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
     }
 
     func reload() {

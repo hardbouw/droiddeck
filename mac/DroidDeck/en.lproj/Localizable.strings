@@ -59,6 +59,9 @@
 "action.apply" = "Apply";
 "action.diagnostics" = "Export diagnostics…";
 "label.search" = "Search";
+"label.about" = "About";
+"label.about_app" = "About DroidDeck";
+"label.version" = "Version";
 "label.battery" = "Battery";
 "label.charging" = "charging";
 "label.link" = "Companion link";

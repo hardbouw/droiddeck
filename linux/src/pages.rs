@@ -1378,7 +1378,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     mtp.add(&scan);
     page.add(&mtp);
 
-    let diag = adw::PreferencesGroup::builder().title("Diagnostics").description(format!("Core {} · adb {}", app.core.version(), app.core.adb_path())).build();
+    let diag = adw::PreferencesGroup::builder().title("Diagnostics").build();
     let export = adw::ButtonRow::builder().title(tr("action.diagnostics")).build();
     let me = app.clone();
     export.connect_activated(move |_| {
@@ -1387,5 +1387,27 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     });
     diag.add(&export);
     page.add(&diag);
+
+    // About
+    let about = adw::PreferencesGroup::builder().title(tr("label.about")).build();
+    let version = format!("{} (core {})", env!("CARGO_PKG_VERSION"), app.core.version());
+    about.add(&adw::ActionRow::builder().title(tr("label.version")).subtitle(&version).subtitle_selectable(true).build());
+    about.add(&adw::ActionRow::builder().title("adb").subtitle(glib::markup_escape_text(&app.core.adb_path()).as_str()).subtitle_selectable(true).build());
+    let more = adw::ButtonRow::builder().title(format!("{}…", tr("label.about_app"))).build();
+    let me = app.clone();
+    more.connect_activated(move |_| {
+        let d = adw::AboutDialog::builder()
+            .application_name("DroidDeck")
+            .application_icon("za.co.hbit.droiddeck")
+            .version(env!("CARGO_PKG_VERSION"))
+            .developer_name("Hardus")
+            .comments("Your Android phone on this computer: files, clipboard, notifications, calls, media, mirroring, remote control and webcam. Everything stays on your network.")
+            .license("Personal use. Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).")
+            .debug_info(me.core.diagnostics_report())
+            .build();
+        d.present(me.window.borrow().as_ref());
+    });
+    about.add(&more);
+    page.add(&about);
     page.upcast()
 }

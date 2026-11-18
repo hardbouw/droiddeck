@@ -632,6 +632,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func clipboardHistory(query: String, limit: UInt32)  -> [ClipEntry]
     
+    /**
+     * Version of the DroidDeck app on the phone (from the link), if connected.
+     */
+    func companionVersion(serial: String)  -> String?
+    
     func contacts(serial: String) throws  -> [ContactInfo]
     
     func dataDir()  -> String
@@ -850,6 +855,14 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func unpair(deviceId: String) throws 
     
+    /**
+     * Send a newer DroidDeck APK to the phone. Over the companion link the phone
+     * downloads it in the background and then notifies "Update ready — tap to
+     * install"; the transfer shows in the queue (returns its id). Without the
+     * link but with adb, it installs straight away with `adb install -r` (returns 0).
+     */
+    func updateCompanion(serial: String, apkPath: String) throws  -> UInt64
+    
     func version()  -> String
     
     /**
@@ -1038,6 +1051,17 @@ open func clipboardHistory(query: String, limit: UInt32) -> [ClipEntry]  {
     uniffi_droiddeck_core_fn_method_droiddeck_clipboard_history(self.uniffiClonePointer(),
         FfiConverterString.lower(query),
         FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Version of the DroidDeck app on the phone (from the link), if connected.
+     */
+open func companionVersion(serial: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_companion_version(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
     )
 })
 }
@@ -1676,6 +1700,21 @@ open func unpair(deviceId: String)throws   {try rustCallWithError(FfiConverterTy
         FfiConverterString.lower(deviceId),$0
     )
 }
+}
+    
+    /**
+     * Send a newer DroidDeck APK to the phone. Over the companion link the phone
+     * downloads it in the background and then notifies "Update ready — tap to
+     * install"; the transfer shows in the queue (returns its id). Without the
+     * link but with adb, it installs straight away with `adb install -r` (returns 0).
+     */
+open func updateCompanion(serial: String, apkPath: String)throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_update_companion(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(apkPath),$0
+    )
+})
 }
     
 open func version() -> String  {
@@ -3969,10 +4008,17 @@ public struct LinkStatus {
     public var adbSerial: String
     public var lastError: String
     public var permissions: [String]
+    /**
+     * DroidDeck version on the phone (empty when not connected).
+     */
+    public var appVersion: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(deviceId: String, name: String, fingerprint: String, connected: Bool, viaUsb: Bool, address: String, adbSerial: String, lastError: String, permissions: [String]) {
+    public init(deviceId: String, name: String, fingerprint: String, connected: Bool, viaUsb: Bool, address: String, adbSerial: String, lastError: String, permissions: [String], 
+        /**
+         * DroidDeck version on the phone (empty when not connected).
+         */appVersion: String) {
         self.deviceId = deviceId
         self.name = name
         self.fingerprint = fingerprint
@@ -3982,6 +4028,7 @@ public struct LinkStatus {
         self.adbSerial = adbSerial
         self.lastError = lastError
         self.permissions = permissions
+        self.appVersion = appVersion
     }
 }
 
@@ -4019,6 +4066,9 @@ extension LinkStatus: Equatable, Hashable {
         if lhs.permissions != rhs.permissions {
             return false
         }
+        if lhs.appVersion != rhs.appVersion {
+            return false
+        }
         return true
     }
 
@@ -4032,6 +4082,7 @@ extension LinkStatus: Equatable, Hashable {
         hasher.combine(adbSerial)
         hasher.combine(lastError)
         hasher.combine(permissions)
+        hasher.combine(appVersion)
     }
 }
 
@@ -4052,7 +4103,8 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
                 address: FfiConverterString.read(from: &buf), 
                 adbSerial: FfiConverterString.read(from: &buf), 
                 lastError: FfiConverterString.read(from: &buf), 
-                permissions: FfiConverterSequenceString.read(from: &buf)
+                permissions: FfiConverterSequenceString.read(from: &buf), 
+                appVersion: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -4066,6 +4118,7 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
         FfiConverterString.write(value.adbSerial, into: &buf)
         FfiConverterString.write(value.lastError, into: &buf)
         FfiConverterSequenceString.write(value.permissions, into: &buf)
+        FfiConverterString.write(value.appVersion, into: &buf)
     }
 }
 
@@ -7636,6 +7689,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_history() != 19609) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_companion_version() != 8511) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_contacts() != 24966) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7847,6 +7903,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_unpair() != 48427) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_update_companion() != 29510) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_version() != 19605) {
