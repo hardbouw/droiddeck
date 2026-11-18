@@ -665,6 +665,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pair_over_usb(void*_Nonnull
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pairings(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHOTO_ORIGINAL
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHOTO_ORIGINAL
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_photo_original(void*_Nonnull ptr, RustBuffer serial, RustBuffer item, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHOTO_THUMBNAIL
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHOTO_THUMBNAIL
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_photo_thumbnail(void*_Nonnull ptr, RustBuffer serial, RustBuffer item, RustCallStatus *_Nonnull out_status
@@ -1671,6 +1676,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pair_over_usb(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PAIRINGS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PAIRINGS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pairings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PHOTO_ORIGINAL
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PHOTO_ORIGINAL
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_photo_original(void
     
 );
 #endif

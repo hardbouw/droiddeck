@@ -14,7 +14,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+/// Raw H.264 recording (Annex-B), started on a keyframe.
+#[derive(Default)]
+pub(crate) struct Recorder {
+    pub(crate) file: Option<std::fs::File>,
+    pub(crate) started: bool,
+    pub(crate) last_config: Vec<u8>,
+}
+
 pub(crate) struct Sink {
+    pub(crate) record: Option<Arc<Mutex<Recorder>>>,
     pub(crate) appsrc: gst_app::AppSrc,
     pub(crate) size: Arc<Mutex<(u32, u32)>>,
     pub(crate) status: async_channel::Sender<String>,
@@ -28,7 +37,28 @@ impl MirrorSink for Sink {
         *self.size.lock().unwrap() = (width, height);
         let _ = self.status.send_blocking(format!("{width}×{height}"));
     }
-    fn on_packet(&self, data: Vec<u8>, pts_us: u64, config: bool, _key_frame: bool) {
+    fn on_packet(&self, data: Vec<u8>, pts_us: u64, config: bool, key_frame: bool) {
+        if let Some(rec) = &self.record {
+            use std::io::Write;
+            let mut r = rec.lock().unwrap();
+            if config {
+                r.last_config = data.clone();
+            }
+            if r.file.is_some() {
+                if !r.started && key_frame && !config {
+                    let cfg = r.last_config.clone();
+                    if let Some(f) = r.file.as_mut() {
+                        let _ = f.write_all(&cfg);
+                    }
+                    r.started = true;
+                }
+                if r.started {
+                    if let Some(f) = r.file.as_mut() {
+                        let _ = f.write_all(&data);
+                    }
+                }
+            }
+        }
         let mut buf = gst::Buffer::from_mut_slice(data);
         if !config {
             if let Some(b) = buf.get_mut() {
@@ -129,7 +159,7 @@ pub fn mirror_view(app: &Rc<App>, only_app: Option<(String, String)>) -> gtk::Wi
         pic.set_paintable(Some(&paintable));
         let _ = pipeline.set_state(gst::State::Playing);
         let size = st.borrow().size.clone();
-        let sink_impl = Arc::new(Sink { appsrc, size, status: stx.clone() });
+        let sink_impl = Arc::new(Sink { record: None, appsrc, size, status: stx.clone() });
         let q = match quality_dd.selected() {
             0 => MirrorQuality::Fast,
             2 => MirrorQuality::Sharp,

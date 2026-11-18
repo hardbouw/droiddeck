@@ -929,9 +929,22 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
     bar.append(&import_sel);
     bar.append(&import_all);
     b.append(&bar);
-    let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::Multiple).max_children_per_line(12).min_children_per_line(2).homogeneous(true).build();
+    let flow = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::Multiple)
+        .activate_on_single_click(false) // single click selects, double click opens the gallery
+        .max_children_per_line(12)
+        .min_children_per_line(2)
+        .homogeneous(true)
+        .build();
     b.append(&scrolled(&flow));
     let items: Rc<RefCell<Vec<droiddeck_core::photos::PhotoItem>>> = Rc::new(RefCell::new(vec![]));
+    let (me, it) = (app.clone(), items.clone());
+    flow.connect_child_activated(move |_, child| {
+        let list = it.borrow().clone();
+        if let Some(serial) = me.serial() {
+            gallery_window(&me, serial, list, child.index().max(0) as usize);
+        }
+    });
 
     let (me, fl, it) = (app.clone(), flow.clone(), items.clone());
     load.connect_clicked(move |_| {
@@ -998,6 +1011,170 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
         }
     });
     b.upcast()
+}
+
+// ---------------- Gallery viewer ----------------
+
+/// Full-size viewer: ← → (or the arrow buttons) to move, Esc to close. The
+/// original is copied from the phone on demand; neighbours are prefetched.
+fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::photos::PhotoItem>, start: usize) {
+    if items.is_empty() {
+        return;
+    }
+    let items = Rc::new(items);
+    let index = Rc::new(std::cell::Cell::new(start.min(items.len() - 1)));
+    let paths: Rc<RefCell<std::collections::HashMap<String, String>>> = Rc::new(RefCell::new(Default::default()));
+
+    let header = adw::HeaderBar::new();
+    let title = adw::WindowTitle::new("", "");
+    header.set_title_widget(Some(&title));
+    let prev = gtk::Button::from_icon_name("go-previous-symbolic");
+    let next = gtk::Button::from_icon_name("go-next-symbolic");
+    header.pack_start(&prev);
+    header.pack_start(&next);
+    let save = gtk::Button::from_icon_name("document-save-symbolic");
+    save.set_tooltip_text(Some("Save a copy…"));
+    header.pack_end(&save);
+
+    let stack = gtk::Stack::new();
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    let video = gtk::Video::new();
+    video.set_autoplay(true);
+    let spinner = adw::Spinner::new();
+    let message = gtk::Label::new(None);
+    stack.add_named(&picture, Some("picture"));
+    stack.add_named(&video, Some("video"));
+    stack.add_named(&spinner, Some("loading"));
+    stack.add_named(&message, Some("message"));
+    stack.add_css_class("view");
+
+    let tv = adw::ToolbarView::new();
+    tv.add_top_bar(&header);
+    tv.set_content(Some(&stack));
+    let win = adw::Window::builder().default_width(1100).default_height(800).content(&tv).build();
+    if let Some(w) = app.window.borrow().as_ref() {
+        win.set_transient_for(Some(w));
+    }
+
+    // show(i): display item i (fetching it if needed) and prefetch neighbours.
+    type ShowFn = Rc<dyn Fn()>;
+    let show: Rc<RefCell<Option<ShowFn>>> = Rc::new(RefCell::new(None));
+    let fetch = {
+        let (app, serial, paths, show) = (app.clone(), serial.clone(), paths.clone(), show.clone());
+        let items = items.clone();
+        let index = index.clone();
+        Rc::new(move |i: usize| {
+            let Some(item) = items.get(i).cloned() else { return };
+            if paths.borrow().contains_key(&item.path) {
+                return;
+            }
+            let (s, p2, sh, idx) = (serial.clone(), paths.clone(), show.clone(), index.clone());
+            let key = item.path.clone();
+            app.run("Gallery", move |c| c.photo_original(s, item), move |_, local| {
+                p2.borrow_mut().insert(key, local);
+                if idx.get() == i {
+                    if let Some(f) = sh.borrow().as_ref() {
+                        f();
+                    }
+                }
+            });
+        })
+    };
+    {
+        let (items, index, paths, fetch) = (items.clone(), index.clone(), paths.clone(), fetch.clone());
+        let (stack, picture, video, message, title, prev, next) = (stack.clone(), picture.clone(), video.clone(), message.clone(), title.clone(), prev.clone(), next.clone());
+        *show.borrow_mut() = Some(Rc::new(move || {
+            let i = index.get();
+            let item = &items[i];
+            title.set_title(&item.name);
+            title.set_subtitle(&format!("{} · {} · {} · {} of {}", item.album, fmt_time(item.mtime), fmt_bytes(item.size), i + 1, items.len()));
+            prev.set_sensitive(i > 0);
+            next.set_sensitive(i + 1 < items.len());
+            video.set_file(None::<&gio::File>);
+            match paths.borrow().get(&item.path) {
+                Some(p) if item.is_video => {
+                    video.set_filename(Some(p));
+                    stack.set_visible_child_name("video");
+                }
+                Some(p) => match gtk::gdk::Texture::from_filename(p) {
+                    Ok(t) => {
+                        picture.set_paintable(Some(&t));
+                        stack.set_visible_child_name("picture");
+                    }
+                    Err(_) => {
+                        message.set_text("Can't show this format (HEIC needs a gdk-pixbuf loader). Use “Save a copy”.");
+                        stack.set_visible_child_name("message");
+                    }
+                },
+                None => stack.set_visible_child_name("loading"),
+            }
+            fetch(i);
+            if i + 1 < items.len() {
+                fetch(i + 1);
+            }
+            if i > 0 {
+                fetch(i - 1);
+            }
+        }));
+    }
+    let go = {
+        let (index, items, show, video) = (index.clone(), items.clone(), show.clone(), video.clone());
+        Rc::new(move |d: i64| {
+            let n = index.get() as i64 + d;
+            if n < 0 || n >= items.len() as i64 {
+                return;
+            }
+            if let Some(m) = video.media_stream() {
+                m.pause();
+            }
+            index.set(n as usize);
+            if let Some(f) = show.borrow().as_ref() {
+                f();
+            }
+        })
+    };
+    let g = go.clone();
+    prev.connect_clicked(move |_| g(-1));
+    let g = go.clone();
+    next.connect_clicked(move |_| g(1));
+    let keys = gtk::EventControllerKey::new();
+    let (g, w) = (go.clone(), win.clone());
+    keys.connect_key_pressed(move |_, key, _, _| {
+        use gtk::gdk::Key;
+        match key {
+            Key::Left => g(-1),
+            Key::Right | Key::space => g(1),
+            Key::Escape => w.close(),
+            _ => return glib::Propagation::Proceed,
+        }
+        glib::Propagation::Stop
+    });
+    win.add_controller(keys);
+    let (items2, index2, paths2, w2) = (items.clone(), index.clone(), paths.clone(), win.clone());
+    save.connect_clicked(move |_| {
+        let item = items2[index2.get()].clone();
+        let Some(src) = paths2.borrow().get(&item.path).cloned() else { return };
+        let dialog = gtk::FileDialog::builder().initial_name(&item.name).build();
+        dialog.save(Some(&w2), gio::Cancellable::NONE, move |r| {
+            if let Ok(f) = r {
+                if let Some(dst) = f.path() {
+                    let _ = std::fs::copy(&src, dst);
+                }
+            }
+        });
+    });
+    let v = video.clone();
+    win.connect_close_request(move |_| {
+        if let Some(m) = v.media_stream() {
+            m.pause();
+        }
+        glib::Propagation::Proceed
+    });
+    if let Some(f) = show.borrow().as_ref() {
+        f();
+    }
+    win.present();
 }
 
 // ---------------- Notifications ----------------

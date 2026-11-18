@@ -114,7 +114,8 @@ impl MirrorOptions {
 pub fn server_args(scid: u32, o: &MirrorOptions) -> String {
     let mut source = if o.camera {
         let facing = if o.camera_facing == "front" { "front" } else { "back" };
-        format!(" video_source=camera camera_facing={facing}")
+        // A keyframe every second so photos/recordings can start straight away.
+        format!(" video_source=camera camera_facing={facing} video_codec_options=i-frame-interval=1")
     } else {
         String::new()
     };

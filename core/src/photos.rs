@@ -100,6 +100,50 @@ pub fn make_thumbnail(data: &[u8], out: &Path, max: u32) -> std::result::Result<
     Ok(())
 }
 
+/// Copy the full photo/video into `cache_dir` (reused while unchanged) and
+/// return its local path, for the gallery viewer.
+pub fn cached_original(fs: &dyn PhoneFs, cache_dir: &Path, item: &PhotoItem) -> Result<PathBuf> {
+    std::fs::create_dir_all(cache_dir)?;
+    let key = thumb_key(&fs.id(), &item.path, item.size, item.mtime);
+    let ext = item.name.rsplit('.').next().unwrap_or("bin").to_ascii_lowercase();
+    let out = cache_dir.join(format!("{key}.{ext}"));
+    if std::fs::metadata(&out).map(|m| m.len() == item.size).unwrap_or(false) {
+        return Ok(out);
+    }
+    let part = crate::transfers::part_path(&out);
+    let mut f = std::fs::File::create(&part)?;
+    if let Err(e) = fs.read_to(&item.path, &mut f, &mut |_, _| true) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    drop(f);
+    std::fs::rename(&part, &out)?;
+    prune_cache(cache_dir, 2 * 1024 * 1024 * 1024);
+    Ok(out)
+}
+
+/// Keep the gallery cache under `max_bytes` by deleting the oldest files.
+pub fn prune_cache(dir: &Path, max_bytes: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let md = e.metadata().ok()?;
+            md.is_file().then(|| (md.modified().unwrap_or(std::time::UNIX_EPOCH), md.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.0);
+    for (_, len, p) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&p).is_ok() {
+            total -= len;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +154,21 @@ mod tests {
         let items = to_items("Camera", &[e("a.jpg", false), e("b.MP4", false), e(".pending-1.jpg", false), e("c.txt", false), e("d", true)]);
         assert_eq!(items.len(), 2);
         assert!(items[1].is_video);
+    }
+
+    #[test]
+    fn original_cached_once() {
+        use crate::files::MemFs;
+        let tmp = tempfile::tempdir().unwrap();
+        let mem = MemFs::default();
+        mem.mkdir("/DCIM").unwrap();
+        mem.write_from("/DCIM/a.jpg", &mut &b"jpegdata"[..], None, 0, &mut |_, _| true).unwrap();
+        let item = PhotoItem { path: "/DCIM/a.jpg".into(), name: "a.jpg".into(), album: "Camera".into(), size: 8, mtime: 1_700_000_000, is_video: false };
+        let p1 = cached_original(&mem, tmp.path(), &item).unwrap();
+        assert_eq!(std::fs::read(&p1).unwrap(), b"jpegdata");
+        mem.delete("/DCIM/a.jpg").unwrap();
+        // served from the cache without touching the phone
+        assert_eq!(cached_original(&mem, tmp.path(), &item).unwrap(), p1);
     }
 
     #[test]

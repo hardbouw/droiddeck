@@ -117,6 +117,7 @@ fn tap_text(serial: &str, text: &str) -> bool {
 }
 
 struct CountSink {
+    keys: AtomicUsize,
     packets: AtomicUsize,
     config: AtomicUsize,
     size: Mutex<(u32, u32)>,
@@ -128,7 +129,10 @@ impl MirrorSink for CountSink {
     fn on_session(&self, w: u32, h: u32) {
         *self.size.lock().unwrap() = (w, h);
     }
-    fn on_packet(&self, _d: Vec<u8>, _pts: u64, config: bool, _key: bool) {
+    fn on_packet(&self, _d: Vec<u8>, _pts: u64, config: bool, key: bool) {
+        if key {
+            self.keys.fetch_add(1, Ordering::SeqCst);
+        }
         if config {
             self.config.fetch_add(1, Ordering::SeqCst);
         } else {
@@ -250,7 +254,7 @@ fn main() {
     check("clipboard-phone-to-desktop", got.as_deref() == Some(phone_text), format!("{got:?}"));
 
     // 5. mirroring
-    let sink = Arc::new(CountSink { packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+    let sink = Arc::new(CountSink { keys: AtomicUsize::new(0), packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
     match dd.start_mirror(serial.clone(), MirrorOptions { max_size: 800, ..Default::default() }, sink.clone()) {
         Ok(sess) => {
             adb(&serial, &["shell", "input", "keyevent", "KEYCODE_WAKEUP"]);
@@ -267,8 +271,41 @@ fn main() {
         Err(e) => check("mirror-video", false, e),
     }
 
+    // 5a. gallery: full-size original of a photo
+    let jpg = tmp.join("IMG_E2E.jpg");
+    {
+        let img = image::RgbImage::from_pixel(640, 480, image::Rgb([10, 120, 200]));
+        img.save(&jpg).unwrap();
+    }
+    adb(&serial, &["shell", "mkdir -p /sdcard/DCIM/Camera"]);
+    let t = wait_transfer(&dd, dd.push(serial.clone(), jpg.to_string_lossy().into(), "/sdcard/DCIM/Camera".into()).unwrap());
+    let photos = dd.photos(serial.clone()).unwrap_or_default();
+    match photos.iter().find(|p| p.name == "IMG_E2E.jpg") {
+        Some(item) => {
+            let local = dd.photo_original(serial.clone(), item.clone());
+            let same = local.as_ref().map(|p| std::fs::read(p).ok() == std::fs::read(&jpg).ok()).unwrap_or(false);
+            check("gallery-original", t.state == TransferState::Done && same, format!("{local:?}"));
+        }
+        None => check("gallery-original", false, "photo not listed"),
+    }
+    let _ = dd.delete(serial.clone(), "/sdcard/DCIM/Camera/IMG_E2E.jpg".into());
+
+    // 5c. webcam: camera stream with a keyframe every second
+    let sink = Arc::new(CountSink { keys: AtomicUsize::new(0), packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+    match dd.start_camera(serial.clone(), "back".into(), sink.clone()) {
+        Ok(sess) => {
+            std::thread::sleep(Duration::from_secs(5));
+            let (w, h) = *sink.size.lock().unwrap();
+            let keys = sink.keys.load(Ordering::SeqCst);
+            check("camera-stream", w > 0 && sink.packets.load(Ordering::SeqCst) > 10, format!("{w}x{h}, {} frames", sink.packets.load(Ordering::SeqCst)));
+            check("camera-keyframes", keys >= 1, format!("{keys} keyframes in 5 s (phones honour the 1 s interval; the emulator encoder may not)"));
+            sess.stop();
+        }
+        Err(e) => check("camera-stream", false, e),
+    }
+
     // 5b. one app in its own window (virtual display) — Settings
-    let sink = Arc::new(CountSink { packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+    let sink = Arc::new(CountSink { keys: AtomicUsize::new(0), packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
     match dd.open_app(serial.clone(), "com.android.settings".into(), droiddeck_core::mirror::MirrorQuality::Fast, sink.clone()) {
         Ok(sess) => {
             let end = Instant::now() + Duration::from_secs(15);
@@ -389,7 +426,7 @@ fn main() {
                     adb(&serial, &["shell", &format!("settings put secure enabled_accessibility_services {pkg}/{pkg}.ControlService; settings put secure accessibility_enabled 1")]);
                     adb(&serial, &["shell", "appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow"]);
                     std::thread::sleep(Duration::from_secs(2));
-                    let sink = Arc::new(CountSink { packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
+                    let sink = Arc::new(CountSink { keys: AtomicUsize::new(0), packets: AtomicUsize::new(0), config: AtomicUsize::new(0), size: Mutex::new((0, 0)) });
                     let s2 = serial.clone();
                     let tapper = std::thread::spawn(move || tap_text(&s2, "Start") || tap_text(&s2, "Start now"));
                     let r = droiddeck_core::mirror::MirrorSession::start_link(conn.clone(), &ident, &format!("link:{}", p.device_id), MirrorOptions { max_size: 800, ..Default::default() }, sink.clone());

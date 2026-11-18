@@ -1330,6 +1330,13 @@ impl DroidDeck {
         Ok(photos::thumbnail(&*fs, &self.inner.data_dir.join("thumbs"), &item)?.map(|p| p.to_string_lossy().into_owned()))
     }
 
+    /// Full-size photo or video for the gallery viewer: copied from the phone
+    /// into a cache (max 2 GB) and returned as a local path.
+    pub fn photo_original(&self, serial: String, item: PhotoItem) -> std::result::Result<String, CoreError> {
+        let fs = self.inner.fs(&serial)?;
+        Ok(photos::cached_original(&*fs, &self.inner.data_dir.join("photo-cache"), &item)?.to_string_lossy().into_owned())
+    }
+
     /// Copy photos into `dest_dir` (files already there with the same size are skipped). Never deletes from the phone.
     pub fn import_photos(&self, serial: String, remote_paths: Vec<String>, dest_dir: String) -> std::result::Result<Vec<u64>, CoreError> {
         let fs = self.inner.fs(&serial)?;

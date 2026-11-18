@@ -766,6 +766,12 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func pairings()  -> [Pairing]
     
+    /**
+     * Full-size photo or video for the gallery viewer: copied from the phone
+     * into a cache (max 2 GB) and returned as a local path.
+     */
+    func photoOriginal(serial: String, item: PhotoItem) throws  -> String
+    
     func photoThumbnail(serial: String, item: PhotoItem) throws  -> String?
     
     func photos(serial: String) throws  -> [PhotoItem]
@@ -1446,6 +1452,19 @@ open func pairOverUsb(serial: String)throws  -> PairingTicket  {
 open func pairings() -> [Pairing]  {
     return try!  FfiConverterSequenceTypePairing.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_pairings(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Full-size photo or video for the gallery viewer: copied from the phone
+     * into a cache (max 2 GB) and returned as a local path.
+     */
+open func photoOriginal(serial: String, item: PhotoItem)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_photo_original(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterTypePhotoItem_lower(item),$0
     )
 })
 }
@@ -8045,6 +8064,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_pairings() != 51786) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_photo_original() != 45844) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_photo_thumbnail() != 46522) {

@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 struct PhotosView: View {
@@ -7,6 +8,8 @@ struct PhotosView: View {
     @State private var album = "All"
     @State private var loading = false
     @State private var error: String?
+    /// Index into `shown` of the photo open in the gallery viewer.
+    @State private var galleryIndex: Int?
 
     var albums: [String] { ["All"] + Array(Set(items.map(\.album))).sorted() }
     var shown: [PhotoItem] { album == "All" ? items : items.filter { $0.album == album } }
@@ -30,6 +33,9 @@ struct PhotosView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
                     ForEach(shown) { item in
                         Thumb(item: item, selected: selection.contains(item.path))
+                            .onTapGesture(count: 2) {
+                                galleryIndex = shown.firstIndex(where: { $0.path == item.path })
+                            }
                             .onTapGesture {
                                 if selection.contains(item.path) { selection.remove(item.path) } else { selection.insert(item.path) }
                             }
@@ -40,6 +46,13 @@ struct PhotosView: View {
             .overlay { if loading { ProgressView() } }
         }
         .task(id: model.selectedDevice?.serial) { await load() }
+        .overlay {
+            if let i = galleryIndex, let serial = model.selectedDevice?.serial, !shown.isEmpty {
+                GalleryView(serial: serial, items: shown, index: Binding(get: { min(i, shown.count - 1) }, set: { galleryIndex = $0 }), onClose: { galleryIndex = nil })
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: galleryIndex == nil)
     }
 
     func load() async {
@@ -100,5 +113,146 @@ struct Thumb: View {
                 image = NSImage(contentsOfFile: p)
             }
         }
+    }
+}
+
+
+/// Full-screen-in-window gallery: ← → (or swipe / arrows) to move, Esc to close.
+struct GalleryView: View {
+    @EnvironmentObject var model: AppModel
+    let serial: String
+    let items: [PhotoItem]
+    @Binding var index: Int
+    let onClose: () -> Void
+    @State private var paths: [String: String] = [:]
+    @State private var loading = false
+    @State private var error: String?
+    @State private var player: AVPlayer?
+    @FocusState private var focused: Bool
+
+    var item: PhotoItem { items[index] }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.94).ignoresSafeArea()
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 48)
+                .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+                    if v.translation.width < -60 { move(1) } else if v.translation.width > 60 { move(-1) }
+                })
+            HStack {
+                navButton("chevron.left", disabled: index == 0) { move(-1) }
+                Spacer()
+                navButton("chevron.right", disabled: index >= items.count - 1) { move(1) }
+            }
+            .padding(.horizontal, 12)
+            VStack {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(.headline)
+                        Text("\(item.album) · \(formatDate(item.mtime)) · \(formatBytes(item.size)) · \(index + 1) of \(items.count)")
+                            .font(.caption).foregroundStyle(.white.opacity(0.7))
+                    }
+                    Spacer()
+                    if let p = paths[item.path] {
+                        Button { saveCopy(p) } label: { Label("Save to Mac…", systemImage: "square.and.arrow.down") }
+                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
+                    }
+                    Button { onClose() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
+                        .keyboardShortcut(.cancelAction)
+                        .help("Close (Esc)")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.white)
+                .padding(12)
+                .background(LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
+                Spacer()
+            }
+        }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { move(-1); return .handled }
+        .onKeyPress(.rightArrow) { move(1); return .handled }
+        .onKeyPress(.space) { move(1); return .handled }
+        .onKeyPress(.escape) { onClose(); return .handled }
+        .onAppear { focused = true; load() }
+        .onChange(of: index) { _, _ in load() }
+        .onDisappear { player?.pause() }
+    }
+
+    @ViewBuilder var content: some View {
+        if let p = paths[item.path] {
+            if item.isVideo {
+                VideoPlayer(player: player)
+                    .onAppear { startVideo(p) }
+                    .id(p)
+            } else if let img = NSImage(contentsOfFile: p) {
+                Image(nsImage: img).resizable().scaledToFit()
+            } else {
+                Text("Can't show this format").foregroundStyle(.white)
+            }
+        } else if let error {
+            Text(error).foregroundStyle(.red)
+        } else {
+            ProgressView().controlSize(.large).tint(.white)
+        }
+    }
+
+    func navButton(_ icon: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 28, weight: .semibold)).frame(width: 44, height: 64)
+                .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .opacity(disabled ? 0.25 : 1)
+        .disabled(disabled)
+    }
+
+    func move(_ d: Int) {
+        let n = index + d
+        guard n >= 0, n < items.count else { return }
+        player?.pause()
+        player = nil
+        index = n
+    }
+
+    func load() {
+        error = nil
+        fetch(index)
+        // Prefetch neighbours so moving through the gallery is quick.
+        fetch(index + 1)
+        fetch(index - 1)
+    }
+
+    func fetch(_ i: Int) {
+        guard i >= 0, i < items.count, paths[items[i].path] == nil, let core = model.core else { return }
+        let it = items[i]
+        let s = serial
+        let isCurrent = (i == index)
+        DispatchQueue.global(qos: isCurrent ? .userInitiated : .utility).async {
+            do {
+                let p = try core.photoOriginal(serial: s, item: it)
+                DispatchQueue.main.async { paths[it.path] = p }
+            } catch {
+                if isCurrent { DispatchQueue.main.async { self.error = AppModel.describe(error) } }
+            }
+        }
+    }
+
+    func startVideo(_ p: String) {
+        let pl = AVPlayer(url: URL(fileURLWithPath: p))
+        player = pl
+        pl.play()
+    }
+
+    func saveCopy(_ p: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = item.name
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? FileManager.default.removeItem(at: url)
+        do { try FileManager.default.copyItem(at: URL(fileURLWithPath: p), to: url) } catch { model.flash("Save: \(error.localizedDescription)") }
     }
 }

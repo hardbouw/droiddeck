@@ -38,8 +38,9 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 6. Send to phone from Finder: right-click a file › Services › **Send to Phone (DroidDeck)**, or › Open With › DroidDeck. APKs are installed; other files go to the phone's `Download/DroidDeck`.
 7. **Phone apps:** the *Phone apps* page lists the phone's apps. Click one to open just that app in its own window. It runs on a separate virtual display, so only that app is shown and controlled, and your phone screen stays as it is. Needs adb (USB or wireless debugging).
 8. **Mirroring speed:** mirror and app windows have a Fast / Balanced / Sharp picker. Wi-Fi and Tailscale connections start on Fast (1024 px, 2.5 Mbit/s, 30 fps); USB starts on Balanced. Over a Tailscale relay (`tailscale ping` shows "via" a public address instead of "direct") every frame takes a round trip through the relay, so expect a delay. Being on the same Wi-Fi as the phone, or using USB, is much faster.
-9. **Webcam:** the *Webcam* page opens the phone's front or back camera in a window (adb, Android 12+). macOS only accepts new system cameras from apps signed with a paid Apple developer account. To use the phone camera in Zoom, Meet or FaceTime anyway, capture that window in OBS Studio and use *Start Virtual Camera*.
-10. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
+9. **Photos gallery:** double-click a photo in the Photos tab to open it full size. Move with ← → (or the arrows or a swipe); videos play in place; Esc closes. Originals are copied from the phone on demand and cached, up to 2 GB.
+10. **Webcam:** the *Webcam* page opens the phone's front or back camera in a window (adb, Android 12+). In that window, ⟳ rotates the view, 📷 saves a photo to `~/Pictures/DroidDeck`, and Record saves a video to `~/Movies/DroidDeck` (no re-encoding; the rotation is stored in the file). macOS only accepts new system cameras from apps signed with a paid Apple developer account. To use the phone camera in Zoom, Meet or FaceTime anyway, capture that window in OBS Studio and use *Start Virtual Camera*.
+11. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
 
 ## Fedora desktop (GNOME on Wayland)
 
@@ -56,7 +57,7 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
    echo v4l2loopback | sudo tee /etc/modules-load.d/droiddeck.conf
    sudo modprobe v4l2loopback
    ```
-   Then pick the DroidDeck camera device and the front or back camera, and click **Start webcam**. Sound still comes from the computer's microphone. The webcam isn't available on the Mac: it would need a camera extension that the free Apple ID can't sign.
+   Then pick the DroidDeck camera device and the front or back camera, and click **Start webcam**. Rotate turns both the preview and what video apps see. The camera and Record buttons save photos to `~/Pictures/DroidDeck` and MP4 videos to `~/Videos/DroidDeck`. Without a loopback device the page still previews, takes photos and records. Double-click a photo in the Photos tab for a full-size gallery. Sound still comes from the computer's microphone. The webcam isn't available on the Mac: it would need a camera extension that the free Apple ID can't sign.
 6. **MTP devices** (Kindle, GoPro, Garmin, Quest) need `libmtp`. Use Settings › *Scan USB for MTP devices*. Android phones should stay in USB debugging mode, because ADB and MTP can't share the USB connection.
 7. Closing the window keeps DroidDeck running for notifications and clipboard. Quit from the ☰ menu (Ctrl+Q).
 

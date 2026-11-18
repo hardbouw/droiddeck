@@ -77,6 +77,16 @@ struct MirrorView: View {
                             .toggleStyle(.checkbox)
                     }
                 }
+                if isCamera {
+                    Button { state.rotate() } label: { Image(systemName: "rotate.right") }.help("Rotate 90°")
+                    Button { state.takePhoto() } label: { Image(systemName: "camera") }.help("Take photo (saved to Pictures/DroidDeck)")
+                    Button { state.toggleRecording() } label: {
+                        Label(state.recording ? "Stop" : "Record", systemImage: state.recording ? "stop.circle.fill" : "record.circle")
+                            .foregroundStyle(state.recording ? .red : .primary)
+                    }
+                    .help("Record video (saved to Movies/DroidDeck)")
+                    Divider().frame(height: 16)
+                }
                 Picker("", selection: $quality) {
                     ForEach([MirrorQuality.fast, .balanced, .sharp], id: \.self) { Text($0.label).tag($0) }
                 }
@@ -141,6 +151,13 @@ struct MirrorLauncher: View {
 
 final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     @Published var status = "Starting…"
+    /// View rotation in degrees (0, 90, 180, 270) — camera mode.
+    @Published var rotation = 0
+    @Published var recording = false
+    private var writer: AVAssetWriter?
+    private var writerInput: AVAssetWriterInput?
+    private var writerStarted = false
+    private var recordURL: URL?
     @Published var screenOff = false
     @Published var videoSize = CGSize(width: 1080, height: 2340)
     var session: MirrorSession?
@@ -186,8 +203,97 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     }
 
     func stop() {
+        if recording { toggleRecording() }
         session?.stop()
         session = nil
+    }
+
+    // MARK: camera tools
+
+    func rotate() {
+        rotation = (rotation + 90) % 360
+    }
+
+    private func outputFolder(_ dir: FileManager.SearchPathDirectory) -> URL {
+        let base = FileManager.default.urls(for: dir, in: .userDomainMask).first!.appendingPathComponent("DroidDeck")
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    private func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return f.string(from: Date())
+    }
+
+    /// Save the frame on screen (rotated as shown) as a JPEG.
+    func takePhoto() {
+        guard let pb = layer.sampleBufferRenderer.displayedPixelBuffer() else {
+            status = "No frame yet"
+            return
+        }
+        let orientation: CGImagePropertyOrientation = [0: .up, 90: .right, 180: .down, 270: .left][rotation] ?? .up
+        let image = CIImage(cvPixelBuffer: pb).oriented(orientation)
+        let url = outputFolder(.picturesDirectory).appendingPathComponent("Phone camera \(stamp()).jpg")
+        do {
+            let ctx = CIContext()
+            try ctx.writeJPEGRepresentation(of: image, to: url, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [:])
+            status = "Saved \(url.lastPathComponent)"
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            status = "Photo failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Record the H.264 stream to a .mov without re-encoding (rotation stored as metadata).
+    func toggleRecording() {
+        if recording {
+            recording = false
+            queue.async {
+                guard let w = self.writer, let input = self.writerInput else { return }
+                self.writer = nil
+                self.writerInput = nil
+                if !self.writerStarted {
+                    w.cancelWriting()
+                    return
+                }
+                self.writerStarted = false
+                input.markAsFinished()
+                let url = self.recordURL
+                w.finishWriting {
+                    DispatchQueue.main.async {
+                        if let url, w.status == .completed {
+                            self.status = "Saved \(url.lastPathComponent)"
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        } else {
+                            self.status = "Recording failed: \(w.error?.localizedDescription ?? "unknown")"
+                        }
+                    }
+                }
+            }
+            return
+        }
+        let url = outputFolder(.moviesDirectory).appendingPathComponent("Phone camera \(stamp()).mov")
+        let rot = rotation
+        queue.async {
+            guard let format = self.format, let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else {
+                DispatchQueue.main.async { self.status = "Recording needs a running camera" }
+                return
+            }
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+            input.expectsMediaDataInRealTime = true
+            input.transform = CGAffineTransform(rotationAngle: CGFloat(rot) * .pi / 180)
+            guard w.canAdd(input) else { return }
+            w.add(input)
+            self.writer = w
+            self.writerInput = input
+            self.writerStarted = false
+            self.recordURL = url
+            DispatchQueue.main.async {
+                self.recording = true
+                self.status = "Recording…"
+            }
+        }
     }
 
     func press(_ name: String) {
@@ -229,6 +335,17 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
                 avcc.append(n)
             }
             guard !avcc.isEmpty, let sb = makeSample(avcc, format: format, pts: ptsUs) else { return }
+            if let w = writer, let input = writerInput {
+                // Start on a keyframe so the file plays from the first frame.
+                if !writerStarted && keyFrame {
+                    w.startWriting()
+                    w.startSession(atSourceTime: CMTime(value: CMTimeValue(ptsUs), timescale: 1_000_000))
+                    writerStarted = true
+                }
+                if writerStarted && input.isReadyForMoreMediaData {
+                    input.append(sb)
+                }
+            }
             let renderer = layer.sampleBufferRenderer
             if renderer.status == .failed { renderer.flush() }
             renderer.enqueue(sb)
@@ -307,6 +424,7 @@ struct MirrorSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ v: MirrorNSView, context: Context) {
+        _ = state.rotation // re-layout when the rotation changes
         v.needsLayout = true
     }
 }
@@ -322,7 +440,14 @@ final class MirrorNSView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        state?.layer.frame = bounds
+        if let s = state {
+            let r = s.rotation
+            let quarter = r == 90 || r == 270
+            s.layer.setAffineTransform(.identity)
+            s.layer.bounds = CGRect(x: 0, y: 0, width: quarter ? bounds.height : bounds.width, height: quarter ? bounds.width : bounds.height)
+            s.layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            s.layer.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(r) * .pi / 180))
+        }
         CATransaction.commit()
     }
 
