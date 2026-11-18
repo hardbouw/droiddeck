@@ -56,16 +56,18 @@ struct ContentView: View {
                 ToolbarItem(placement: .navigation) { DevicePicker() }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button { model.sendFilesToPhone() } label: { Label("action.send_file", systemImage: "square.and.arrow.up") }
-                        .disabled(model.selectedDevice == nil)
                         .help(Text("action.send_file"))
+                        .disabled(model.readyDevices.isEmpty)
                     Button { model.pushClipboard() } label: { Label("action.clip_push", systemImage: "clipboard.fill") }
                         .help(Text("action.clip_push"))
+                        .disabled(model.readyDevices.isEmpty)
                     Button { model.pullClipboard() } label: { Label("action.clip_pull", systemImage: "clipboard") }
                         .help(Text("action.clip_pull"))
+                        .disabled(model.readyDevices.isEmpty)
                     Button { model.openInFinder() } label: { Label("action.open_files", systemImage: "externaldrive.connected.to.line.below") }
                         .help(Text("action.open_files"))
+                        .disabled(model.readyDevices.isEmpty)
                 }
-                .disabled(model.readyDevices.isEmpty)
             }
         }
         .overlay(alignment: .bottom) {
