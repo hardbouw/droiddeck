@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Builds the DroidDeck RPM for Fedora (x86_64) from linux/packaging/rpm/droiddeck.spec.
+# Run it on Fedora, or from the Mac in the fedora-builder:45 container (hardbouw/buildhost):
+#
+#   fbuild ~/Documents/Coding\ Projects/DroidDeck scripts/build-rpm.sh
+#
+# Output: dist/droiddeck-<version>-<release>.fc45.x86_64.rpm (and $FBUILD_OUT when set), where
+# <release> is the commit count, so every newer build upgrades the installed one.
+#
+# Linux platform-tools are fetched by scripts/fetch-platform-tools.sh into the Cargo target
+# folder, never into vendor/ (a Mac checkout keeps the macOS adb there); scrcpy-server is
+# vendor/scrcpy-server, checked against its pinned SHA-256 by scripts/fetch-scrcpy-server.sh.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+die() { echo "build-rpm: $*" >&2; exit 1; }
+[ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || die "build on x86_64 Linux (from a Mac: fbuild <repo> scripts/build-rpm.sh)"
+for tool in cargo rpmbuild desktop-file-validate curl unzip; do
+  command -v "$tool" >/dev/null || die "$tool is missing"
+done
+
+target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
+pt="$target_dir/droiddeck-rpm/platform-tools"
+if ! file -L "$pt/adb" 2>/dev/null | grep -q 'ELF 64-bit.*x86-64'; then
+  PLATFORM_TOOLS_DEST="$pt" scripts/fetch-platform-tools.sh --force
+fi
+scripts/fetch-scrcpy-server.sh
+
+echo "build-rpm: cargo build (release)"
+cargo build --release --locked -p droiddeck-gtk
+
+version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+[[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "bad workspace version '$version'"
+release=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+stage="$work/stage"
+share="$stage/usr/share"
+install -Dm755 "$target_dir/release/droiddeck" "$stage/usr/bin/droiddeck"
+strip --strip-unneeded "$stage/usr/bin/droiddeck"
+install -Dm644 linux/droiddeck.desktop "$share/applications/za.co.hbit.droiddeck.desktop"
+desktop-file-validate "$share/applications/za.co.hbit.droiddeck.desktop"
+install -Dm644 mac/DroidDeck/Assets.xcassets/AppIcon.appiconset/icon_256x256.png \
+  "$share/icons/hicolor/256x256/apps/za.co.hbit.droiddeck.png"
+mkdir -p "$share/droiddeck"
+cp -r "$pt" "$share/droiddeck/platform-tools"
+install -m644 vendor/scrcpy-server "$share/droiddeck/scrcpy-server"
+install -m755 linux/data/send-to-phone.sh "$share/droiddeck/send-to-phone.sh"
+mkdir -p "$share/licenses/droiddeck"
+install -m644 THIRD_PARTY_NOTICES.md "$share/licenses/droiddeck/THIRD_PARTY_NOTICES.md"
+install -m644 "$pt/NOTICE.txt" "$share/licenses/droiddeck/platform-tools-NOTICE.txt"
+[ -d licenses ] && cp -r licenses "$share/licenses/droiddeck/licenses"
+
+top="$work/rpm"
+mkdir -p "$top"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+rpmbuild --quiet -bb linux/packaging/rpm/droiddeck.spec \
+  --define "_topdir $top" --define "dd_stage $stage" \
+  --define "dd_version $version" --define "dd_release $release" \
+  --define "dd_date $(LC_ALL=C date -u '+%a %b %d %Y')"
+
+mkdir -p dist
+for rpm in "$top"/RPMS/x86_64/*.rpm; do
+  cp -f "$rpm" dist/
+  [ -n "${FBUILD_OUT:-}" ] && cp -f "$rpm" "$FBUILD_OUT/"
+  echo "build-rpm: dist/$(basename "$rpm") ($("$pt/adb" version | sed -n 's/^Version //p' | head -1) adb)"
+done
+echo "build-rpm: the Nautilus script, once per user:"
+echo '  install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"'

@@ -45,7 +45,7 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 
 ## Fedora desktop (GNOME on Wayland)
 
-1. Build and install with `linux/install.sh` (see BUILD.md). Start **DroidDeck** from Activities.
+1. Install the RPM built on the Mac (`sudo dnf install ~/Builds/incoming/droiddeck-*.rpm`; BUILD.md › Fedora RPM), or build and install with `linux/install.sh`. Start **DroidDeck** from Activities. With the RPM, add the Nautilus script once: `install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"`.
 2. **Files:** header bar › *Open phone in file manager* mounts the phone as a normal folder at `~/DroidDeck/<phone name>` (FUSE, needs `sudo dnf install fuse3`) and adds it to the Nautilus sidebar. Every app can open and save files there. If FUSE isn't available, DroidDeck falls back to a GVfs WebDAV mount. You can also drag files out of DroidDeck's Files list into Nautilus. A Nautilus script adds right-click › Scripts › *Send to phone (DroidDeck)*.
 3. **Clipboard:** syncs when the DroidDeck window gets focus. For hotkeys, add GNOME custom shortcuts:
    - `droiddeck --push-clipboard`, for example on Ctrl+Alt+C

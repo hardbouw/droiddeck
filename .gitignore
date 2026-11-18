@@ -36,3 +36,6 @@ vendor/
 
 # Spike projects are regenerated with xcodegen
 docs/spikes/**/*.xcodeproj/
+
+# RPMs (scripts/build-rpm.sh)
+/dist/

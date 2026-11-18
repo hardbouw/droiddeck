@@ -22,7 +22,9 @@ pub struct AdbServer {
 /// 1. `DROIDDECK_ADB` env var
 /// 2. `platform-tools/adb` next to the running executable, or in `../Resources` (Mac app bundle)
 /// 3. `vendor/platform-tools/adb` in the current dir or any parent (dev checkouts)
-/// 4. `$ANDROID_HOME/platform-tools/adb`, `~/Library/Android/sdk/platform-tools/adb`
+/// 4. `$ANDROID_HOME/platform-tools/adb`, `~/Library/Android/sdk/platform-tools/adb`,
+///    `~/.local/share/droiddeck/platform-tools/adb` (linux/install.sh) and, on Linux,
+///    `/usr/share/droiddeck/platform-tools/adb` (the RPM; also found as `../share/droiddeck` above)
 /// 5. `adb` on PATH
 pub fn find_adb() -> Result<PathBuf> {
     let exe_name = if cfg!(windows) { "adb.exe" } else { "adb" };
@@ -56,6 +58,10 @@ pub fn find_adb() -> Result<PathBuf> {
         candidates.push(home.join("Library/Android/sdk/platform-tools").join(exe_name));
         candidates.push(home.join("Android/Sdk/platform-tools").join(exe_name));
         candidates.push(home.join(".local/share/droiddeck/platform-tools").join(exe_name));
+    }
+    // The Fedora RPM's copy (when the binary isn't the one in /usr/bin, e.g. a ~/.local build).
+    if cfg!(target_os = "linux") {
+        candidates.push(PathBuf::from("/usr/share/droiddeck/platform-tools").join(exe_name));
     }
     if let Ok(path) = std::env::var("PATH") {
         for d in std::env::split_paths(&path) {

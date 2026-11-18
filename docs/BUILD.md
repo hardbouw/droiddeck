@@ -104,6 +104,28 @@ linux/install.sh
 
 Make sure `~/.local/bin` is on your `PATH`.
 
+### Fedora RPM (built on the Mac)
+
+The laptop doesn't need to build: `scripts/build-rpm.sh` makes an x86_64 Fedora RPM
+(`linux/packaging/rpm/droiddeck.spec`) in the `fedora-builder:45` container on the Mac, through
+`fbuild` from the private `hardbouw/buildhost` repo:
+
+```bash
+fbuild . 'cargo test --workspace && scripts/build-rpm.sh'
+```
+
+It writes `dist/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (copied to `~/Builds/droiddeck/`)
+with the same files as `install.sh`, under `/usr`: `/usr/bin/droiddeck`, the desktop entry and
+icon, and `adb` (Linux platform-tools, fetched into the Cargo target folder so a Mac checkout's own
+`vendor/platform-tools` is never replaced), `scrcpy-server` and the Nautilus script in
+`/usr/share/droiddeck/`. The app finds `adb` and `scrcpy-server` there as well as in
+`~/.local/share/droiddeck/`; `droiddeck --version` prints which ones it would use. The Nautilus
+script is per user; after `sudo dnf install`, each user adds it once:
+
+```bash
+install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"
+```
+
 - **libadwaita 1.6 or newer** is required (`Adw.ButtonRow`, `Adw.Dialog`). Fedora 41 and later have it.
 - **Without GStreamer:** `cargo build --release -p droiddeck-gtk --no-default-features` builds the app without the mirroring page.
 - **Phone in Files (Nautilus):** by default DroidDeck mounts the phone with FUSE at `~/DroidDeck/<phone name>` and adds a sidebar bookmark (`sudo dnf install fuse3`; the `fuse` cargo feature is on by default). A file is copied from the phone when it is opened and copied back when it is closed after a write, because adb can't seek inside files. Setting `mount_mode` to `webdav`, or a failed FUSE mount, uses the GVfs WebDAV mount instead (`gio mount dav://127.0.0.1:<port>/`). To build without FUSE: `--no-default-features --features mirror`.

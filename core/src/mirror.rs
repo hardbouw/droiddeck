@@ -43,6 +43,10 @@ pub fn find_server() -> Result<PathBuf> {
     if let Some(h) = dirs::home_dir() {
         c.push(h.join(".local/share/droiddeck/scrcpy-server"));
     }
+    // The Fedora RPM's copy (when the binary isn't the one in /usr/bin).
+    if cfg!(target_os = "linux") {
+        c.push(PathBuf::from("/usr/share/droiddeck/scrcpy-server"));
+    }
     c.into_iter().find(|p| p.is_file()).ok_or_else(|| CoreError::unsupported("scrcpy-server missing: run scripts/fetch-scrcpy-server.sh"))
 }
 

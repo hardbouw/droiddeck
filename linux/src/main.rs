@@ -6,6 +6,7 @@
 //!   droiddeck --pull-clipboard    fetch the phone clipboard
 //!   droiddeck --send FILE…        send files to the phone's Download/DroidDeck
 //!   droiddeck --install APK       install / update an APK
+//!   droiddeck --version           the version and the adb / scrcpy-server it would use (no window)
 
 mod pages;
 #[cfg(feature = "mirror")]
@@ -485,6 +486,16 @@ fn build_window(app: &Rc<App>) {
 }
 
 fn main() -> glib::ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        let found = |r: droiddeck_core::Result<std::path::PathBuf>| match r {
+            Ok(p) => p.display().to_string(),
+            Err(e) => format!("not found ({e})"),
+        };
+        println!("droiddeck {}", env!("CARGO_PKG_VERSION"));
+        println!("adb: {}", found(droiddeck_core::adb::server::find_adb()));
+        println!("scrcpy-server: {}", found(droiddeck_core::mirror::find_server()));
+        return glib::ExitCode::SUCCESS;
+    }
     droiddeck_core::i18n::set_lang(droiddeck_core::i18n::detect_from_env());
     let gapp = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::HANDLES_OPEN).build();
     let state: Rc<RefCell<Option<Rc<App>>>> = Rc::new(RefCell::new(None));
