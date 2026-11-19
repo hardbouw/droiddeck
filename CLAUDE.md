@@ -32,6 +32,7 @@ phone app (`android/`) or docs need no RPM.
 ## Other rules
 
 - One branch, `main`. No GitHub Actions; everything builds locally.
-- `releases/mac`, `releases/windows` and `releases/android` are placeholders for now; there is no
-  update server or in-app updater (docs/PLAN.md).
+- `releases/mac` (zipped .app) and `releases/android` (APK) hold the newest builds, published on
+  request; `releases/windows` is on hold until Hardus starts a Windows app. There is no update
+  server or in-app updater (docs/PLAN.md).
 - Don't commit keys, keystores or `local.properties`; `vendor/` downloads stay git-ignored.

@@ -1,4 +1,10 @@
 # Android
 
-Placeholder: the phone companion app is built with `scripts/build-apk.sh` and installed with
-`adb install -r`; APKs are not published here yet (`*.apk` is git-ignored).
+`DroidDeck-<version>-<build>.apk`: the phone companion app, release build signed with the Toolify
+key by `scripts/build-apk.sh` from a clean clone of `main`. Only the newest build is kept here.
+
+Install or update it with:
+
+```bash
+adb install -r --user current releases/android/DroidDeck-*.apk
+```

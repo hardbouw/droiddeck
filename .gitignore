@@ -39,3 +39,6 @@ docs/spikes/**/*.xcodeproj/
 
 # RPMs (scripts/build-rpm.sh)
 /dist/
+
+# Published builds (releases/)
+!releases/android/*.apk

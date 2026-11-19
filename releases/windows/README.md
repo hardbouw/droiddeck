@@ -1,3 +1,4 @@
 # Windows
 
-Placeholder: there is no DroidDeck Windows app yet. A plan for it comes later.
+On hold: there is no DroidDeck Windows app, and none is built or published here until Hardus
+starts it.
