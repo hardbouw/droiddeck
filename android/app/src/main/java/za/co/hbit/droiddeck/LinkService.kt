@@ -219,7 +219,6 @@ class LinkService : Service() {
         if (NotificationService.instance != null) perms += "notifications"
         if (android.os.Environment.isExternalStorageManager()) perms += "files"
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) perms += "contacts"
-        if (RemoteControl.available) perms += "control"
         perms += "mirror"
         return Hello.newBuilder()
             .setDeviceId(app.store.deviceId)
@@ -274,7 +273,9 @@ class LinkService : Service() {
             Envelope.BodyCase.APPS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)))
             }.start()
-            Envelope.BodyCase.INPUT -> RemoteControl.handle(env.input)
+            // No AccessibilityService any more (banking apps and Play Protect flag it):
+            // over the link mirroring is view-only; control goes through adb/scrcpy.
+            Envelope.BodyCase.INPUT -> {}
             else -> {}
         }
     }

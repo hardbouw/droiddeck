@@ -23,7 +23,7 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
    - **Contacts**.
    - **Show notifications**.
    - **Never sleep.** Allow the battery optimisation exemption. Also add DroidDeck under Settings › Battery › Background usage limits › *Never sleeping apps*.
-5. **Optional, for mirroring and control over Wi-Fi without adb:** turn on Settings › Accessibility › Installed apps › **DroidDeck remote control**. If it's greyed out, use *Allow restricted settings* as above. When you start mirroring from the desktop without adb, the phone asks **Start recording or casting?** each time; choose **Start**. Then mouse clicks, drags, scrolling, typing and the Back/Home/Recents buttons on the desktop control the phone. Drags are replayed when you release the mouse, not live, and turning the screen off or rotating needs adb.
+5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. It's view-only. DroidDeck has no Accessibility service (banking apps and Play Protect flag sideloaded apps that have one), so to tap and type on the phone from the desktop, connect over USB or wireless debugging and the desktop uses scrcpy.
 6. Optional: add the **Send clipboard** Quick Settings tile. Phone › Share › **Send to desktop** sends text or files to the desktop. Files land in `~/Downloads/DroidDeck`.
 
 The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goes through `adb forward`; on Wi-Fi the desktop finds the phone with mDNS (`_droiddeck._tcp`). Nothing leaves your network.

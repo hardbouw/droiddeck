@@ -35,12 +35,8 @@
     <string name="sent">Na rekenaar gestuur</string>
     <string name="not_connected">Geen rekenaar gekoppel nie</string>
     <string name="open_link">Maak skakel van rekenaar oop</string>
-    <string name="a11y_label">DroidDeck-afstandbeheer</string>
-    <string name="a11y_desc">Laat jou gekoppelde rekenaar op hierdie foon tik, swiep, teks invoer en knoppies druk terwyl jy die skerm oor Wi-Fi spieël.</string>
     <string name="mirror_request">Jou rekenaar wil hierdie skerm wys</string>
     <string name="mirror_request_tap">Tik om skermspieëling toe te laat</string>
-    <string name="perm_control">Afstandbeheer</string>
-    <string name="perm_control_desc">Tik en voer teks in vanaf die rekenaar oor Wi-Fi (Toeganklikheid).</string>
     <string name="perm_overlay">Wys oor ander toepassings</string>
     <string name="perm_overlay_desc">Laat spieëling en skakels van die rekenaar begin sonder om op ’n kennisgewing te tik.</string>
     <string name="update_downloading">Laai DroidDeck-opdatering af</string>

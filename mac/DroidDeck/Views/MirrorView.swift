@@ -143,7 +143,7 @@ struct MirrorLauncher: View {
             Text("Tip: Phone apps opens a single app in its own window; that's lighter than the whole screen.").font(.caption).foregroundStyle(.secondary)
             .buttonStyle(.borderedProminent)
             .disabled(model.selectedDevice == nil || model.selectedDevice?.transport == .mtp)
-            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone, and turn on DroidDeck remote control under Accessibility to tap and type.")
+            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone. That mirror is view-only; to tap and type, connect with wireless debugging.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
         }
     }

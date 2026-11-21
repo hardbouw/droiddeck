@@ -1,17 +1,12 @@
 package za.co.hbit.droiddeck
 
-import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Path
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
@@ -22,12 +17,9 @@ import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
@@ -37,157 +29,6 @@ import za.co.hbit.droiddeck.link.Frames
 import za.co.hbit.droiddeck.link.proto.BulkOpen
 import za.co.hbit.droiddeck.link.proto.Envelope
 import za.co.hbit.droiddeck.link.proto.FileReply
-import za.co.hbit.droiddeck.link.proto.InputEvent
-
-/**
- * Remote control from the desktop without adb: taps, swipes, scrolling, text
- * and system buttons through the AccessibilityService. The user turns it on
- * once in Settings › Accessibility › Installed apps › DroidDeck.
- */
-class ControlService : AccessibilityService() {
-    companion object {
-        @Volatile var instance: ControlService? = null
-    }
-
-    override fun onServiceConnected() {
-        instance = this
-    }
-
-    override fun onUnbind(intent: Intent?): Boolean {
-        instance = null
-        return super.onUnbind(intent)
-    }
-
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
-
-    fun realSize(): Pair<Int, Int> {
-        val b = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-        return b.width() to b.height()
-    }
-
-    fun gesture(path: Path, durationMs: Long) {
-        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(1, 59_000))
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
-    }
-
-    fun focused(): AccessibilityNodeInfo? = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-}
-
-object RemoteControl {
-    private var path: Path? = null
-    private var downAt = 0L
-    private var startX = 0f
-    private var startY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
-    private val main = Handler(Looper.getMainLooper())
-
-    val available: Boolean get() = ControlService.instance != null
-
-    fun handle(ev: InputEvent) {
-        val svc = ControlService.instance ?: return
-        main.post { runCatching { dispatch(svc, ev) }.onFailure { Log.w(LinkService.TAG, "input failed: $it") } }
-    }
-
-    private fun dispatch(svc: ControlService, ev: InputEvent) {
-        val (rw, rh) = svc.realSize()
-        fun mx(x: Int) = if (ev.width > 0) x.toFloat() * rw / ev.width else x.toFloat()
-        fun my(y: Int) = if (ev.height > 0) y.toFloat() * rh / ev.height else y.toFloat()
-        when (ev.kind) {
-            InputEvent.Kind.TOUCH -> {
-                val x = mx(ev.x).coerceIn(0f, rw - 1f)
-                val y = my(ev.y).coerceIn(0f, rh - 1f)
-                when (ev.action) {
-                    0 -> {
-                        path = Path().apply { moveTo(x, y) }
-                        downAt = SystemClock.uptimeMillis()
-                        startX = x; startY = y; lastX = x; lastY = y
-                    }
-                    2 -> path?.let {
-                        if (kotlin.math.abs(x - lastX) + kotlin.math.abs(y - lastY) > 2f) {
-                            it.lineTo(x, y); lastX = x; lastY = y
-                        }
-                    }
-                    1 -> path?.let {
-                        it.lineTo(x, y)
-                        val moved = kotlin.math.abs(x - startX) + kotlin.math.abs(y - startY)
-                        val held = SystemClock.uptimeMillis() - downAt
-                        // A short, still press is a tap; otherwise replay the drag with its real duration.
-                        val duration = if (moved < 12f && held < 350) 40L else held.coerceAtLeast(60)
-                        svc.gesture(it, duration)
-                        path = null
-                    }
-                }
-            }
-            InputEvent.Kind.SCROLL -> {
-                val x = mx(ev.x)
-                val y = my(ev.y)
-                val dist = rh * 0.25f
-                val p = Path().apply {
-                    moveTo(x, y)
-                    lineTo((x + ev.dx * dist).coerceIn(0f, rw - 1f), (y + ev.dy * dist).coerceIn(0f, rh - 1f))
-                }
-                svc.gesture(p, 180)
-            }
-            InputEvent.Kind.TEXT -> {
-                val node = svc.focused() ?: return
-                // Paste keeps the cursor position and works in every text field.
-                svc.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DroidDeck", ev.text))
-                LinkService.instance?.lastFromDesktop = ev.text
-                node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-            }
-            InputEvent.Kind.KEY -> key(svc, ev.name)
-            InputEvent.Kind.GLOBAL -> global(svc, ev.name)
-            else -> {}
-        }
-    }
-
-    private fun key(svc: ControlService, name: String) {
-        val node = svc.focused()
-        when (name) {
-            "enter" -> node?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-            "backspace", "delete" -> {
-                node ?: return
-                val text = node.text?.toString() ?: return
-                var start = node.textSelectionStart
-                var end = node.textSelectionEnd
-                if (start < 0 || end < 0) { start = text.length; end = text.length }
-                val (a, b) = when {
-                    start != end -> minOf(start, end) to maxOf(start, end)
-                    name == "backspace" && start > 0 -> start - 1 to start
-                    name == "delete" && start < text.length -> start to start + 1
-                    else -> return
-                }
-                val newText = text.removeRange(a, b)
-                node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
-                })
-                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, a)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, a)
-                })
-            }
-            "escape" -> svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            else -> global(svc, name)
-        }
-    }
-
-    private fun global(svc: ControlService, name: String) {
-        val action = when (name) {
-            "back" -> AccessibilityService.GLOBAL_ACTION_BACK
-            "home" -> AccessibilityService.GLOBAL_ACTION_HOME
-            "app_switch" -> AccessibilityService.GLOBAL_ACTION_RECENTS
-            "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
-            "quick_settings" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
-            "power", "power_dialog" -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
-            "lock" -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
-            "screenshot" -> AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
-            else -> return
-        }
-        svc.performGlobalAction(action)
-    }
-}
 
 /**
  * Screen mirroring over the link (no adb): MediaProjection → H.264 encoder →
