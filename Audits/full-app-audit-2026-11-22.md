@@ -642,11 +642,13 @@ and WP4 are the data-loss and security work; the rest is robustness.
 | D4 | Remote control | **Remove all remote-control features**; they interfere with Hardus's banking app. Mirroring stays view-only. See WP11 |
 | D5 | Mac signing (M22) | **Open.** Explained to Hardus on 2026-11-22; waiting for a yes or no. Do not change signing until then |
 
-**Open question that decides whether D1 can work as designed:** many banking apps refuse to run
-while Developer options or USB debugging is on, or while another app may draw over them. D1
-needs USB debugging on (adb over Wi-Fi). If Hardus's banking app objects to USB debugging, D1
-cannot be fully automatic; fall back to the manual design in WP1 part B and ask Hardus before
-building part A. Ask which of these the banking app shows before starting WP1.
+**Banking app (answered by Hardus, 2026-11-22):** the banking app refused to start only while
+DroidDeck's Accessibility "remote control" service was switched on, saying an app from outside
+the Play Store was installed. With that service off it starts normally, and other sideloaded
+apps and USB debugging do not bother it. So D1's design (adb over Wi-Fi and Tailscale) is fine.
+The Accessibility service is already gone (`39cbd4c`); WP11 removes what is left of remote
+control. Never add an AccessibilityService back. Keep the overlay removal in WP11 as a
+precaution, and if the banking app ever objects again, check the overlay grant first.
 
 ### WP0 — Housekeeping, no code
 
@@ -667,8 +669,8 @@ building part A. Ask which of these the banking app shows before starting WP1.
 
 ### WP1 — Automatic two-way text clipboard over Wi-Fi and Tailscale (D1)
 
-Fixes L1, L3, L4, L13, M3, M4, M6, A13, F1 (receive part), F2 (pull part). Read the open
-question under Decisions first.
+Fixes L1, L3, L4, L13, M3, M4, M6, A13, F1 (receive part), F2 (pull part). The banking-app
+question is answered under Decisions: adb over the network is fine.
 
 **How it will work.** Desktop → phone already works in the background over both adb and the
 link, because Android allows writing the clipboard from a service. Phone → desktop is the hard
@@ -855,7 +857,8 @@ Fixes M21, A20 (strings), F25 (strings). Move literals to keys in `core/src/i18n
 
 ### WP11 — Remove remote control (D4)
 
-Hardus's banking app misbehaves with DroidDeck's remote-control features. Remove every way
+Hardus's banking app refused to start while DroidDeck's Accessibility remote-control service
+was on (removed in `39cbd4c`). Remove every way
 DroidDeck injects input into the phone or draws over other apps. Screen mirroring stays,
 view-only. Do this before or together with WP1, because WP1 must not rely on overlays.
 
