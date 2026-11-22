@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the signed release APK of the DroidDeck companion and (optionally)
-# install it with `adb install -r`.
+# install it with `adb install -r --user current`.
 #
 #   scripts/build-apk.sh            build android/app/build/outputs/apk/release/app-release.apk
 #   scripts/build-apk.sh --install  …and install on the connected phone
@@ -48,5 +48,7 @@ echo "Built $APK"
 if [[ "${1:-}" == "--install" ]]; then
   ADB="$ROOT/vendor/platform-tools/adb"
   [[ -x "$ADB" ]] || ADB=adb
-  "$ADB" install -r "$APK"
+  # DroidDeck's private adb server (port 5038), so the app's own server keeps the USB
+  # interface. `--user current` keeps Samsung's Dual Messenger profile from getting a copy.
+  "$ADB" -P 5038 install -r --user current "$APK"
 fi

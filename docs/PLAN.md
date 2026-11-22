@@ -110,7 +110,7 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | --- | --- |
 | Android signing | Release build signed with the Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`; Gradle reads the path from `TOOLIFY_ANDROID_KEYSTORE_FILE` in the git-ignored `android/local.properties` (same as Toolify) |
 | Android package | Its own applicationId (e.g. `za.co.hbit.droiddeck`), so it installs beside Toolify |
-| Android install and updates | `adb install -r` only; no auto-updates, no server |
+| Android install and updates | `adb install -r --user current` only; no auto-updates, no server |
 | Mac app | Built in Xcode on the M5, signed with the free Apple ID personal team |
 | Fedora app | `cargo build --release` on the Fedora desktop; installed to `~/.local/bin` with a `.desktop` file |
 
@@ -123,7 +123,7 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | Distribution | No app stores, no update server, no auto-updates |
 | Mac signing | Free Apple ID personal team |
 | Android signing | Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`, via `TOOLIFY_ANDROID_KEYSTORE_FILE` in `android/local.properties` |
-| Android updates | `adb install -r` only |
+| Android updates | `adb install -r --user current` only |
 | Minimum OS | Whatever the M5 and S25 Ultra run now |
 | Linux | Fedora (GNOME on Wayland) in the initial build |
 | Repo | Private `hardbouw/droiddeck`, local folder `~/Documents/Coding Projects/DroidDeck`, commit directly to main |

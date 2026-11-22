@@ -165,7 +165,7 @@ TOOLIFY_ANDROID_KEY_ALIAS=…
 TOOLIFY_ANDROID_KEY_PASSWORD=…
 ```
 
-It refuses to build a release without them. The APK is installed and updated with `adb install -r` only. A debug build and a release build can't replace each other because their signatures differ. Uninstall one before installing the other.
+It refuses to build a release without them. The APK is installed and updated with `adb -P 5038 install -r --user current` only (`scripts/build-apk.sh --install` does this). `--user current` matters on Samsung: a plain install also puts a copy in the Dual Messenger profile, which then fights the real app for the link port. A debug build and a release build can't replace each other because their signatures differ. Uninstall one before installing the other.
 
 The link protocol lives in `proto/droiddeck.proto` and is compiled for both sides: Rust uses `prost` + `protox` (no `protoc` install needed), Android uses the protobuf Gradle plugin (javalite).
 

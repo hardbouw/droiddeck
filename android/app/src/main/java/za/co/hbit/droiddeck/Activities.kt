@@ -96,8 +96,10 @@ private fun MainScreen() {
     BackHandler(enabled = screen != Screen.HOME) {
         screen = if (screen == Screen.SETTINGS) Screen.HOME else Screen.SETTINGS
     }
-    @Suppress("UNUSED_EXPRESSION") tick
-    val perms = permissions(ctx) { askPerm.launch(it) }
+    // Re-check every permission whenever the app resumes (e.g. back from a Settings page),
+    // a runtime permission dialog closes, or the screen changes. Keying on tick/screen makes
+    // the read explicit; a bare `tick` statement is not a reliable recomposition trigger.
+    val perms = remember(tick, screen) { permissions(ctx) { askPerm.launch(it) } }
     val title = when (screen) {
         Screen.HOME -> stringResource(R.string.app_name)
         Screen.SETTINGS -> stringResource(R.string.settings)

@@ -23,4 +23,4 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | `…/link/Store.kt` | Device id, paired desktops, frame I/O |
 | `helper/` | The shell-user clipboard helper (dex). See `scripts/build-helper.sh` |
 
-The protocol comes from `../proto/droiddeck.proto`. Package: `za.co.hbit.droiddeck`, so it installs beside Toolify. Release builds are signed with the Toolify keystore through `local.properties` (see `docs/BUILD.md`). Install and update with `adb install -r` only.
+The protocol comes from `../proto/droiddeck.proto`. Package: `za.co.hbit.droiddeck`, so it installs beside Toolify. Release builds are signed with the Toolify keystore through `local.properties` (see `docs/BUILD.md`). Install and update with `adb -P 5038 install -r --user current` only.

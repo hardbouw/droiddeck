@@ -37,4 +37,4 @@ See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
 - Builds, tests and installs run locally. No GitHub Actions or any CI.
 - Commit directly to `main`.
 - The Android app is signed with the existing Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`. Gradle reads the path from `TOOLIFY_ANDROID_KEYSTORE_FILE` in the git-ignored `android/local.properties`, the same as Toolify. The keystore, its `.base64` copy and `local.properties` never go in this repo.
-- The APK is installed and updated with `adb install -r` only.
+- The APK is installed and updated with `adb -P 5038 install -r --user current` only (`scripts/build-apk.sh --install`). Never uninstall it: that wipes the phone's link key and every pairing.

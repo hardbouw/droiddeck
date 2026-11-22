@@ -75,7 +75,9 @@ pub fn install(server: &AdbServer, serial: &str, apk: &Path) -> Result<String> {
         return Err(CoreError::device(format!("{} is not a file", apk.display())));
     }
     let p = apk.to_string_lossy();
-    let out = server.run(&["-s", serial, "install", "-r", &p])?;
+    // `--user current`: a plain `adb install` installs for every user on the phone,
+    // which on Samsung includes the Dual Messenger profile and leaves a second copy.
+    let out = server.run(&["-s", serial, "install", "-r", "--user", "current", &p])?;
     if out.contains("Success") {
         Ok(out.trim().to_string())
     } else {
