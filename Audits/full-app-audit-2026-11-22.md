@@ -640,7 +640,7 @@ and WP4 are the data-loss and security work; the rest is robustness.
 | D2 | Wi-Fi adb fallback (C6): on by default or opt-in? | **Stays on.** Follows from D1: Android lets only the focused app, the keyboard app or the shell user read the clipboard in the background, so automatic phone → desktop sync needs the shell-user helper, which needs adb over the network. Harden it instead (WP4 item 3) |
 | D3 | Release binaries in git (B3) | **Trim the RPM now** (WP0 item 5). The longer-term choice (release assets, LFS or Tailscale copy) is still open |
 | D4 | Remote control | **Remove all remote-control features**; they interfere with Hardus's banking app. Mirroring stays view-only. See WP11 |
-| D5 | Mac signing (M22) | **Open.** Explained to Hardus on 2026-11-22; waiting for a yes or no. Do not change signing until then |
+| D5 | Mac signing (M22) | **Yes: sign with Hardus's free Apple ID personal team** instead of ad-hoc. See WP6 |
 
 **Banking app (answered by Hardus, 2026-11-22):** the banking app refused to start only while
 DroidDeck's Accessibility "remote control" service was switched on, saying an app from outside
@@ -828,7 +828,19 @@ Mac build.
 
 ### WP6 — Mac app
 
-Fixes M1 (rest), M2, M11–M20, M23–M25, M27, M29, M30, and M22 only if Hardus says yes to D5. Mac build
+Fixes M1 (rest), M2, M11–M20, M22–M25, M27, M29, M30.
+
+M22 signing (D5, decided yes). The Mac keychain already holds one valid
+"Apple Development: <Hardus's Apple ID>" identity (`security find-identity -v -p codesigning`;
+take the 10-character team ID from that line). In `mac/project.yml` set
+`CODE_SIGN_IDENTITY: "Apple Development"`, `DEVELOPMENT_TEAM: <team ID>`, keep
+`CODE_SIGN_STYLE: Manual` unless Xcode needs Automatic, and fix the comment above it. Leave the
+sandbox off and hardened runtime off for now. Make sure the bundled `adb` and `scrcpy-server`
+are re-signed with the same identity (the bundle script runs before signing; check
+`codesign --verify --deep --strict` on the built app). Rebuild, install to `/Applications`,
+then check `codesign -dv /Applications/DroidDeck.app` shows the team identifier and not
+`Signature=adhoc`. Tell Hardus that macOS may ask once more for Notifications, Local Network
+and USB access after the first signed build, and should not ask again after later builds. Mac build
 only; no RPM needed.
 
 ### WP7 — Fedora app
