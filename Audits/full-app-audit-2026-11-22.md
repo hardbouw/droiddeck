@@ -257,7 +257,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: add an `Unpair` message sent before the local delete; on receipt remove the entry and
   close the session.
 
-**L15 · Low · Phone image clips are always saved as `.png`**
+**L15 · Low · Phone image clips are always saved as `.png`** — **Won't fix** (2026-11-22): clipboard sync becomes text only (D1); remove image clip handling instead (WP1 item 3).
 - Where: `core/src/ffi.rs:607`; `Activities.kt:432-436`.
 - Fix: sniff the magic bytes on the desktop and use the right extension.
 
@@ -399,7 +399,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 | --- | --- | --- | --- |
 | C17 | `core/src/files.rs:160` | Delete guard misses SD card roots and aliases (`/storage/XXXX-XXXX`, `/storage/self/primary`, `/mnt/sdcard`) | Refuse any `/storage/<one component>`, `/storage/emulated/<n>` and the known aliases |
 | C18 | `core/src/db.rs:160-165`, `:211-214`; `core/src/ffi.rs:1698` | Clipboard and notification history, pairings and `contacts-last.vcf` are plaintext, mode 0644 in a 0755 folder. Nothing reads the vcf. Clip images, `edit/` copies and `thumbs/` are never cleaned | Create the folder 0700 and files 0600; stop writing the vcf; delete clip images with their rows; clean `edit/` when a session ends; cap `thumbs/` |
-| C19 | `core/src/adb/server.rs:93-96` | An empty `adb-trace` file from 17 Nov is still in this Mac's data folder, so adb runs with `ADB_TRACE=all`. `$TMPDIR/adb.502.log` is 61 MB and growing and holds shell and clipboard traffic | Delete both (WP0); show the tracing state in Settings and diagnostics; use the configured data dir, not the default one |
+| C19 | `core/src/adb/server.rs:93-96` | **Files deleted 2026-11-22; code part open.** An empty `adb-trace` file from 17 Nov is still in this Mac's data folder, so adb runs with `ADB_TRACE=all`. `$TMPDIR/adb.502.log` is 61 MB and growing and holds shell and clipboard traffic | Delete both (WP0); show the tracing state in Settings and diagnostics; use the configured data dir, not the default one |
 | C20 | `core/src/adb/mod.rs:255-257`, `:312-315`; `core/src/mirror.rs:487`; `core/src/photos.rs:88` | Buffers are sized from device-supplied lengths, up to 4 GiB | Cap names at 4096, sync data at 64 KiB, video packets at 16 MiB; skip thumbnails over 64 MB |
 | C21 | `core/src/mirror.rs:379-382`, `:413-418`, `:462-465`, `:497-502` | The video thread keeps the session alive after the UI drops it; `stop()` can block on a stalled write; the handshake has no timeout; over the link, touch and key calls return `Ok` and do nothing since the Accessibility service was removed | Give the thread a `Weak`; add a write timeout and a separate shutdown handle; return `Unsupported` for link input |
 | C22 | `core/src/tracker.rs:226-244`, `:368-369` | Device-list callbacks run outside the lock from several threads and can arrive out of order | Serialise emits or add a generation counter |
@@ -628,74 +628,110 @@ Docs drift:
 
 ## Part 3 — Fix plan
 
-Work packages are in the order to do them. Each is one or a few commits. WP1 and WP2 fix what
-Hardus reported; WP3 and WP4 are the data-loss and security work; the rest is robustness.
+Work packages are in the order to do them, except WP11 (remove remote control), which goes
+before or with WP1. Each is one or a few commits. WP1 and WP2 fix what Hardus reported; WP3
+and WP4 are the data-loss and security work; the rest is robustness.
 
-### Decisions needed from Hardus first
+### Decisions (Hardus, 2026-11-22)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
-| D1 | Pull over Wi-Fi needs the phone unlocked and "Display over other apps" allowed; otherwise the phone shows a "Tap to send clipboard" notification. Acceptable? | Yes. Android gives no other way without adb or Accessibility |
-| D2 | Wi-Fi adb fallback (C6): keep on by default, or make it opt-in? | Opt-in, with the serial check. The companion link covers Wi-Fi |
-| D3 | Release binaries in git (B3): keep committing, GitHub Release assets fetched by a `get.sh`, Git LFS, or copy over Tailscale? | Short term: trim the RPM (F22) and re-clone the laptop with `git clone --filter=blob:none`. Then move to release assets uploaded with the local `gh` CLI. Change the build number to a committed counter before any history clean-up |
-| D4 | Mirroring over the link is view-only since Accessibility was removed. Hide the controls there? | Yes |
-| D5 | Sign the Mac app with the personal-team identity instead of ad-hoc (M22)? | Yes, if macOS keeps asking for permissions after rebuilds |
+| D1 | How should phone → desktop clipboard work? | **Automatic, both ways, text only**, whenever the phone is unlocked and reachable over the same Wi-Fi or over Tailscale. Images are not synced. See WP1 |
+| D2 | Wi-Fi adb fallback (C6): on by default or opt-in? | **Stays on.** Follows from D1: Android lets only the focused app, the keyboard app or the shell user read the clipboard in the background, so automatic phone → desktop sync needs the shell-user helper, which needs adb over the network. Harden it instead (WP4 item 3) |
+| D3 | Release binaries in git (B3) | **Trim the RPM now** (WP0 item 5). The longer-term choice (release assets, LFS or Tailscale copy) is still open |
+| D4 | Remote control | **Remove all remote-control features**; they interfere with Hardus's banking app. Mirroring stays view-only. See WP11 |
+| D5 | Mac signing (M22) | **Open.** Explained to Hardus on 2026-11-22; waiting for a yes or no. Do not change signing until then |
+
+**Open question that decides whether D1 can work as designed:** many banking apps refuse to run
+while Developer options or USB debugging is on, or while another app may draw over them. D1
+needs USB debugging on (adb over Wi-Fi). If Hardus's banking app objects to USB debugging, D1
+cannot be fully automatic; fall back to the manual design in WP1 part B and ask Hardus before
+building part A. Ask which of these the banking app shows before starting WP1.
 
 ### WP0 — Housekeeping, no code
 
-1. Delete `~/Library/Application Support/DroidDeck/adb-trace` and `$TMPDIR/adb.502.log`, then
-   restart DroidDeck (C19). Ask Hardus first; they are his files.
+1. ~~Delete `~/Library/Application Support/DroidDeck/adb-trace` and `$TMPDIR/adb.502.log`~~
+   Done 2026-11-22 (see Fix notes). The running adb server keeps tracing until DroidDeck is
+   quit and reopened.
 2. With the phone on USB: `adb -P 5038 shell pm list packages --user 95 | grep droiddeck`. If it
    lists the app, remove only the clone: `adb -P 5038 shell pm uninstall --user 95 za.co.hbit.droiddeck`.
 3. Delete the stale `dist/droiddeck-0.1.0-20*.rpm` and the `/dist/` lines in `.gitignore`.
 4. Add to `CLAUDE.md` under "Other rules": install the phone app only with
    `adb -P 5038 install -r --user current`; never uninstall it, because that wipes the phone's
    key and every pairing.
+5. **Trim the RPM (D3, F22).** In `scripts/build-rpm.sh` ship only `platform-tools/adb` (check
+   with `ldd` in the container whether it needs `lib64/libc++.so`; ship that too if so) plus
+   one copy of `NOTICE.txt`; drop the second NOTICE copy (`build-rpm.sh:54`). Update
+   `scripts/release-linux.sh:44` and the `find_adb` path if the layout changes. Run
+   `scripts/release-linux.sh` and report the old and new RPM sizes to Hardus (28 is 10.6 MB).
 
-### WP1 — Clipboard pull over the link, and clipboard reliability
+### WP1 — Automatic two-way text clipboard over Wi-Fi and Tailscale (D1)
 
-Fixes L1, L3, L4, L13, L15, M3, M4, M6, A13, F2 (pull part). Needs D1.
+Fixes L1, L3, L4, L13, M3, M4, M6, A13, F1 (receive part), F2 (pull part). Read the open
+question under Decisions first.
 
-1. **Protocol** (`proto/droiddeck.proto`): add `message ClipboardRequest {}` as `Envelope` body
-   tag 34. Bump `PROTOCOL_VERSION` (`core/src/link/mod.rs:26`) and `LinkService.PROTOCOL` to 2.
-   Fix the stale header comment.
-2. **Phone** (`LinkService.kt`, `Activities.kt`): on `CLIPBOARD_REQUEST`:
-   - if the device is locked (`KeyguardManager.isDeviceLocked`), reply `ErrorReply("Unlock the phone first")`;
-   - else if `Settings.canDrawOverlays`, start `ClipboardActivity` with `toast=false`,
-     `manual=true` and the request id; the activity replies on that session with a
-     `ClipboardUpdate` (`reply_to` = the request id), or `ErrorReply("Clipboard is empty")`;
-   - else post a "Tap to send clipboard" notification that opens the activity, and reply
-     `ErrorReply("Tap the DroidDeck notification on the phone, or allow Display over other apps")`.
-   - `ClipboardActivity` must finish after 3 s without focus and reply with an error.
-   - Manual sends skip the `lastFromDesktop` guard (`DroidDeckApp.kt:59`).
-3. **Helper** (`android/helper/.../Main.java`): for a forced `GET` with no clip print
-   `ERR empty-or-locked`; for a non-text, non-image clip print `ERR unsupported`. Rebuild the jar
-   into `core/assets/droiddeck-helper.jar` (see `docs/BUILD.md`).
-4. **Core** (`core/src/ffi.rs`, `core/src/clipboard.rs`, `core/src/db.rs`):
-   - `pull_clipboard`: resolve the serial to the best route; if `adb_ready`, send `GET` and wait
-     up to 3 s for `TEXT`, `IMG` or `ERR`; else if the link is up and `hello.protocol >= 2`,
-     `link_request(ClipboardRequest, 6 s)` and feed the reply to `on_phone_clip`; else return
-     `Unsupported("Update DroidDeck on the phone")` or `Link("phone not connected")`.
-   - Add a `manual` flag to `on_phone_clip`. When manual, skip the echo guard, and when
-     `add_clip` finds a duplicate, return the existing row so `clipboard_received` still fires.
-   - Add `manual: bool` to `ClipEntry`, or a separate listener call, so the UIs know to apply
-     the clip even with auto-sync off.
-   - Save image clips with the extension that matches their magic bytes.
-5. **Mac** (`AppModel.swift`): delete `ignoreNextPasteboard` (M4). Apply manual pulls to the
-   pasteboard regardless of auto-sync (M3). Show "Clipboard pulled" and errors as a notification
-   when the window is not visible (M1).
-6. **Fedora** (`linux/src/main.rs`): apply manual pulls regardless of auto-sync; errors as
-   `gio::Notification`.
-7. **Tests:** core unit tests for the manual path (duplicate text still delivered) and for the
-   helper `ERR` lines; extend `core/tests/link.rs` `fake_phone` to answer `ClipboardRequest`.
+**How it will work.** Desktop → phone already works in the background over both adb and the
+link, because Android allows writing the clipboard from a service. Phone → desktop is the hard
+direction: the shell-user helper (`android/helper/.../Main.java`) already watches the
+clipboard every 400 ms and reports changes, but it only runs over adb. So part A makes adb over
+the network always available on Wi-Fi and Tailscale; part B covers the case where adb is not
+available.
 
-Done when, on the real phone:
-- Wi-Fi only (no adb): Pull on the Mac puts the phone's clipboard on the Mac pasteboard.
-- Pulling the same text twice works both times.
-- With auto-sync off, Pull still sets the pasteboard.
-- With the phone locked, the Mac shows "Unlock the phone first".
-- After receiving a clip from the phone, the next Mac copy is pushed to the phone.
-- A phone app on protocol 1 gives "Update DroidDeck on the phone".
+**Part A — keep the helper running over Wi-Fi and Tailscale**
+
+1. **Tailscale addresses.** `prepare_wifi` (`core/src/ffi.rs:455-483`) already stores the
+   phone's LAN and Tailscale (100.64.0.0/10) addresses in `wifi_addrs.<phone id>` and
+   `wifi_reconnect_loop` (`:487-519`) already tries them. Order the candidates LAN first, then
+   Tailscale, and log which one connected. Confirm on the S25 that adbd on 5555 answers on the
+   Tailscale interface (NV).
+2. **Helper on every adb route.** When the preferred route of a phone changes (USB → Wi-Fi adb →
+   Tailscale adb), start the helper on the new route within 5 s and stop it on the old one
+   (`ffi.rs:396-446` handles new and hidden routes; check it also covers a route that replaces
+   one that vanished). The helper must restart automatically if its process dies.
+3. **Text only.** In the helper, stop emitting `IMG` lines; in the core and both UIs, ignore
+   image clips for sync (`clipboard.rs:117-122`, `ffi.rs:603-611`, Mac `receivedClip`, Fedora
+   `Ev::Clip`). Keep history entries text-only. Leave the phone's manual "Send" of an image
+   working only if trivial; otherwise drop it too.
+4. **Unlocked only.** The helper gets no clip while the phone is locked (NV); make it skip
+   silently in the watcher and print `ERR locked` for a forced `GET`.
+5. **Reboot gap.** Legacy `adb tcpip 5555` is turned off when the phone reboots. After a reboot
+   the phone must be plugged in once (or Wireless debugging re-enabled) before automatic sync
+   resumes. Show this on the device card ("Plug in once to restore Wi-Fi clipboard sync") when
+   the phone is reachable over the link but not over adb.
+6. **Echo guards** (L3): automatic sync keeps the guards; a manual Pull or the phone's Send
+   button skips them (`manual` flag through `on_phone_clip`, re-emit the existing row on a
+   duplicate).
+7. **Desktop apps.** Mac: delete `ignoreNextPasteboard` (M4); apply received clips to the
+   pasteboard when auto-sync is on and always for a manual pull (M3). Fedora: apply received
+   clips when the window gets focus if they could not be set in the background (F1 receive
+   part); manual pull always applies (F2).
+
+**Part B — when adb is not available (link only)**
+
+8. Add `message ClipboardRequest {}` as `Envelope` body tag 34; bump `PROTOCOL_VERSION`
+   (`core/src/link/mod.rs:26`) and `LinkService.PROTOCOL` to 2 (L13).
+9. Phone: on `CLIPBOARD_REQUEST`, if locked reply `ErrorReply("Unlock the phone first")`;
+   otherwise post a "Tap to send clipboard" notification that opens `ClipboardActivity` with
+   `manual=true`, and reply `ErrorReply("Tap the DroidDeck notification on the phone")`. Do
+   **not** use "Display over other apps" to start the activity (D4, WP11).
+10. Core `pull_clipboard`: helper `GET` when `adb_ready`, waiting up to 3 s for `TEXT` or `ERR`;
+    else `ClipboardRequest` over the link; else a clear error. Pull stays enabled for
+    link-only phones (M6).
+11. Mac and Fedora: show the device card hint "Clipboard sync from the phone needs Wi-Fi adb"
+    while only the link is up.
+
+**Tests:** core unit tests for the manual path and helper `ERR` lines; `core/tests/link.rs`
+`fake_phone` answers `ClipboardRequest`; a test that image clips are ignored.
+
+Done when, on the real phone and Mac (and then Hardus on Fedora):
+- Phone on the same Wi-Fi, unplugged, unlocked: copy text on the phone, paste on the Mac
+  within 2 s, without touching DroidDeck on either side.
+- The same with the Mac on another network and both on Tailscale.
+- Copy on the Mac, paste on the phone, both cases.
+- Copying an image on either side syncs nothing and shows no error.
+- Phone locked: nothing syncs and nothing errors; after unlocking, the next copy syncs.
+- After a phone reboot without USB, the device card shows the "plug in once" hint.
+- After receiving a clip from the phone, the next Mac copy is pushed to the phone (M4).
 
 Releases: Mac build, APK, and the Fedora RPM (`scripts/release-linux.sh`).
 
@@ -771,7 +807,10 @@ Fixes A2, A14, C5, C6 (after D2), C18, C20, C24, L12, M9, M10, M28, F4, F19, B1.
 1. Remove the browsable intent filter from `PairActivity`; accept only private or loopback
    hosts; show the hosts in the dialog (A2).
 2. WebDAV: Host and Origin checks and a random path prefix (C5).
-3. Wi-Fi adb fallback: opt-in and serial check (C6).
+3. Wi-Fi adb fallback stays on (D2). Harden it: after `adb connect`, compare `ro.serialno`
+   with the stored serial and disconnect on mismatch; only probe addresses on the network the
+   phone was prepared on plus Tailscale (100.64.0.0/10); skip the adbd restart while a transfer
+   or mount is active (C6).
 4. Data folder 0700, files 0600, stop writing `contacts-last.vcf`, clean leftovers (C18).
 5. Length caps (C20, L12); bounded pre-handshake threads on the phone (A14).
 6. Mac: skip concealed pasteboards (M9); quarantine pulled files (M10); confirm APK installs
@@ -787,7 +826,7 @@ Mac build.
 
 ### WP6 — Mac app
 
-Fixes M1 (rest), M2, M11–M20, M23–M27, M29, M30, and M22 if Hardus says yes to D5. Mac build
+Fixes M1 (rest), M2, M11–M20, M23–M25, M27, M29, M30, and M22 only if Hardus says yes to D5. Mac build
 only; no RPM needed.
 
 ### WP7 — Fedora app
@@ -811,6 +850,44 @@ Fixes B2–B12 and the docs drift table. Apply decision D3. Add `scripts/release
 
 Fixes M21, A20 (strings), F25 (strings). Move literals to keys in `core/src/i18n.rs`, the Mac
 `Localizable.strings` files and Android `strings.xml`, with Afrikaans for each.
+
+---
+
+### WP11 — Remove remote control (D4)
+
+Hardus's banking app misbehaves with DroidDeck's remote-control features. Remove every way
+DroidDeck injects input into the phone or draws over other apps. Screen mirroring stays,
+view-only. Do this before or together with WP1, because WP1 must not rely on overlays.
+
+1. **scrcpy control off.** `core/src/mirror.rs:102`, `:132-138`: always start scrcpy-server with
+   `control=false`. Remove `touch`, `scroll`, `key`, `press`, `text`, `start_app` and the
+   control socket (`mirror.rs:462-602`, `:497-502`) and their FFI exports in `core/src/ffi.rs`.
+2. **Link input.** Remove `InputEvent` and `PhoneCommand.LOCK` from `proto/droiddeck.proto`;
+   mark their tags `reserved`. Remove the no-op handlers (`LinkService.kt:278`, `:346`).
+3. **"Phone apps in their own windows"** (`ffi.rs:1755` `new_display`, Mac and Fedora phone-app
+   windows) only works with control, so remove the feature and its UI. Confirm with Hardus
+   before deleting it if unsure.
+4. **Desktop UI.** Mac `MirrorView.swift` and Fedora `linux/src/mirror.rs`: remove mouse,
+   scroll and keyboard capture, the navigation buttons (back, home, app switch, notifications)
+   and any "control" toggles. Fedora `mirror.rs:237-241` (F11) goes with it.
+5. **No overlay permission.** Stop granting it during USB pairing
+   (`core/src/ffi.rs:1597-1600` `appops set … SYSTEM_ALERT_WINDOW allow`). Remove
+   `SYSTEM_ALERT_WINDOW` from `AndroidManifest.xml:29` and the permission row on the phone's
+   Permissions screen. `OPEN_URL` (`LinkService.kt:350-358`) and Wi-Fi mirror consent then
+   always use a tappable notification. On the current phone, revoke the grant once:
+   `adb -P 5038 shell appops set za.co.hbit.droiddeck SYSTEM_ALERT_WINDOW default`.
+6. **Leftovers.** Delete the Accessibility remnants in docs and tests: `docs/PLAN.md:75`, `:99`,
+   `docs/BUILD.md:55`, `android/README.md:11`, `:21`, `proto/droiddeck.proto:233`,
+   `core/src/ffi.rs:1724`, `core/examples/e2e.rs:438-463`, `core/src/mirror.rs:1-4`, `:333-335`.
+   Update the README feature list and `docs/PLAN.md` ("Screen mirroring, view only").
+7. Closes A19, C21 (input part), F11, M26 (control part), and the D4 item in the docs table.
+
+Done when: no code path sends input to the phone (grep for `InputEvent`, `control=true`,
+`inject`, `SYSTEM_ALERT_WINDOW` finds nothing outside the fix notes); mirroring still works
+over USB, Wi-Fi adb and the link; `appops get za.co.hbit.droiddeck SYSTEM_ALERT_WINDOW` on the
+phone shows `default`; Hardus confirms the banking app behaves.
+
+Releases: Mac build, APK, Fedora RPM.
 
 ---
 
@@ -841,7 +918,6 @@ Fixes M21, A20 (strings), F25 (strings). Move literals to keys in `core/src/i18n
 
 ## Fix notes
 
-No fixes yet.
-
 | Date | Agent / session | Findings | What was done | How verified | Commit | Still open |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-22 | Claude (audit session) | C19 (data part) | Deleted the `adb-trace` marker in the Mac data folder and the 61 MB `$TMPDIR/adb.502.log`, with Hardus's go-ahead | `ls` shows both gone | Recorded in "Audit: Hardus's decisions on the fix plan" | The running adb server keeps tracing to the unlinked log until DroidDeck is quit and reopened; the code part of C19 (show tracing state, use the configured data dir) is open |
