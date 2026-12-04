@@ -47,6 +47,8 @@ object AgentRunner {
     private const val COMPACT_EVERY = 10
     /** Longest Toolify response passed to Claude, in characters. */
     private const val MAX_TOOLIFY_CHARS = 60_000
+    /** Longest earlier conversation passed to a new run, in characters. */
+    private const val MAX_EARLIER_CHARS = 12_000
     /** Longest side of the screen in the agent's coordinate space (and screenshots). */
     private const val AGENT_LONG_EDGE = 1560f
 
@@ -87,12 +89,29 @@ object AgentRunner {
         appContext = ctx.applicationContext
         PhotoStore.clear(appContext)
         SheetStore.begin()
-        log.clear()
+        // The conversation carries on until the owner chooses "Clear conversation": a new message
+        // such as "just do November" refers to the earlier ones, so the run gets them as context.
+        val earlier = earlierConversation()
         log.add(Entry("you", task))
         status.value = Status.RUNNING
         AgentService.instance?.showNotification(task)
-        thread = Thread({ run(key, task) }, "droiddeck-agent").apply { start() }
+        thread = Thread({ run(key, task, earlier) }, "droiddeck-agent").apply { start() }
         return null
+    }
+
+    /** The owner's messages and the agent's replies so far (steps left out), newest kept if it is long. */
+    private fun earlierConversation(): String? {
+        val lines = log.filter { it.kind != "step" }.map { e ->
+            when (e.kind) { "you" -> "Owner: ${e.text}"; "error" -> "(Run ended: ${e.text})"; else -> "You: ${e.text}" }
+        }
+        if (lines.isEmpty()) return null
+        val kept = ArrayDeque<String>()
+        var size = 0
+        for (l in lines.asReversed()) {
+            if (size + l.length > MAX_EARLIER_CHARS && kept.isNotEmpty()) break
+            kept.addFirst(l.take(MAX_EARLIER_CHARS)); size += l.length
+        }
+        return (if (kept.size < lines.size) "(earlier messages left out)\n" else "") + kept.joinToString("\n")
     }
 
     fun stop() {
@@ -110,7 +129,7 @@ object AgentRunner {
 
     // ---------------------------------------------------------------- loop
 
-    private fun run(apiKey: String, task: String) {
+    private fun run(apiKey: String, task: String, earlier: String?) {
         val client: AnthropicClient = AnthropicOkHttpClient.builder().apiKey(apiKey).build()
         try {
             val svc = AgentService.instance ?: throw AgentError("Agent control was turned off.")
@@ -119,7 +138,9 @@ object AgentRunner {
             val toolify = ToolifyLink.linkedAs.value.takeIf { ToolifyLink.isLinked(appContext) }
             val system = systemPrompt(size.x, size.y, scale, toolify)
             val tools = (if (toolify != null) TOOLS + TOOLIFY_TOOLS else TOOLS) + SHEET_TOOLS
-            val turns = mutableListOf<Turn>(Turn.User("Task: $task\n\nCurrent screen:\n${describe(svc, scale)}"))
+            val turns = mutableListOf<Turn>(Turn.User(
+                (if (earlier != null) "Earlier in this conversation (the new task may refer to it, e.g. \"do the same for November\"; carry over everything it does not change):\n$earlier\n\n" else "") +
+                "Task: $task\n\nCurrent screen:\n${describe(svc, scale)}"))
             var compactBefore = 0
             // Assistant turns before this index are sent without their thinking blocks (see request()).
             var thinkingFrom = 0
