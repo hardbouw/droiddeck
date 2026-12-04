@@ -267,7 +267,7 @@ typedef void (*UniffiCallbackInterfaceEventListenerMethod1)(uint64_t, RustBuffer
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD2
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD2
-typedef void (*UniffiCallbackInterfaceEventListenerMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEventListenerMethod2)(uint64_t, RustBuffer, int8_t, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -428,6 +428,11 @@ int8_t uniffi_droiddeck_core_fn_method_droiddeck_clip_auto_sync(void*_Nonnull pt
 void uniffi_droiddeck_core_fn_method_droiddeck_clip_clear(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_COPIED_FROM_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_COPIED_FROM_HISTORY
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_clip_copied_from_history(void*_Nonnull ptr, int64_t id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_DELETE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_DELETE
 void uniffi_droiddeck_core_fn_method_droiddeck_clip_delete(void*_Nonnull ptr, int64_t id, RustCallStatus *_Nonnull out_status
@@ -441,6 +446,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_clip_set_pinned(void*_Nonnull ptr
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIPBOARD_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIPBOARD_HISTORY
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_clipboard_history(void*_Nonnull ptr, RustBuffer query, uint32_t limit, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIPBOARD_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIPBOARD_STATUS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_clipboard_status(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_COMPANION_VERSION
@@ -818,6 +828,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_volume(void*_Nonnull ptr, R
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_volumes(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_WAIT_FOR_PHONE
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_WAIT_FOR_PHONE
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_wait_for_phone(void*_Nonnull ptr, uint32_t seconds, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_WIRELESS_CONNECT
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_WIRELESS_CONNECT
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_wireless_connect(void*_Nonnull ptr, RustBuffer host_port, RustCallStatus *_Nonnull out_status
@@ -865,7 +880,7 @@ void uniffi_droiddeck_core_fn_method_eventlistener_transfer_updated(void*_Nonnul
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
-void uniffi_droiddeck_core_fn_method_eventlistener_clipboard_received(void*_Nonnull ptr, RustBuffer entry, RustCallStatus *_Nonnull out_status
+void uniffi_droiddeck_core_fn_method_eventlistener_clipboard_received(void*_Nonnull ptr, RustBuffer entry, int8_t apply, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_LINK_CHANGED
@@ -1323,6 +1338,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clip_clear(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_COPIED_FROM_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_COPIED_FROM_HISTORY
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clip_copied_from_history(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_DELETE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_DELETE
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clip_delete(void
@@ -1338,6 +1359,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clip_set_pinned(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIPBOARD_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIPBOARD_HISTORY
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIPBOARD_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIPBOARD_STATUS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_status(void
     
 );
 #endif
@@ -1788,6 +1815,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_volume(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_VOLUMES
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_VOLUMES
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_volumes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_WAIT_FOR_PHONE
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_WAIT_FOR_PHONE
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_wait_for_phone(void
     
 );
 #endif

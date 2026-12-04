@@ -60,7 +60,6 @@ import javax.net.ssl.SSLSocket
 import za.co.hbit.droiddeck.link.Desktop
 import za.co.hbit.droiddeck.link.Frames
 import za.co.hbit.droiddeck.link.Identity
-import za.co.hbit.droiddeck.link.proto.ClipboardUpdate
 import za.co.hbit.droiddeck.link.proto.Envelope
 import za.co.hbit.droiddeck.link.proto.FileOffer
 import za.co.hbit.droiddeck.link.proto.PairRequest
@@ -410,27 +409,40 @@ class ClipboardActivity : Activity() {
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
         val app = application as DroidDeckApp
         var sent = false
+        var textOnly = false
         if (item != null) {
-            val uri = item.uri
+            // Text only (decision D1): images aren't sent.
             val mime = clip.description?.getMimeType(0) ?: ""
-            if (uri != null && mime.startsWith("image/")) {
-                val bytes = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-                if (bytes != null && bytes.size < 8 * 1024 * 1024) {
-                    sent = LinkService.broadcast(
-                        Envelope.newBuilder().setClipboard(ClipboardUpdate.newBuilder().setImagePng(com.google.protobuf.ByteString.copyFrom(bytes)).setTs(System.currentTimeMillis())).build()
-                    )
-                }
+            if (item.uri != null && mime.startsWith("image/")) {
+                textOnly = true
             } else {
                 sent = app.sendClipboardText(item.coerceToText(this)?.toString() ?: "")
             }
         }
         if (intent?.getBooleanExtra("toast", true) != false) {
-            Toast.makeText(this, if (sent) R.string.sent else R.string.not_connected, Toast.LENGTH_SHORT).show()
+            val msg = when {
+                textOnly -> R.string.clip_text_only
+                sent -> R.string.sent
+                else -> R.string.not_connected
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
         finish()
         overridePendingTransition(0, 0)
     }
 
+}
+
+/** "Send to desktop" in Android's text-selection menu (CB6). The system hands
+ *  over the selected text, so no clipboard read is needed. */
+class SendTextActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val text = intent?.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString() ?: ""
+        val sent = (application as DroidDeckApp).sendClipboardText(text)
+        Toast.makeText(this, if (sent) R.string.sent else R.string.not_connected, Toast.LENGTH_SHORT).show()
+        finish()
+    }
 }
 
 /** Quick Settings tile "Send clipboard". */

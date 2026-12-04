@@ -18,7 +18,8 @@ import java.util.Base64;
  * clipboard restriction for apps does not apply.
  *
  * Protocol (line based, UTF-8):
- *   stdout: READY <sdk> | TEXT <b64> | IMG <b64-uri> <mime> | OK | ERR <msg>
+ *   stdout: READY <sdk> | TEXT <b64> | OK | ERR <msg>
+ *   Text only (Hardus's decision D1): image clips are not reported.
  *   stdin:  SET <b64> | GET | QUIT
  */
 public final class Main {
@@ -94,7 +95,8 @@ public final class Main {
                     String cur = currentText();
                     if (cur != null && !cur.equals(lastText)) {
                         lastText = cur;
-                        if (!cur.equals(lastSetText)) emitText(cur);
+                        if (cur.equals(lastSetText)) lastSetText = null; // our own write, once
+                        else { lastSetText = null; emitText(cur); }
                     }
                 } catch (Throwable ignored) {
                 }
@@ -124,21 +126,34 @@ public final class Main {
     /** Emit the current clip. Returns its text if it was text. */
     private static String emitCurrent(boolean force) throws Exception {
         ClipData clip = getClip();
-        if (clip == null || clip.getItemCount() == 0) return null;
+        if (clip == null || clip.getItemCount() == 0) {
+            // Android hands the shell no clip while the phone is locked.
+            if (force) OUT.println("ERR The phone's clipboard is empty, or the phone is locked");
+            return null;
+        }
         ClipData.Item item = clip.getItemAt(0);
         ClipDescription desc = clip.getDescription();
         if (item.getUri() != null && desc != null && desc.getMimeTypeCount() > 0) {
             String mime = desc.getMimeType(0);
             if (mime != null && mime.startsWith("image/")) {
-                OUT.println("IMG " + b64(item.getUri().toString()) + " " + mime);
+                if (force) OUT.println("ERR The phone's clipboard holds an image; DroidDeck syncs text only");
                 return null;
             }
         }
         CharSequence cs = item.getText();
         if (cs == null && item.getHtmlText() != null) cs = item.getHtmlText();
-        if (cs == null) return null;
+        if (cs == null || cs.length() == 0) {
+            if (force) OUT.println("ERR The phone's clipboard holds no text");
+            return null;
+        }
         String text = cs.toString();
-        if (!force && text.equals(lastSetText)) return text; // our own write, don't echo
+        // Our own write is dropped once; after that the same text copied again on
+        // the phone is reported like any other copy.
+        if (!force && text.equals(lastSetText)) {
+            lastSetText = null;
+            return text;
+        }
+        lastSetText = null;
         emitText(text);
         return text;
     }

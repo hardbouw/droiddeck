@@ -643,11 +643,23 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func clipClear() throws 
     
+    /**
+     * The desktop UI is about to put a history entry on the desktop clipboard:
+     * move it to the top instead of adding a duplicate, and don't sync the
+     * pasteboard change it causes (CB8). Returns the moved entry.
+     */
+    func clipCopiedFromHistory(id: Int64)  -> ClipEntry?
+    
     func clipDelete(id: Int64) throws 
     
     func clipSetPinned(id: Int64, pinned: Bool) throws 
     
     func clipboardHistory(query: String, limit: UInt32)  -> [ClipEntry]
+    
+    /**
+     * Clipboard sync state of a phone for its device card (CB3).
+     */
+    func clipboardStatus(serial: String)  -> ClipSyncStatus
     
     /**
      * Version of the DroidDeck app on the phone (from the link), if connected.
@@ -778,7 +790,10 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func pull(serial: String, remotePath: String, localDir: String) throws  -> UInt64
     
     /**
-     * Ask the phone for its current clipboard; it arrives via `clipboard_received`.
+     * Ask the phone for its current clipboard; it arrives via
+     * `clipboard_received` with `apply` set. Over adb the helper answers; over
+     * the link only, the phone shows a notification to tap (Android lets apps
+     * read the clipboard only while they are in front).
      */
     func pullClipboard(serial: String) throws 
     
@@ -828,6 +843,9 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      */
     func serveWebdav(serial: String) throws  -> String
     
+    /**
+     * The supervisor starts or stops the helpers within a few seconds.
+     */
     func setClipAutoSync(on: Bool) 
     
     func setSetting(key: String, value: String) throws 
@@ -901,6 +919,12 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func volume(serial: String) throws  -> [Int32]
     
     func volumes(serial: String)  -> [StorageVolume]
+    
+    /**
+     * Wait up to `seconds` for a connected phone (for actions that start
+     * DroidDeck, DV4). Returns its best route.
+     */
+    func waitForPhone(seconds: UInt32)  -> String?
     
     func wirelessConnect(hostPort: String) throws  -> String
     
@@ -1057,6 +1081,19 @@ open func clipClear()throws   {try rustCallWithError(FfiConverterTypeCoreError_l
 }
 }
     
+    /**
+     * The desktop UI is about to put a history entry on the desktop clipboard:
+     * move it to the top instead of adding a duplicate, and don't sync the
+     * pasteboard change it causes (CB8). Returns the moved entry.
+     */
+open func clipCopiedFromHistory(id: Int64) -> ClipEntry?  {
+    return try!  FfiConverterOptionTypeClipEntry.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_clip_copied_from_history(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(id),$0
+    )
+})
+}
+    
 open func clipDelete(id: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_clip_delete(self.uniffiClonePointer(),
         FfiConverterInt64.lower(id),$0
@@ -1077,6 +1114,17 @@ open func clipboardHistory(query: String, limit: UInt32) -> [ClipEntry]  {
     uniffi_droiddeck_core_fn_method_droiddeck_clipboard_history(self.uniffiClonePointer(),
         FfiConverterString.lower(query),
         FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Clipboard sync state of a phone for its device card (CB3).
+     */
+open func clipboardStatus(serial: String) -> ClipSyncStatus  {
+    return try!  FfiConverterTypeClipSyncStatus_lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_clipboard_status(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
     )
 })
 }
@@ -1436,7 +1484,10 @@ open func pull(serial: String, remotePath: String, localDir: String)throws  -> U
 }
     
     /**
-     * Ask the phone for its current clipboard; it arrives via `clipboard_received`.
+     * Ask the phone for its current clipboard; it arrives via
+     * `clipboard_received` with `apply` set. Over adb the helper answers; over
+     * the link only, the phone shows a notification to tap (Android lets apps
+     * read the clipboard only while they are in front).
      */
 open func pullClipboard(serial: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_pull_clipboard(self.uniffiClonePointer(),
@@ -1568,6 +1619,9 @@ open func serveWebdav(serial: String)throws  -> String  {
 })
 }
     
+    /**
+     * The supervisor starts or stops the helpers within a few seconds.
+     */
 open func setClipAutoSync(on: Bool)  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_set_clip_auto_sync(self.uniffiClonePointer(),
         FfiConverterBool.lower(on),$0
@@ -1778,6 +1832,18 @@ open func volumes(serial: String) -> [StorageVolume]  {
 })
 }
     
+    /**
+     * Wait up to `seconds` for a connected phone (for actions that start
+     * DroidDeck, DV4). Returns its best route.
+     */
+open func waitForPhone(seconds: UInt32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_wait_for_phone(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(seconds),$0
+    )
+})
+}
+    
 open func wirelessConnect(hostPort: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_wireless_connect(self.uniffiClonePointer(),
@@ -1870,9 +1936,6 @@ public func FfiConverterTypeDroidDeck_lower(_ value: DroidDeck) -> UnsafeMutable
 
 
 
-/**
- * Events from the core. Called on background threads.
- */
 public protocol EventListener: AnyObject, Sendable {
     
     func devicesChanged(devices: [DeviceInfo]) 
@@ -1880,9 +1943,10 @@ public protocol EventListener: AnyObject, Sendable {
     func transferUpdated(transfer: TransferInfo) 
     
     /**
-     * A clip arrived from a phone. If auto-sync is on the UI should put it on the desktop clipboard.
+     * A clip arrived from a phone. When `apply` is true the UI puts it on the
+     * desktop clipboard (auto-sync is on, or the user pulled or sent it).
      */
-    func clipboardReceived(entry: ClipEntry) 
+    func clipboardReceived(entry: ClipEntry, apply: Bool) 
     
     func linkChanged(device: String, connected: Bool, detail: String) 
     
@@ -1893,9 +1957,6 @@ public protocol EventListener: AnyObject, Sendable {
     func log(level: String, message: String) 
     
 }
-/**
- * Events from the core. Called on background threads.
- */
 open class EventListenerImpl: EventListener, @unchecked Sendable {
     fileprivate let pointer: UnsafeMutableRawPointer!
 
@@ -1963,11 +2024,13 @@ open func transferUpdated(transfer: TransferInfo)  {try! rustCall() {
 }
     
     /**
-     * A clip arrived from a phone. If auto-sync is on the UI should put it on the desktop clipboard.
+     * A clip arrived from a phone. When `apply` is true the UI puts it on the
+     * desktop clipboard (auto-sync is on, or the user pulled or sent it).
      */
-open func clipboardReceived(entry: ClipEntry)  {try! rustCall() {
+open func clipboardReceived(entry: ClipEntry, apply: Bool)  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_eventlistener_clipboard_received(self.uniffiClonePointer(),
-        FfiConverterTypeClipEntry_lower(entry),$0
+        FfiConverterTypeClipEntry_lower(entry),
+        FfiConverterBool.lower(apply),$0
     )
 }
 }
@@ -2068,6 +2131,7 @@ fileprivate struct UniffiCallbackInterfaceEventListener {
         clipboardReceived: { (
             uniffiHandle: UInt64,
             entry: RustBuffer,
+            apply: Int8,
             uniffiOutReturn: UnsafeMutableRawPointer,
             uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
         ) in
@@ -2077,7 +2141,8 @@ fileprivate struct UniffiCallbackInterfaceEventListener {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
                 return uniffiObj.clipboardReceived(
-                     entry: try FfiConverterTypeClipEntry_lift(entry)
+                     entry: try FfiConverterTypeClipEntry_lift(entry),
+                     apply: try FfiConverterBool.lift(apply)
                 )
             }
 
@@ -3273,6 +3338,80 @@ public func FfiConverterTypeClipEntry_lift(_ buf: RustBuffer) throws -> ClipEntr
 #endif
 public func FfiConverterTypeClipEntry_lower(_ value: ClipEntry) -> RustBuffer {
     return FfiConverterTypeClipEntry.lower(value)
+}
+
+
+/**
+ * Events from the core. Called on background threads.
+ * Clipboard sync state of one phone, for its device card.
+ */
+public struct ClipSyncStatus {
+    public var syncing: Bool
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(syncing: Bool, text: String) {
+        self.syncing = syncing
+        self.text = text
+    }
+}
+
+#if compiler(>=6)
+extension ClipSyncStatus: Sendable {}
+#endif
+
+
+extension ClipSyncStatus: Equatable, Hashable {
+    public static func ==(lhs: ClipSyncStatus, rhs: ClipSyncStatus) -> Bool {
+        if lhs.syncing != rhs.syncing {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(syncing)
+        hasher.combine(text)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeClipSyncStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ClipSyncStatus {
+        return
+            try ClipSyncStatus(
+                syncing: FfiConverterBool.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ClipSyncStatus, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.syncing, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeClipSyncStatus_lift(_ buf: RustBuffer) throws -> ClipSyncStatus {
+    return try FfiConverterTypeClipSyncStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeClipSyncStatus_lower(_ value: ClipSyncStatus) -> RustBuffer {
+    return FfiConverterTypeClipSyncStatus.lower(value)
 }
 
 
@@ -6691,6 +6830,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeClipEntry: FfiConverterRustBuffer {
+    typealias SwiftType = ClipEntry?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeClipEntry.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeClipEntry.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeFileEntry: FfiConverterRustBuffer {
     typealias SwiftType = FileEntry?
 
@@ -7267,6 +7430,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clip_clear() != 44713) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_clip_copied_from_history() != 33839) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clip_delete() != 43583) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7274,6 +7440,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_history() != 19609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_clipboard_status() != 51997) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_companion_version() != 8511) {
@@ -7390,7 +7559,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_pull() != 23819) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull_clipboard() != 3930) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull_clipboard() != 33136) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_push() != 33358) {
@@ -7429,7 +7598,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_serve_webdav() != 26481) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_set_clip_auto_sync() != 32774) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_set_clip_auto_sync() != 1604) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_set_setting() != 28970) {
@@ -7501,6 +7670,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_volumes() != 6509) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_wait_for_phone() != 62195) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_wireless_connect() != 12990) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7519,7 +7691,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_eventlistener_transfer_updated() != 62449) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_clipboard_received() != 22828) {
+    if (uniffi_droiddeck_core_checksum_method_eventlistener_clipboard_received() != 42193) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_eventlistener_link_changed() != 63990) {

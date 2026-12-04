@@ -53,10 +53,10 @@ class DroidDeckApp : Application() {
         getSystemService(NotificationManager::class.java).notify(nid++, n)
     }
 
-    /** Send text to every connected desktop. Returns false if none is connected. */
+    /** Send text to every connected desktop. Returns false if none is connected.
+     *  Always sent, even if it came from the desktop (the user asked for it). */
     fun sendClipboardText(text: String): Boolean {
         if (text.isEmpty()) return false
-        if (text == LinkService.instance?.lastFromDesktop) return true
         return LinkService.broadcast(
             Envelope.newBuilder().setClipboard(ClipboardUpdate.newBuilder().setText(text).setTs(System.currentTimeMillis())).build()
         )

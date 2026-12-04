@@ -40,7 +40,7 @@ impl EventListener for Printer {
             println!("transfer {} {:?} {} bytes {}", t.id, t.state, t.done_bytes, t.error);
         }
     }
-    fn clipboard_received(&self, e: ClipEntry) {
+    fn clipboard_received(&self, e: ClipEntry, _apply: bool) {
         println!("clipboard from {}: {:?}", e.device, e.text);
     }
     fn link_changed(&self, d: String, c: bool, detail: String) {

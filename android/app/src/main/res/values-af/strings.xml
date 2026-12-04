@@ -61,4 +61,9 @@
         <item quantity="one">%d toestemming het aandag nodig</item>
         <item quantity="other">%d toestemmings het aandag nodig</item>
     </plurals>
+    <string name="clip_unlock_first">Ontsluit eers die foon en trek dan weer</string>
+    <string name="clip_tap_to_send">Tik om die knipbord te stuur</string>
+    <string name="clip_tap_to_send_desc">DroidDeck stuur die foon se knipbord na die rekenaar as jy tik.</string>
+    <string name="clip_tap_notification">Tik op die DroidDeck-kennisgewing op die foon om sy knipbord te stuur</string>
+    <string name="clip_text_only">DroidDeck sinkroniseer net teks</string>
 </resources>

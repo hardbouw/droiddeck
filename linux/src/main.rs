@@ -31,7 +31,8 @@ pub const APP_ID: &str = "za.co.hbit.droiddeck";
 pub enum Ev {
     Devices(Vec<DeviceInfo>),
     Transfer(TransferInfo),
-    Clip(ClipEntry),
+    /// A phone clip; `apply` = put it on the desktop clipboard.
+    Clip(ClipEntry, bool),
     Link(String, bool, String),
     Paired(Pairing),
     FileReceived(String, String),
@@ -47,8 +48,8 @@ impl EventListener for Listener {
     fn transfer_updated(&self, t: TransferInfo) {
         let _ = self.0.send_blocking(Ev::Transfer(t));
     }
-    fn clipboard_received(&self, e: ClipEntry) {
-        let _ = self.0.send_blocking(Ev::Clip(e));
+    fn clipboard_received(&self, e: ClipEntry, apply: bool) {
+        let _ = self.0.send_blocking(Ev::Clip(e, apply));
     }
     fn link_changed(&self, d: String, c: bool, detail: String) {
         let _ = self.0.send_blocking(Ev::Link(d, c, detail));
@@ -74,7 +75,13 @@ pub struct App {
     pub toasts: RefCell<Option<adw::ToastOverlay>>,
     pub gapp: adw::Application,
     pub pages: RefCell<Option<pages::Pages>>,
-    pub last_clip_set: RefCell<String>,
+    /// Desktop clipboard text DroidDeck last saw or set; a focus check only
+    /// reports a change from this, so focusing the window doesn't re-send it.
+    pub last_clip_seen: RefCell<String>,
+    /// A phone clip that couldn't be set while the window was in the background.
+    pub pending_clip: RefCell<Option<String>>,
+    /// The GNOME Shell clipboard extension said it's on (CB5).
+    pub clip_relay: std::cell::Cell<bool>,
     pub battery_label: RefCell<Option<gtk::Label>>,
 }
 
@@ -93,12 +100,34 @@ impl App {
         self.selected_device().map(|d| d.serial)
     }
 
+    /// A toast in the window, or a system notification while the window isn't
+    /// showing (hotkeys, `droiddeck --send` and the Files "Send to phone"; F2).
     pub fn toast(&self, msg: &str) {
+        let visible = self.window.borrow().as_ref().map(|w| w.is_visible()).unwrap_or(false);
+        if !visible {
+            let n = gio::Notification::new("DroidDeck");
+            n.set_body(Some(msg));
+            self.gapp.send_notification(Some("droiddeck-message"), &n);
+            return;
+        }
         if let Some(t) = self.toasts.borrow().as_ref() {
             let toast = adw::Toast::new(msg);
             toast.set_timeout(4);
             t.add_toast(toast);
         }
+    }
+
+    /// Run `then` with a phone. Right after DroidDeck starts (`droiddeck --send`,
+    /// Nautilus "Send to phone") phones take a moment to appear: wait (DV4).
+    pub fn with_phone(self: &Rc<Self>, then: impl FnOnce(&Rc<App>, String) + 'static) {
+        if let Some(s) = self.serial() {
+            then(self, s);
+            return;
+        }
+        self.run("Phone", |c| Ok(c.wait_for_phone(8)), move |me, s| match s {
+            Some(s) => then(me, s),
+            None => me.toast(&tr("hint.no_devices")),
+        });
     }
 
     /// Run blocking core work on a thread; deliver the result on the main loop.
@@ -144,29 +173,57 @@ impl App {
         self.run("Pull clipboard", move |c| c.pull_clipboard(serial), |_, _| {});
     }
 
-    /// GNOME on Wayland doesn't let background apps watch the clipboard, so we
-    /// check it whenever the window gains focus (plus the hotkey commands).
+    /// GNOME on Wayland doesn't let background apps watch the clipboard. With
+    /// the DroidDeck GNOME extension on, the shell reports each copy
+    /// (`desktop-clip` action); without it we check whenever the window gains
+    /// focus, and set a phone clip that arrived in the background.
     pub fn sync_clipboard_on_focus(self: &Rc<Self>) {
         let Some(cb) = self.clipboard() else { return };
+        if let Some(t) = self.pending_clip.borrow_mut().take() {
+            *self.last_clip_seen.borrow_mut() = t.clone();
+            cb.set_text(&t);
+            return;
+        }
         let me = self.clone();
         cb.read_text_async(gio::Cancellable::NONE, move |r| {
             if let Ok(Some(t)) = r {
-                let t = t.to_string();
-                if *me.last_clip_set.borrow() != t {
-                    let core = me.core.clone();
-                    std::thread::spawn(move || core.desktop_clipboard_changed(t));
-                }
+                me.desktop_clip(t.to_string());
             }
         });
     }
 
-    pub fn send_files(self: &Rc<Self>, paths: Vec<String>) {
-        let Some(serial) = self.serial() else {
-            self.toast(&tr("hint.no_devices"));
+    /// The desktop clipboard holds `t`: sync it if it changed.
+    pub fn desktop_clip(self: &Rc<Self>, t: String) {
+        if t.is_empty() || *self.last_clip_seen.borrow() == t {
             return;
-        };
-        let n = paths.len();
-        self.run("Send to phone", move |c| c.send_to_phone(serial, paths), move |me, _| me.toast(&format!("{} ({n})", tr("msg.sent"))));
+        }
+        *self.last_clip_seen.borrow_mut() = t.clone();
+        let core = self.core.clone();
+        std::thread::spawn(move || core.desktop_clipboard_changed(t));
+    }
+
+    /// Put a phone clip on the desktop clipboard.
+    pub fn set_desktop_clip(self: &Rc<Self>, text: &str) {
+        *self.last_clip_seen.borrow_mut() = text.to_string();
+        // For the GNOME extension, which may set the clipboard in the background.
+        if let Some(conn) = self.gapp.dbus_connection() {
+            let _ = conn.emit_signal(None, "/za/co/hbit/droiddeck", "za.co.hbit.droiddeck.Clipboard", "PhoneClip", Some(&(text,).to_variant()));
+        }
+        let active = self.window.borrow().as_ref().map(|w| w.is_active()).unwrap_or(false);
+        if let Some(cb) = self.clipboard() {
+            cb.set_text(text);
+        }
+        if !active && !self.clip_relay.get() {
+            // Wayland may ignore a set from the background: set it again on focus.
+            *self.pending_clip.borrow_mut() = Some(text.to_string());
+        }
+    }
+
+    pub fn send_files(self: &Rc<Self>, paths: Vec<String>) {
+        self.with_phone(move |me, serial| {
+            let n = paths.len();
+            me.run("Send to phone", move |c| c.send_to_phone(serial, paths), move |me, _| me.toast(&format!("{} ({n})", tr("msg.sent"))));
+        });
     }
 
     pub fn pick_and_send(self: &Rc<Self>) {
@@ -185,12 +242,10 @@ impl App {
     }
 
     pub fn install_apk(self: &Rc<Self>, path: String) {
-        let Some(serial) = self.serial() else {
-            self.toast(&tr("hint.no_devices"));
-            return;
-        };
-        self.toast(&format!("Installing {}…", std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
-        self.run("Install", move |c| c.install_apk(serial, path), |me, _| me.toast(&tr("msg.installed")));
+        self.with_phone(move |me, serial| {
+            me.toast(&format!("Installing {}…", std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+            me.run("Install", move |c| c.install_apk(serial, path), |me, _| me.toast(&tr("msg.installed")));
+        });
     }
 
     /// Mount the phone over WebDAV with GVfs and open it in Nautilus.
@@ -231,16 +286,10 @@ impl App {
                     self.toast(&format!("Transfer failed: {} — {}", t.name, t.error));
                 }
             }
-            Ev::Clip(e) => {
-                if self.core.clip_auto_sync() && e.kind == "text" {
-                    *self.last_clip_set.borrow_mut() = e.text.clone();
-                    if let Some(cb) = self.clipboard() {
-                        cb.set_text(&e.text);
-                    }
-                } else if e.kind == "image" {
-                    if let (Some(cb), Ok(tex)) = (self.clipboard(), gtk::gdk::Texture::from_filename(&e.image_path)) {
-                        cb.set_texture(&tex);
-                    }
+            Ev::Clip(e, apply) => {
+                // Text only (D1): image clips are no longer synced (CB10).
+                if apply && e.kind == "text" {
+                    self.set_desktop_clip(&e.text);
                 }
                 if let Some(p) = self.pages.borrow().as_ref() {
                     p.reload_clips(self);
@@ -278,6 +327,25 @@ fn install_actions(app: &Rc<App>) {
         g.add_action(&a);
     };
     simple("push-clipboard", Box::new(|a, _| a.push_clipboard()), false);
+    // Called by the GNOME Shell extension over D-Bus (org.gtk.Actions).
+    simple(
+        "desktop-clip",
+        Box::new(|a, v| {
+            if let Some(t) = v.and_then(|v| v.get::<String>()) {
+                a.desktop_clip(t);
+            }
+        }),
+        true,
+    );
+    simple(
+        "clip-relay",
+        Box::new(|a, v| {
+            let on = v.and_then(|v| v.get::<String>()).as_deref() == Some("on");
+            a.clip_relay.set(on);
+            log::info!("GNOME clipboard extension {}", if on { "on" } else { "off" });
+        }),
+        true,
+    );
     simple("pull-clipboard", Box::new(|a, _| a.pull_clipboard()), false);
     simple("send-file", Box::new(|a, _| a.pick_and_send()), false);
     simple("open-files", Box::new(|a, _| a.open_in_files()), false);
@@ -500,7 +568,9 @@ fn main() -> glib::ExitCode {
             toasts: RefCell::new(None),
             gapp: gapp.clone(),
             pages: RefCell::new(None),
-            last_clip_set: RefCell::new(String::new()),
+            last_clip_seen: RefCell::new(String::new()),
+            pending_clip: RefCell::new(None),
+            clip_relay: std::cell::Cell::new(false),
             battery_label: RefCell::new(None),
         });
         install_actions(&app);
@@ -554,6 +624,8 @@ fn main() -> glib::ExitCode {
                 }
             }
             Some("--quit") => gapp.activate_action("quit", None),
+            // Start at login: run in the background without opening the window (DV19).
+            Some("--background") => {}
             Some(other) if !other.starts_with("--") => {
                 // Files passed by the file manager ("Open with DroidDeck").
                 let files: Vec<String> = args.iter().map(|f| cmd.create_file_for_arg(f).path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| f.clone())).collect();

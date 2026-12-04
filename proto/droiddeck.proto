@@ -33,6 +33,7 @@ message Envelope {
     ContactsReply contacts_reply = 31;
     FileOffer file_offer = 32;
     PhoneCommand phone_command = 33;
+    ClipboardRequest clipboard_request = 34;  // protocol 2
 
     FileRequest file_request = 40;
     FileReply file_reply = 41;
@@ -73,11 +74,18 @@ message PairAccept {
   string desktop_name = 2;
 }
 
+// Text only (decision D1); image_png is no longer sent or read.
 message ClipboardUpdate {
   string text = 1;
   bytes image_png = 2;
   int64 ts = 3;
 }
+
+// Desktop asks for the phone's clipboard (manual Pull without adb). The phone
+// can't read it in the background: it replies with an ErrorReply saying what
+// to do (unlock, tap the notification) and sends a ClipboardUpdate once the
+// user taps.
+message ClipboardRequest {}
 
 message VolumeCommand {
   enum Stream { MUSIC = 0; RING = 1; NOTIFICATION = 2; ALARM = 3; CALL = 4; }

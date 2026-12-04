@@ -50,7 +50,8 @@ class LinkService : Service() {
     companion object {
         const val TAG = "DroidDeck"
         const val PORT = 47100
-        const val PROTOCOL = 1
+        /** 2: ClipboardRequest (2026-12-04). */
+        const val PROTOCOL = 2
         @Volatile var instance: LinkService? = null
 
         fun start(ctx: Context) {
@@ -258,6 +259,7 @@ class LinkService : Service() {
         when (env.bodyCase) {
             Envelope.BodyCase.PING -> reply(s, env, Envelope.newBuilder().setPong(Pong.newBuilder().setTs(env.ping.ts)))
             Envelope.BodyCase.CLIPBOARD -> setClipboard(env.clipboard.text)
+            Envelope.BodyCase.CLIPBOARD_REQUEST -> clipboardRequest(s, env)
             Envelope.BodyCase.VOLUME -> volume(env.volume)
             Envelope.BodyCase.CONTACTS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setContactsReply(Contacts.read(this)))
@@ -274,14 +276,27 @@ class LinkService : Service() {
 
     // ---------- clipboard ----------
 
-    @Volatile var lastFromDesktop: String = ""
-
     private fun setClipboard(text: String) {
-        lastFromDesktop = text
+        if (text.isEmpty()) return
         main.post {
             val cm = getSystemService(ClipboardManager::class.java)
             cm.setPrimaryClip(ClipData.newPlainText("DroidDeck", text))
         }
+    }
+
+    /** Manual Pull from a desktop without adb. Android only lets an app read the
+     *  clipboard while it is in front, so the user taps a notification that opens
+     *  ClipboardActivity, which sends it. */
+    private fun clipboardRequest(s: Session, req: Envelope) {
+        val locked = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        val msg = if (locked) {
+            getString(R.string.clip_unlock_first)
+        } else {
+            val i = Intent(this, ClipboardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.notifyIntent(getString(R.string.clip_tap_to_send), getString(R.string.clip_tap_to_send_desc), i)
+            getString(R.string.clip_tap_notification)
+        }
+        reply(s, req, Envelope.newBuilder().setError(ErrorReply.newBuilder().setMessage(msg)))
     }
 
     // ---------- battery ----------

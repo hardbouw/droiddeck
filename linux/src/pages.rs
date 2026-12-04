@@ -179,16 +179,19 @@ impl Pages {
             let me = app.clone();
             let c2 = c.clone();
             copy.connect_clicked(move |_| {
+                if c2.kind != "text" {
+                    me.toast("DroidDeck syncs text only");
+                    return;
+                }
+                // Moves the entry to the top instead of adding it again (CB8).
+                let _ = me.core.clip_copied_from_history(c2.id);
+                *me.last_clip_seen.borrow_mut() = c2.text.clone();
                 if let Some(cb) = me.clipboard() {
-                    if c2.kind == "image" {
-                        if let Ok(t) = gtk::gdk::Texture::from_filename(&c2.image_path) {
-                            cb.set_texture(&t);
-                        }
-                    } else {
-                        *me.last_clip_set.borrow_mut() = c2.text.clone();
-                        cb.set_text(&c2.text);
-                    }
-                    me.toast(&tr("msg.copied"));
+                    cb.set_text(&c2.text);
+                }
+                me.toast(&tr("msg.copied"));
+                if let Some(p) = me.pages.borrow().as_ref() {
+                    p.reload_clips(&me);
                 }
             });
             let send = gtk::Button::from_icon_name("document-send-symbolic");
@@ -360,6 +363,10 @@ fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {
     group.add(&row("Android", &if d.android_version.is_empty() { "—".into() } else { format!("{} (SDK {})", d.android_version, d.sdk) }));
     group.add(&row(&tr("label.battery"), &format!("{} {} {}", battery_text(d), d.battery_status, d.battery_temp_c.map(|t| format!("{t:.1} °C")).unwrap_or_default())));
     group.add(&row(&tr("label.link"), &tr(if d.link_connected { "label.connected" } else { "label.disconnected" })));
+    let clip = app.core.clipboard_status(d.serial.clone());
+    if !clip.text.is_empty() {
+        group.add(&row(&tr("tab.clipboard"), &clip.text));
+    }
     page.add(&group);
 
     if d.state == DeviceState::Device {
@@ -796,7 +803,11 @@ fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry)
     bar.append(&pull);
     bar.append(&clear);
     b.append(&bar);
-    let hint = gtk::Label::new(Some("GNOME on Wayland: the clipboard syncs when DroidDeck's window gets focus. For hotkeys, add GNOME custom shortcuts running `droiddeck --push-clipboard` and `droiddeck --pull-clipboard`."));
+    let hint = gtk::Label::new(Some(if app.clip_relay.get() {
+        "Background sync is on (DroidDeck GNOME extension)."
+    } else {
+        "GNOME on Wayland only lets the focused app use the clipboard. Turn on the DroidDeck clipboard extension (Settings › Clipboard) to sync in the background; until then it syncs when DroidDeck's window gets focus."
+    }));
     hint.set_wrap(true);
     hint.set_xalign(0.0);
     hint.add_css_class("dim-label");
@@ -1477,6 +1488,41 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     let me = app.clone();
     clip.connect_active_notify(move |r| me.core.set_clip_auto_sync(r.is_active()));
     general.add(&clip);
+    // GNOME on Wayland: background clipboard sync needs the shell extension (CB5).
+    let ext = adw::ActionRow::builder()
+        .title("Background clipboard sync (GNOME extension)")
+        .subtitle(if app.clip_relay.get() { "On" } else { "Off. Turn it on, then log out and back in once if GNOME doesn't see it yet." })
+        .build();
+    let on = gtk::Button::with_label("Turn on");
+    on.set_valign(gtk::Align::Center);
+    let me = app.clone();
+    on.connect_clicked(move |_| {
+        let r = std::process::Command::new("gnome-extensions").args(["enable", "droiddeck-clipboard@hbit.co.za"]).output();
+        match r {
+            Ok(o) if o.status.success() => me.toast("Clipboard extension turned on"),
+            Ok(o) => me.toast(&format!("gnome-extensions: {} (log out and back in once, then try again)", String::from_utf8_lossy(&o.stderr).trim())),
+            Err(e) => me.toast(&format!("gnome-extensions: {e}")),
+        }
+    });
+    ext.add_suffix(&on);
+    general.add(&ext);
+    // DV19: clipboard sync and "Send to phone" need DroidDeck running.
+    let autostart = glib::user_config_dir().join("autostart").join("za.co.hbit.droiddeck.desktop");
+    let login = adw::SwitchRow::builder().title("Start DroidDeck at login").subtitle("Runs in the background; open the window from Activities").active(autostart.exists()).build();
+    let me = app.clone();
+    login.connect_active_notify(move |r| {
+        let r = if r.is_active() {
+            std::fs::create_dir_all(autostart.parent().unwrap()).and_then(|_| {
+                std::fs::write(&autostart, "[Desktop Entry]\nType=Application\nName=DroidDeck\nExec=droiddeck --background\nIcon=za.co.hbit.droiddeck\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
+            })
+        } else {
+            std::fs::remove_file(&autostart).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        };
+        if let Err(e) = r {
+            me.toast(&format!("Start at login: {e}"));
+        }
+    });
+    general.add(&login);
     page.add(&general);
 
     let link = adw::PreferencesGroup::builder().title(tr("label.link")).description(format!("This computer: {}", app.core.desktop_fingerprint())).build();

@@ -18,8 +18,12 @@ cp vendor/scrcpy-server "$SHARE/droiddeck/scrcpy-server"
 install -m 644 linux/droiddeck.desktop "$SHARE/applications/za.co.hbit.droiddeck.desktop"
 install -m 644 mac/DroidDeck/Assets.xcassets/AppIcon.appiconset/icon_256x256.png "$SHARE/icons/hicolor/256x256/apps/za.co.hbit.droiddeck.png"
 install -m 755 linux/data/send-to-phone.sh "$SHARE/nautilus/scripts/Send to phone (DroidDeck)"
+EXT=droiddeck-clipboard@hbit.co.za
+mkdir -p "$SHARE/gnome-shell/extensions/$EXT"
+install -m 644 "linux/gnome-extension/$EXT/metadata.json" "linux/gnome-extension/$EXT/extension.js" "$SHARE/gnome-shell/extensions/$EXT/"
 update-desktop-database "$SHARE/applications" 2>/dev/null || true
 gtk-update-icon-cache "$SHARE/icons/hicolor" 2>/dev/null || true
 echo "Installed. Make sure ~/.local/bin is on PATH, then start DroidDeck from Activities."
+echo "Background clipboard sync: gnome-extensions enable $EXT (log out and back in once first)."
 echo "Clipboard hotkeys: Settings › Keyboard › Custom Shortcuts →"
 echo "  'droiddeck --push-clipboard'  and  'droiddeck --pull-clipboard'"

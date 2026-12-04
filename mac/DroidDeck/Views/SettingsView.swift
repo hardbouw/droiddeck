@@ -1,9 +1,9 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var language = "system"
-    @State private var clipAuto = true
     @State private var pairings: [LinkStatus] = []
     @State private var wifiHost = ""
     @State private var wifiCode = ""
@@ -26,7 +26,18 @@ struct SettingsView: View {
                     }
                     model.flash("Restart DroidDeck to apply the language")
                 }
-                Toggle("label.clip_auto", isOn: $clipAuto).onChange(of: clipAuto) { _, v in model.core?.setClipAutoSync(on: v) }
+                Toggle("label.clip_auto", isOn: Binding(get: { model.clipAuto }, set: { model.setClipAuto($0) }))
+                // DV19: clipboard sync and Open With only work while DroidDeck runs.
+                Toggle("Start DroidDeck at login", isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled },
+                    set: { on in
+                        do {
+                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                        } catch {
+                            model.flash("Start at login: \(error.localizedDescription)")
+                        }
+                        model.objectWillChange.send()
+                    }))
             }
 
             Section("label.link") {
@@ -128,7 +139,6 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear {
-            clipAuto = model.core?.clipAutoSync() ?? true
             let l = model.core?.getSetting(key: "language") ?? ""
             language = l.isEmpty ? "system" : l
             reload()

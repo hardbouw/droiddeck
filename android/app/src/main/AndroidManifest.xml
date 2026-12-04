@@ -91,6 +91,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Text selection menu: "Send to desktop" -->
+        <activity
+            android:name=".SendTextActivity"
+            android:exported="true"
+            android:label="@string/share_to_desktop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Invisible activity that reads the clipboard while it has focus -->
         <activity
             android:name=".ClipboardActivity"

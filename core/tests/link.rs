@@ -97,6 +97,8 @@ fn fake_phone(phone: Identity, trusted_desktop_fp: String, fs: Arc<MemFs>) -> So
                                     Body::FileReply(r)
                                 }
                                 Some(Body::Ping(p)) => Body::Pong(pb::Pong { ts: p.ts }),
+                                // Like the real phone: it can't read the clipboard in the background.
+                                Some(Body::ClipboardRequest(_)) => Body::Error(pb::ErrorReply { message: "Tap the DroidDeck notification on the phone to send its clipboard".into() }),
                                 _ => continue,
                             };
                             if write_frame(&mut s, &pb::Envelope { id: 0, reply_to: req.id, body: Some(reply) }).is_err() {
@@ -170,6 +172,10 @@ fn link_control_and_bulk() {
     assert_eq!(out, b"from desktop");
 
     assert!(fs.stat("/nope").unwrap().is_none());
+
+    // Manual pull over the link (protocol 2): the phone says what to do.
+    let r = conn.request(Body::ClipboardRequest(pb::ClipboardRequest {}), Duration::from_secs(5));
+    assert!(matches!(r, Err(ref e) if e.to_string().contains("Tap the DroidDeck notification")), "{r:?}");
     conn.close();
 }
 

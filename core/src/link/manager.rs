@@ -194,10 +194,13 @@ impl LinkManager {
                 let s = slots.entry(p.device_id.clone()).or_insert(Slot { conn: None, route: None, next_try: Instant::now(), backoff: Duration::from_secs(2), last_error: String::new() });
                 if let Some(c) = &s.conn {
                     if c.is_alive() {
-                        // Move the link to the fastest route when it changes
-                        // (cable plugged in, or Wi-Fi adb replacing a direct link).
+                        // Move the link when a USB cable is plugged in, or when its adb
+                        // tunnel changed. A healthy direct link is never moved onto a
+                        // Wi-Fi or Tailscale adb tunnel (DV1).
                         let best = self.usb_serial_for(&p, &adb_devices);
-                        if best.is_some() && best != s.route {
+                        let to_usb = best.as_deref().map(|b| !is_network_serial(b)).unwrap_or(false);
+                        let moved = if s.route.is_none() { to_usb } else { best.is_some() && best != s.route };
+                        if moved {
                             c.close();
                             s.conn = None;
                             s.next_try = Instant::now();
@@ -257,10 +260,18 @@ impl LinkManager {
     fn try_connect(self: &Arc<Self>, p: &Pairing, adb_devices: &[(String, DeviceState)]) -> Result<(Arc<LinkConn>, Option<String>)> {
         let mut candidates: Vec<(SocketAddr, bool)> = Vec::new();
         let usb_serial = self.usb_serial_for(p, adb_devices);
+        // A USB tunnel goes first; a Wi-Fi or Tailscale adb tunnel only after the
+        // direct addresses, so it's used when no direct link connects (DV1).
+        let mut tunnel = None;
         if let Some(serial) = &usb_serial {
             let local_port = 47200 + (fxhash(&p.device_id) % 500) as u16;
             if self.adb.forward(serial, &format!("tcp:{local_port}"), &format!("tcp:{}", p.last_port.max(1))).is_ok() {
-                candidates.push((SocketAddr::from(([127, 0, 0, 1], local_port)), true));
+                let t = (SocketAddr::from(([127, 0, 0, 1], local_port)), true);
+                if is_network_serial(serial) {
+                    tunnel = Some(t);
+                } else {
+                    candidates.push(t);
+                }
             }
         }
         if let Some(f) = self.discovery.lock().unwrap().lookup(&p.device_id) {
@@ -275,6 +286,7 @@ impl LinkManager {
                 }
             }
         }
+        candidates.extend(tunnel);
         if candidates.is_empty() {
             return Err(CoreError::link("phone not found on USB or the network"));
         }
@@ -330,4 +342,9 @@ pub fn fxhash(s: &str) -> u32 {
         h = h.wrapping_mul(0x01000193);
     }
     h
+}
+
+/// adb over Wi-Fi or Tailscale ("ip:port" or an mDNS name), as opposed to USB.
+pub fn is_network_serial(serial: &str) -> bool {
+    serial.contains(':') || serial.contains("._adb-tls-connect.")
 }

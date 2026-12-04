@@ -4,7 +4,7 @@
 
 use crate::adb::{AdbClient, AdbServer, DROIDDECK_ADB_PORT};
 use crate::apps::{self, AppInfo};
-use crate::clipboard::{ClipboardService, PhoneClip};
+use crate::clipboard::{ClipboardService, EchoGuard};
 use crate::db::{self, ClipEntry, Db, Pairing, TransferLogEntry};
 use crate::device::{self, DeviceState, StorageVolume, Transport};
 use crate::error::{CoreError, Result};
@@ -87,12 +87,20 @@ pub struct MountInfo {
 }
 
 /// Events from the core. Called on background threads.
+/// Clipboard sync state of one phone, for its device card.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ClipSyncStatus {
+    pub syncing: bool,
+    pub text: String,
+}
+
 #[uniffi::export(with_foreign)]
 pub trait EventListener: Send + Sync {
     fn devices_changed(&self, devices: Vec<DeviceInfo>);
     fn transfer_updated(&self, transfer: TransferInfo);
-    /// A clip arrived from a phone. If auto-sync is on the UI should put it on the desktop clipboard.
-    fn clipboard_received(&self, entry: ClipEntry);
+    /// A clip arrived from a phone. When `apply` is true the UI puts it on the
+    /// desktop clipboard (auto-sync is on, or the user pulled or sent it).
+    fn clipboard_received(&self, entry: ClipEntry, apply: bool);
     fn link_changed(&self, device: String, connected: bool, detail: String);
     fn paired(&self, pairing: Pairing);
     fn file_received(&self, path: String, from_device: String);
@@ -194,8 +202,12 @@ pub(crate) struct Inner {
     mounts: Mutex<HashMap<String, Mount>>,
     edits: Mutex<HashMap<String, EditWatch>>,
     mtp: Mutex<HashMap<String, Arc<MtpFs>>>,
-    last_phone_clip: Mutex<String>,
-    last_desktop_clip: Mutex<String>,
+    /// Text we just wrote to a phone (its echo from the helper is dropped once).
+    phone_echo: Mutex<EchoGuard>,
+    /// Text we just handed to the desktop UI (its pasteboard report is dropped once).
+    desktop_echo: Mutex<EchoGuard>,
+    /// Until when a phone report counts as the answer to a manual pull.
+    manual_pull: Mutex<Option<Instant>>,
     known_devices: Mutex<HashMap<String, DeviceState>>,
     /// hidden route serial → preferred serial of the same phone
     best_route: Mutex<HashMap<String, String>>,
@@ -394,7 +406,11 @@ impl Inner {
         if ips.is_empty() {
             return; // not on Wi-Fi
         }
-        let _ = self.db.set_setting(&format!("wifi_addrs.{phone_id}"), &ips.join(","));
+        // Merge with what we knew, so an office plug-in (or Tailscale switched off)
+        // doesn't forget the home or 100.x address (DV5).
+        let key = format!("wifi_addrs.{phone_id}");
+        let old = self.db.get_setting(&key).unwrap_or_default();
+        let _ = self.db.set_setting(&key, &merge_addrs(&ips, &old));
         let port = self.adb.shell_ok(serial, "getprop service.adb.tcp.port").unwrap_or_default();
         if port.trim() != "5555" {
             // Restarts adbd once: USB drops for a second and comes straight back.
@@ -428,7 +444,10 @@ impl Inner {
                     continue;
                 }
                 next.insert(phone_id.clone(), Instant::now() + Duration::from_secs(10));
-                for ip in addrs.split(',').filter(|s| !s.is_empty()) {
+                // LAN addresses first, then Tailscale (100.64.0.0/10).
+                let mut ips: Vec<&str> = addrs.split(',').filter(|s| !s.is_empty()).collect();
+                ips.sort_by_key(|ip| is_tailscale(ip));
+                for ip in ips {
                     let Ok(addr) = format!("{ip}:5555").parse::<std::net::SocketAddr>() else { continue };
                     if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
                         if phone::connect_wireless(&self.srv(), &addr.to_string()).is_ok() {
@@ -441,20 +460,95 @@ impl Inner {
         }
     }
 
-    fn on_phone_clip(self: &Arc<Self>, serial: &str, clip: PhoneClip) {
-        let (kind, text, image) = match clip {
-            PhoneClip::Text(t) => ("text", t, String::new()),
-            PhoneClip::Image(p) => ("image", String::new(), p.to_string_lossy().into_owned()),
-        };
-        if kind == "text" {
-            if text.is_empty() || *self.last_desktop_clip.lock().unwrap() == text {
-                return; // our own push echoing back
+    /// A copy on a phone. `manual` (the phone's Send button, or the answer to a
+    /// Pull) skips the echo guard and always reaches the desktop clipboard.
+    fn on_phone_clip(self: &Arc<Self>, serial: &str, text: String, manual: bool) {
+        if text.is_empty() {
+            return;
+        }
+        let manual = manual || {
+            let mut m = self.manual_pull.lock().unwrap();
+            let pulled = m.map(|t| Instant::now() < t).unwrap_or(false);
+            if pulled {
+                *m = None;
             }
-            *self.last_phone_clip.lock().unwrap() = text.clone();
+            pulled
+        };
+        if !manual && self.phone_echo.lock().unwrap().is_echo(&text) {
+            return; // our own push coming back
         }
-        if let Ok(Some(entry)) = self.db.add_clip("phone", &self.device_name(serial), kind, &text, &image) {
-            self.listener.clipboard_received(entry);
+        let apply = manual || self.setting_bool("clip_auto", true);
+        if apply {
+            self.desktop_echo.lock().unwrap().wrote(&text);
         }
+        // A repeat of the newest row isn't stored twice, but still goes to the desktop.
+        let entry = match self.db.add_clip("phone", &self.device_name(serial), "text", &text, "") {
+            Ok(Some(e)) => Some(e),
+            _ => self.db.last_clip().ok().flatten().filter(|e| e.text == text),
+        };
+        if let Some(entry) = entry {
+            self.listener.clipboard_received(entry, apply);
+        }
+    }
+
+    /// Keeps one clipboard helper running on each ready phone's best adb route
+    /// while auto-sync is on, and restarts it when it stops (CB3).
+    fn clip_supervisor_loop(self: Arc<Self>) {
+        let mut retry: HashMap<String, Instant> = HashMap::new();
+        while !self.stopping.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_secs(3));
+            let Some(c) = self.clip() else { continue };
+            if !self.setting_bool("clip_auto", true) {
+                c.stop_all();
+                continue;
+            }
+            let wanted: Vec<String> = self.phone_targets().into_iter().filter(|s| self.adb_ready(s)).collect();
+            for s in c.running() {
+                if !wanted.contains(&s) {
+                    c.stop(&s);
+                }
+            }
+            for s in wanted {
+                if c.is_running(&s) || retry.get(&s).map(|t| Instant::now() < *t).unwrap_or(false) {
+                    continue;
+                }
+                match c.start(&s) {
+                    Ok(()) => {
+                        retry.remove(&s);
+                        log::info!("clipboard helper started on {s}");
+                    }
+                    Err(e) => {
+                        retry.insert(s.clone(), Instant::now() + Duration::from_secs(15));
+                        log::warn!("clipboard helper on {s}: {e}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Right after DroidDeck starts (Open With, Services, `droiddeck --send`),
+    /// phones take a moment to appear: wait for one instead of failing (DV4).
+    fn wait_for_phone(&self, max: Duration) -> Option<String> {
+        let end = Instant::now() + max;
+        loop {
+            if let Some(s) = self.phone_targets().into_iter().next() {
+                return Some(s);
+            }
+            if Instant::now() >= end || self.stopping.load(Ordering::SeqCst) {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    /// The best route of each connected phone, once per phone (CB2).
+    fn phone_targets(&self) -> Vec<String> {
+        let raw = self.tracker().map(|t| t.snapshot()).unwrap_or_default();
+        crate::tracker::merge_routes(raw)
+            .into_iter()
+            .filter(|d| d.state == DeviceState::Device && !d.serial.starts_with("mtp:"))
+            .map(|d| d.serial)
+            .collect()
     }
 
     fn serial_for_link(&self, device_id: &str) -> String {
@@ -523,17 +617,8 @@ impl Inner {
         let serial = self.serial_for_link(device_id);
         let Some(body) = env.body else { return };
         match body {
-            Body::Clipboard(c) => {
-                if !c.text.is_empty() {
-                    self.on_phone_clip(&serial, PhoneClip::Text(c.text));
-                } else if !c.image_png.is_empty() {
-                    let p = self.data_dir.join("clips").join(format!("clip-{}.png", db::now_ms()));
-                    let _ = std::fs::create_dir_all(p.parent().unwrap());
-                    if std::fs::write(&p, &c.image_png).is_ok() {
-                        self.on_phone_clip(&serial, PhoneClip::Image(p));
-                    }
-                }
-            }
+            // Sent with the phone's Send button or tile: always applied. Text only (D1).
+            Body::Clipboard(c) => self.on_phone_clip(&serial, c.text, true),
             Body::Battery(b) => {
                 if let Some(t) = self.tracker() {
                     t.update(&serial, |d| {
@@ -591,12 +676,9 @@ impl Inner {
         c.request(body, timeout)
     }
 
-    fn connected_serials(&self) -> Vec<String> {
-        self.tracker().map(|t| t.snapshot().into_iter().filter(|d| d.state == DeviceState::Device && !d.serial.starts_with("mtp:")).map(|d| d.serial).collect()).unwrap_or_default()
-    }
-
     fn push_clip_to(self: &Arc<Self>, serial: &str, text: &str) -> Result<()> {
-        *self.last_desktop_clip.lock().unwrap() = text.to_string();
+        let serial = &self.best(serial);
+        self.phone_echo.lock().unwrap().wrote(text);
         if self.adb_ready(serial) {
             if let Some(c) = self.clip() {
                 return c.set_text(serial, text);
@@ -702,8 +784,9 @@ impl DroidDeck {
             mounts: Mutex::new(HashMap::new()),
             edits: Mutex::new(HashMap::new()),
             mtp: Mutex::new(HashMap::new()),
-            last_phone_clip: Mutex::new(String::new()),
-            last_desktop_clip: Mutex::new(String::new()),
+            phone_echo: Mutex::new(EchoGuard::default()),
+            desktop_echo: Mutex::new(EchoGuard::default()),
+            manual_pull: Mutex::new(None),
             known_devices: Mutex::new(HashMap::new()),
             best_route: Mutex::new(HashMap::new()),
             started: AtomicBool::new(false),
@@ -759,10 +842,9 @@ impl DroidDeck {
         let weak = Arc::downgrade(inner);
         let clip = ClipboardService::new(
             inner.adb.clone(),
-            inner.data_dir.join("clips"),
-            Arc::new(move |serial, c| {
+            Arc::new(move |serial, text| {
                 if let Some(i) = weak.upgrade() {
-                    i.on_phone_clip(serial, c);
+                    i.on_phone_clip(serial, text, false);
                 }
             }),
         );
@@ -803,6 +885,8 @@ impl DroidDeck {
         std::thread::Builder::new().name("dd-autosync".into()).spawn(move || me.auto_import_loop())?;
         let me = Arc::clone(inner);
         std::thread::Builder::new().name("dd-wifi-fallback".into()).spawn(move || me.wifi_reconnect_loop())?;
+        let me = Arc::clone(inner);
+        std::thread::Builder::new().name("dd-clip-supervisor".into()).spawn(move || me.clip_supervisor_loop())?;
         log::info!("DroidDeck core started (adb {} on port {})", inner.server.lock().unwrap().adb_path.display(), DROIDDECK_ADB_PORT);
         Ok(())
     }
@@ -1105,9 +1189,15 @@ impl DroidDeck {
 
     /// Push text to one phone ("" = every connected phone).
     pub fn push_clipboard(&self, serial: String, text: String) -> std::result::Result<(), CoreError> {
-        let targets = if serial.is_empty() { self.inner.connected_serials() } else { vec![serial] };
+        let mut targets = if serial.is_empty() { self.inner.phone_targets() } else { vec![self.inner.best(&serial)] };
+        if targets.is_empty() {
+            targets.extend(self.inner.wait_for_phone(Duration::from_secs(8)));
+        }
         if targets.is_empty() {
             return Err(CoreError::device("no phone connected"));
+        }
+        if text.is_empty() {
+            return Err(CoreError::device("the clipboard holds no text"));
         }
         let _ = self.inner.db.add_clip("desktop", "", "text", &text, "");
         let mut last_err = None;
@@ -1125,29 +1215,82 @@ impl DroidDeck {
         }
     }
 
-    /// Ask the phone for its current clipboard; it arrives via `clipboard_received`.
+    /// Ask the phone for its current clipboard; it arrives via
+    /// `clipboard_received` with `apply` set. Over adb the helper answers; over
+    /// the link only, the phone shows a notification to tap (Android lets apps
+    /// read the clipboard only while they are in front).
     pub fn pull_clipboard(&self, serial: String) -> std::result::Result<(), CoreError> {
-        let serial = if serial.is_empty() { self.inner.connected_serials().into_iter().next().ok_or_else(|| CoreError::device("no phone connected"))? } else { serial };
-        // Forget the echo guard so a manual pull always shows up.
-        self.inner.last_desktop_clip.lock().unwrap().clear();
-        let clip = self.inner.clip().ok_or_else(|| CoreError::device("not started"))?;
-        clip.request_current(&serial)
+        let serial = if serial.is_empty() { self.inner.wait_for_phone(Duration::from_secs(8)).ok_or_else(|| CoreError::device("no phone connected"))? } else { self.inner.best(&serial) };
+        *self.inner.manual_pull.lock().unwrap() = Some(Instant::now() + Duration::from_secs(10));
+        if self.inner.adb_ready(&serial) {
+            let clip = self.inner.clip().ok_or_else(|| CoreError::device("not started"))?;
+            return clip.request_current(&serial);
+        }
+        let l = self.inner.link().ok_or_else(|| CoreError::link("link not started"))?;
+        let c = l.conn_for_serial(&serial).ok_or_else(|| CoreError::device("the phone isn't connected over adb or the DroidDeck app"))?;
+        if c.hello.protocol < 2 {
+            return Err(CoreError::unsupported("Update DroidDeck on the phone to pull its clipboard over Wi-Fi"));
+        }
+        c.request(Body::ClipboardRequest(pb::ClipboardRequest {}), Duration::from_secs(10))?;
+        Ok(())
     }
 
     /// Called by the UI when the desktop clipboard changes (Mac: pasteboard
     /// polling; Fedora: on focus / hotkey). Syncs to phones when auto-sync is on.
     pub fn desktop_clipboard_changed(&self, text: String) {
-        if text.is_empty() || *self.inner.last_phone_clip.lock().unwrap() == text || *self.inner.last_desktop_clip.lock().unwrap() == text {
+        if text.is_empty() || self.inner.desktop_echo.lock().unwrap().is_echo(&text) {
             return;
         }
         if !self.inner.setting_bool("clip_auto", true) {
             return;
         }
         let _ = self.inner.db.add_clip("desktop", "", "text", &text, "");
-        for s in self.inner.connected_serials() {
+        for s in self.inner.phone_targets() {
             if let Err(e) = self.inner.push_clip_to(&s, &text) {
                 log::warn!("clipboard push to {s}: {e}");
             }
+        }
+    }
+
+    /// The desktop UI is about to put a history entry on the desktop clipboard:
+    /// move it to the top instead of adding a duplicate, and don't sync the
+    /// pasteboard change it causes (CB8). Returns the moved entry.
+    pub fn clip_copied_from_history(&self, id: i64) -> Option<ClipEntry> {
+        let e = self.inner.db.bump_clip(id).ok().flatten()?;
+        self.inner.desktop_echo.lock().unwrap().wrote(&e.text);
+        Some(e)
+    }
+
+    /// Wait up to `seconds` for a connected phone (for actions that start
+    /// DroidDeck, DV4). Returns its best route.
+    pub fn wait_for_phone(&self, seconds: u32) -> Option<String> {
+        self.inner.wait_for_phone(Duration::from_secs(seconds as u64))
+    }
+
+    /// Clipboard sync state of a phone for its device card (CB3).
+    pub fn clipboard_status(&self, serial: String) -> ClipSyncStatus {
+        let serial = self.inner.best(&serial);
+        if !self.inner.setting_bool("clip_auto", true) {
+            return ClipSyncStatus { syncing: false, text: "Clipboard sync is off".into() };
+        }
+        if serial.starts_with("mtp:") {
+            return ClipSyncStatus { syncing: false, text: String::new() };
+        }
+        if !self.inner.adb_ready(&serial) {
+            let linked = self.inner.link().and_then(|l| l.conn_for_serial(&serial)).is_some();
+            return ClipSyncStatus {
+                syncing: false,
+                text: if linked {
+                    "Desktop → phone only. Phone → desktop needs adb: plug in once, or turn on wireless debugging".into()
+                } else {
+                    "Clipboard sync needs adb or the DroidDeck app".into()
+                },
+            };
+        }
+        match self.inner.clip() {
+            Some(c) if c.is_running(&serial) => ClipSyncStatus { syncing: true, text: "Clipboard syncing both ways".into() },
+            Some(c) => ClipSyncStatus { syncing: false, text: format!("Clipboard not syncing: {}", c.last_error(&serial).unwrap_or_else(|| "starting…".into())) },
+            None => ClipSyncStatus { syncing: false, text: "Clipboard not syncing".into() },
         }
     }
 
@@ -1163,18 +1306,13 @@ impl DroidDeck {
         self.inner.setting_bool("clip_auto", true)
     }
 
+    /// The supervisor starts or stops the helpers within a few seconds.
     pub fn set_clip_auto_sync(&self, on: bool) {
         let _ = self.inner.db.set_setting("clip_auto", if on { "1" } else { "0" });
-        if on {
-            for s in self.inner.connected_serials() {
-                if self.inner.adb_ready(&s) {
-                    if let Some(c) = self.inner.clip() {
-                        let _ = c.start(&s);
-                    }
-                }
+        if !on {
+            if let Some(c) = self.inner.clip() {
+                c.stop_all();
             }
-        } else if let Some(c) = self.inner.clip() {
-            c.stop_all();
         }
     }
 
@@ -1826,5 +1964,47 @@ fn sha2_short(s: &str) -> Vec<u8> {
 impl DroidDeck {
     pub fn new_native(data_dir: Option<String>, listener: Arc<dyn EventListener>) -> Result<Arc<Self>> {
         Self::new(data_dir, listener)
+    }
+}
+
+/// 100.64.0.0/10, the range Tailscale hands out.
+fn is_tailscale(ip: &str) -> bool {
+    match ip.parse::<std::net::Ipv4Addr>() {
+        Ok(a) => a.octets()[0] == 100 && (64..128).contains(&a.octets()[1]),
+        Err(_) => false,
+    }
+}
+
+/// New addresses first, then the old ones, at most 6; Tailscale addresses are
+/// kept whatever the limit (DV5).
+fn merge_addrs(new: &[String], old: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for a in new.iter().map(String::as_str).chain(old.split(',')) {
+        let a = a.trim();
+        if !a.is_empty() && !out.iter().any(|o| o == a) {
+            out.push(a.to_string());
+        }
+    }
+    let (ts, lan): (Vec<String>, Vec<String>) = out.into_iter().partition(|a| is_tailscale(a));
+    let mut keep: Vec<String> = lan.into_iter().take(6usize.saturating_sub(ts.len().min(2))).collect();
+    keep.extend(ts.into_iter().take(2));
+    keep.join(",")
+}
+
+#[cfg(test)]
+mod addr_tests {
+    use super::*;
+
+    #[test]
+    fn merge_keeps_old_and_tailscale() {
+        let m = merge_addrs(&["192.168.1.20".into()], "10.0.0.5,100.101.2.3");
+        assert_eq!(m, "192.168.1.20,10.0.0.5,100.101.2.3");
+        let m = merge_addrs(&["10.0.0.5".into()], "10.0.0.5");
+        assert_eq!(m, "10.0.0.5");
+        let many: Vec<String> = (1..=9).map(|i| format!("192.168.1.{i}")).collect();
+        let m = merge_addrs(&many, "100.64.0.1");
+        assert!(m.ends_with("100.64.0.1"));
+        assert_eq!(m.split(',').count(), 6);
+        assert!(is_tailscale("100.127.1.1") && !is_tailscale("100.128.0.1") && !is_tailscale("192.168.0.1"));
     }
 }

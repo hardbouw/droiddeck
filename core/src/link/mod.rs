@@ -23,7 +23,8 @@ pub mod pb {
 
 pub use pb::envelope::Body;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2: ClipboardRequest (2026-12-04).
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Port the companion's link server listens on (phone side).
 pub const PHONE_LINK_PORT: u16 = 47100;
 /// Port the desktop pairing server listens on.

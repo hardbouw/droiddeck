@@ -2,8 +2,8 @@
 Type=Application
 Name=DroidDeck
 Name[af]=DroidDeck
-Comment=Your Android phone on this computer: files, clipboard, notifications, mirroring
-Comment[af]=Jou Android-foon op hierdie rekenaar: lêers, knipbord, kennisgewings, spieëling
+Comment=Your Android phone on this computer: files, clipboard, photos, mirroring
+Comment[af]=Jou Android-foon op hierdie rekenaar: lêers, knipbord, foto's, spieëling
 Exec=droiddeck %F
 TryExec=droiddeck
 Icon=za.co.hbit.droiddeck

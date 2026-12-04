@@ -2,18 +2,16 @@ import SwiftUI
 
 struct ClipboardView: View {
     @EnvironmentObject var model: AppModel
-    @State private var query = ""
-    @State private var auto = true
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("label.search", text: $query)
+                TextField("label.search", text: $model.clipQuery)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 300)
-                    .onChange(of: query) { _, q in model.reloadClips(query: q) }
-                Toggle("label.clip_auto", isOn: $auto)
-                    .onChange(of: auto) { _, v in model.core?.setClipAutoSync(on: v) }
+                    .onChange(of: model.clipQuery) { _, _ in model.reloadClips() }
+                // Bound straight to the model: opening the tab no longer rewrites the setting (CB7).
+                Toggle("label.clip_auto", isOn: Binding(get: { model.clipAuto }, set: { model.setClipAuto($0) }))
                 Spacer()
                 Button("action.clip_push") { model.pushClipboard() }
                 Button("action.clip_pull") { model.pullClipboard() }
@@ -41,33 +39,19 @@ struct ClipboardView: View {
                 }
                 .padding(.vertical, 3)
                 .contextMenu {
-                    Button("action.copy") { copy(c) }
+                    Button("action.copy") { model.copyClip(c) }
                     if c.kind == "text" {
                         Button("action.resend") {
                             let s = model.selectedDevice?.serial ?? ""
                             model.run("Send", { try $0.resendClip(id: c.id, serial: s) }) { _ in model.flash(String(localized: "msg.sent")) }
                         }
                     }
-                    Button(c.pinned ? "action.unpin" : "action.pin") { try? model.core?.clipSetPinned(id: c.id, pinned: !c.pinned); model.reloadClips(query: query) }
-                    Button("action.delete", role: .destructive) { try? model.core?.clipDelete(id: c.id); model.reloadClips(query: query) }
+                    Button(c.pinned ? "action.unpin" : "action.pin") { try? model.core?.clipSetPinned(id: c.id, pinned: !c.pinned); model.reloadClips() }
+                    Button("action.delete", role: .destructive) { try? model.core?.clipDelete(id: c.id); model.reloadClips() }
                 }
-                .onTapGesture(count: 2) { copy(c) }
+                .onTapGesture(count: 2) { model.copyClip(c) }
             }
         }
-        .onAppear {
-            auto = model.core?.clipAutoSync() ?? true
-            model.reloadClips(query: query)
-        }
-    }
-
-    func copy(_ c: ClipEntry) {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        if c.kind == "image", let img = NSImage(contentsOfFile: c.imagePath) {
-            pb.writeObjects([img])
-        } else {
-            pb.setString(c.text, forType: .string)
-        }
-        model.flash(String(localized: "msg.copied"))
+        .onAppear { model.reloadClips() }
     }
 }

@@ -220,23 +220,38 @@ impl Db {
              WHERE (?1 = '' OR text LIKE '%' || ?1 || '%')
              ORDER BY pinned DESC, id DESC LIMIT ?2",
         )?;
-        let rows = st.query_map(params![query, limit], |r| {
-            Ok(ClipEntry {
-                id: r.get(0)?,
-                ts: r.get(1)?,
-                source: r.get(2)?,
-                device: r.get(3)?,
-                kind: r.get(4)?,
-                text: r.get(5)?,
-                image_path: r.get(6)?,
-                pinned: r.get::<_, i64>(7)? != 0,
-            })
-        })?;
+        let rows = st.query_map(params![query, limit], clip_row)?;
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     pub fn clip(&self, id: i64) -> Result<Option<ClipEntry>> {
-        Ok(self.clips("", 100_000)?.into_iter().find(|c| c.id == id))
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row("SELECT id,ts,source,device,kind,text,image_path,pinned FROM clipboard WHERE id=?1", params![id], clip_row).optional()?)
+    }
+
+    /// The newest history entry.
+    pub fn last_clip(&self) -> Result<Option<ClipEntry>> {
+        let c = self.conn.lock().unwrap();
+        Ok(c.query_row("SELECT id,ts,source,device,kind,text,image_path,pinned FROM clipboard ORDER BY id DESC LIMIT 1", [], clip_row).optional()?)
+    }
+
+    /// Move an entry to the top of the history (copying an old entry again
+    /// should not add a duplicate; CB8). Returns the entry with its new id.
+    pub fn bump_clip(&self, id: i64) -> Result<Option<ClipEntry>> {
+        let mut c = self.conn.lock().unwrap();
+        let tx = c.transaction()?;
+        let Some(old) = tx.query_row("SELECT id,ts,source,device,kind,text,image_path,pinned FROM clipboard WHERE id=?1", params![id], clip_row).optional()? else {
+            return Ok(None);
+        };
+        let ts = now();
+        tx.execute(
+            "INSERT INTO clipboard(ts,source,device,kind,text,image_path,pinned) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![ts, old.source, old.device, old.kind, old.text, old.image_path, old.pinned as i64],
+        )?;
+        let new_id = tx.last_insert_rowid();
+        tx.execute("DELETE FROM clipboard WHERE id=?1", params![id])?;
+        tx.commit()?;
+        Ok(Some(ClipEntry { id: new_id, ts, ..old }))
     }
 
     pub fn set_clip_pinned(&self, id: i64, pinned: bool) -> Result<()> {
@@ -377,6 +392,19 @@ impl Db {
         self.conn.lock().unwrap().execute("DELETE FROM sync_pairs WHERE id=?1", [id])?;
         Ok(())
     }
+}
+
+fn clip_row(r: &rusqlite::Row) -> rusqlite::Result<ClipEntry> {
+    Ok(ClipEntry {
+        id: r.get(0)?,
+        ts: r.get(1)?,
+        source: r.get(2)?,
+        device: r.get(3)?,
+        kind: r.get(4)?,
+        text: r.get(5)?,
+        image_path: r.get(6)?,
+        pinned: r.get::<_, i64>(7)? != 0,
+    })
 }
 
 #[cfg(test)]

@@ -49,6 +49,10 @@ mkdir -p "$share/droiddeck"
 cp -r "$pt" "$share/droiddeck/platform-tools"
 install -m644 vendor/scrcpy-server "$share/droiddeck/scrcpy-server"
 install -m755 linux/data/send-to-phone.sh "$share/droiddeck/send-to-phone.sh"
+# GNOME Shell extension for background clipboard sync on Wayland (CB5).
+ext=droiddeck-clipboard@hbit.co.za
+install -Dm644 "linux/gnome-extension/$ext/metadata.json" "$share/gnome-shell/extensions/$ext/metadata.json"
+install -Dm644 "linux/gnome-extension/$ext/extension.js" "$share/gnome-shell/extensions/$ext/extension.js"
 mkdir -p "$share/licenses/droiddeck"
 install -m644 THIRD_PARTY_NOTICES.md "$share/licenses/droiddeck/THIRD_PARTY_NOTICES.md"
 install -m644 "$pt/NOTICE.txt" "$share/licenses/droiddeck/platform-tools-NOTICE.txt"

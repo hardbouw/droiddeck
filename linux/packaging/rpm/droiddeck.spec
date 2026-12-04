@@ -46,6 +46,7 @@ cp -a %{dd_stage}/. %{buildroot}/
 %{_datadir}/applications/za.co.hbit.droiddeck.desktop
 %{_datadir}/icons/hicolor/256x256/apps/za.co.hbit.droiddeck.png
 %{_datadir}/droiddeck/
+%{_datadir}/gnome-shell/extensions/droiddeck-clipboard@hbit.co.za/
 %license %{_datadir}/licenses/droiddeck/
 
 %changelog

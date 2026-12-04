@@ -33,7 +33,7 @@ impl EventListener for L {
         let _ = self.0.lock().unwrap().send(Ev::Devices(d));
     }
     fn transfer_updated(&self, _t: TransferInfo) {}
-    fn clipboard_received(&self, e: ClipEntry) {
+    fn clipboard_received(&self, e: ClipEntry, _apply: bool) {
         let _ = self.0.lock().unwrap().send(Ev::Clip(e));
     }
     fn link_changed(&self, d: String, c: bool, detail: String) {

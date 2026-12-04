@@ -252,7 +252,7 @@ overwrite in place), **C3** (failed read served as complete), C11, C12, C13, C14
 
 ### CB — Clipboard sync
 
-**CB1 · High · Copying the same text again after something else is ignored, both ways**
+**CB1 · High · Copying the same text again after something else is ignored, both ways** — **Fixed** (2026-12-04)
 - Where: core `core/src/ffi.rs:527` (`last_desktop_clip`) and `:1273` (`last_phone_clip`); helper `android/helper/src/za/co/hbit/droiddeck/helper/Main.java:110`, `:141` (`lastSetText`); phone app `LinkService.kt:285-288` and `DroidDeckApp.kt:59` (`lastFromDesktop`).
 - Problem: each echo guard remembers the last text that came from the other side **forever**.
   - Copy "A" on the Mac → the phone gets A. Copy "B" on the phone → the Mac gets B. Copy "A" on
@@ -265,7 +265,7 @@ overwrite in place), **C3** (failed read served as complete), C11, C12, C13, C14
   desktop does; the helper clears `lastSetText` once it has seen a different clip; the phone app
   clears `lastFromDesktop` the same way. Add core unit tests for both sequences above.
 
-**CB2 · Medium · Each desktop copy is written to the phone two or three times**
+**CB2 · Medium · Each desktop copy is written to the phone two or three times** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:727-729` (`connected_serials` returns every route), `:1280-1284`; `core/src/clipboard.rs:149-152` (`set_text` starts a helper if none runs).
 - Problem: the tracker snapshot lists the USB serial, the hidden Wi-Fi adb serial and the `link:`
   row of the same phone, and the clip is pushed to each. On the hidden Wi-Fi route `set_text`
@@ -275,7 +275,7 @@ overwrite in place), **C3** (failed read served as complete), C11, C12, C13, C14
 - Fix: push once per phone, to the best route from the merged list; never start a helper on a
   route listed in another device's `other_routes`.
 
-**CB3 · Medium · Nothing restarts the clipboard helper when it stops**
+**CB3 · Medium · Nothing restarts the clipboard helper when it stops** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:436-446` (started only when a device becomes ready); `core/src/clipboard.rs:127-129` (the reader thread just logs "stopped").
 - Problem: if the helper process exits (Wi-Fi blip on Wi-Fi adb, phone kills it, adbd restart),
   phone → desktop sync stops silently until the phone disconnects and reconnects. Nothing on screen
@@ -284,13 +284,13 @@ overwrite in place), **C3** (failed read served as complete), C11, C12, C13, C14
   each ready phone's best adb route; show "Clipboard: syncing / not syncing (reason)" on the device
   card. This is WP1 item 2 of the old audit, made concrete.
 
-**CB4 · Medium · Mac: every copy wipes the clipboard history search**
+**CB4 · Medium · Mac: every copy wipes the clipboard history search** — **Fixed** (2026-12-04)
 - Where: `mac/DroidDeck/AppModel.swift:266`, `:278` (`reloadClips()` with an empty query), `:201` (new clips inserted whatever the filter).
 - Problem: while you search history, any copy on the Mac (or a clip from the phone) refills the
   list with everything; the search box still shows your text.
 - Fix: keep the query in `AppModel` and always reload with it; skip non-matching inserts.
 
-**CB5 · Medium · Fedora: no background clipboard sync on GNOME Wayland (old F1, now with a fix)**
+**CB5 · Medium · Fedora: no background clipboard sync on GNOME Wayland (old F1, now with a fix)** — **Fixed** (2026-12-04) (in code; Hardus to test on the laptop)
 - Where: `linux/src/main.rs:164-178` (sync only on window focus), `:251-264`.
 - Problem: on Wayland only the focused app can read or set the clipboard, so a copy on the laptop
   reaches the phone only when the DroidDeck window is focused. `wl-paste --watch` needs the
@@ -299,33 +299,33 @@ overwrite in place), **C3** (failed read served as complete), C11, C12, C13, C14
   `Meta.Selection` owner changes and talks to DroidDeck over D-Bus: it reports new desktop text and
   sets text arriving from the phone. Keep focus sync as the fallback when the extension is off.
 
-**CB6 · Medium · Phone: sending text needs the clipboard, which Android blocks** (gap)
+**CB6 · Medium · Phone: sending text needs the clipboard, which Android blocks** — **Fixed** (2026-12-04) (gap)
 - Where: `AndroidManifest.xml:78-100` (share target and `ClipboardActivity` only).
 - Problem: without adb, the only ways are the tile or the app, which read the clipboard while
   focused. Selected text can't be sent directly.
 - Fix: add a `PROCESS_TEXT` activity, "Send to desktop", to Android's text-selection menu. It gets
   the selected text from the system and needs no clipboard read.
 
-**CB7 · Low · Mac: opening the Clipboard tab rewrites the auto-sync setting**
+**CB7 · Low · Mac: opening the Clipboard tab rewrites the auto-sync setting** — **Fixed** (2026-12-04)
 - Where: `mac/DroidDeck/Views/ClipboardView.swift:6`, `:16`, `:57-60`.
 - Problem: `auto` starts as `true`; `onAppear` sets the stored value, which fires `onChange` and
   calls `setClipAutoSync` on the main thread, starting or stopping helpers over adb each time the
   tab opens. Same pattern as old M25.
 - Fix: load the value before attaching `onChange`; call through `model.run`.
 
-**CB8 · Low · Copying an old entry from history adds a duplicate and re-sends it**
+**CB8 · Low · Copying an old entry from history adds a duplicate and re-sends it** — **Fixed** (2026-12-04)
 - Where: `ClipboardView.swift:63-72` (`copy` writes the pasteboard), then `AppModel.swift:259-267`.
 - Fix: when copying from history, move the existing row to the top instead of adding a new one;
   show whether each desktop entry reached the phone.
 
-**CB9 · Low · Copying files in Finder sends their names to the phone**
+**CB9 · Low · Copying files in Finder sends their names to the phone** — **Fixed** (2026-12-04)
 - Where: `mac/DroidDeck/AppModel.swift:259-266` (any pasteboard with a string is sent).
 - Problem: Finder puts the file name on the pasteboard as text, so the phone clipboard fills with
   file names.
 - Fix: skip pasteboards that hold file URLs (along with the concealed types of old M9). Later
   option: "copy files on the Mac, paste on the phone" by sending them to Download/DroidDeck.
 
-**CB10 · Low · Fedora puts phone images on the clipboard even with auto-sync off**
+**CB10 · Low · Fedora puts phone images on the clipboard even with auto-sync off** — **Fixed** (2026-12-04)
 - Where: `linux/src/main.rs:257-261`.
 - Fix: moot once image clips are removed (decision D1, old WP1 item 3); remove this branch then.
 
@@ -376,7 +376,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 
 ### DV — Devices, connection, link, desktop shells, phone app screens
 
-**DV1 · Medium · A working direct Wi-Fi link is torn down and rebuilt through the Wi-Fi or Tailscale adb tunnel**
+**DV1 · Medium · A working direct Wi-Fi link is torn down and rebuilt through the Wi-Fi or Tailscale adb tunnel** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:917-930` (the link manager gets each phone's best adb route, Wi-Fi and Tailscale adb included); `core/src/link/manager.rs:248-255` (`usb_serial_for` matches any adb route); `:195-206` (a live link is closed whenever `best != s.route`); `:220-225` (`last_host` saved only for direct links).
 - Problem: unplug USB → the link reconnects directly; seconds later `wifi_reconnect_loop` brings
   Wi-Fi adb up and the next tick closes the healthy link and reopens it through `adb forward` over
@@ -395,7 +395,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 - Where: `linux/src/pages.rs:1719-1723` (no `last_error`; the Mac shows it, `SettingsView.swift:48`).
 - Fix: show `last_error` when not connected.
 
-**DV4 · Medium · Actions that start DroidDeck are dropped (timing NV)**
+**DV4 · Medium · Actions that start DroidDeck are dropped (timing NV)** — **Fixed** (2026-12-04)
 - Where: Mac `AppModel.swift:111-117` (core starts asynchronously), `DroidDeckApp.swift:68-84` (Open With, Services); Fedora `linux/src/main.rs:653-678` (command line handled at once), `:180-186`, `:113-119` (no window, so no toast).
 - Problem: when DroidDeck is not running, Nautilus "Send to phone", `droiddeck --send`,
   `--push-clipboard`, `--pull-clipboard`, Finder Open With and the Mac Service run before any
@@ -404,7 +404,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 - Fix: hold such actions until the first ready phone appears (up to about 5 s); on failure show
   the window or a system notification.
 
-**DV5 · Medium · Stored Wi-Fi adb addresses are replaced on every USB plug-in**
+**DV5 · Medium · Stored Wi-Fi adb addresses are replaced on every USB plug-in** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:470-474` (`wifi_addrs.<id>` overwritten), `:428-433` (learned only over USB).
 - Problem: plug in at the office, or with the phone's Tailscale off, and the home LAN or 100.x
   address is forgotten; away from home Wi-Fi adb (and so the D1 clipboard helper) can't reconnect
@@ -428,7 +428,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 | DV17 | Low | `linux/src/pages.rs:474-558` | The Fedora device dialog is a frozen snapshot and lacks Mirror and Volume | Update on `devices_changed`; add both |
 | DV18 | Low | `core/src/ffi.rs:429`, `:491-493` | Turning off "Switch to Wi-Fi automatically" leaves existing Wi-Fi adb routes up | Disconnect the routes DroidDeck opened; say port 5555 stays open until reboot |
 
-Gaps: **DV19 (Medium)** no start at login on either desktop (nothing uses `SMAppService` or
+Gaps: **DV19 (Medium) — Fixed 2026-12-04** (Start at login on both desktops) no start at login on either desktop (nothing uses `SMAppService` or
 `~/.config/autostart`), so after each login clipboard sync and the link are off until DroidDeck is
 opened by hand: a Settings switch on both, starting hidden. **DV20 (Medium)** the Fedora app can't
 say which build it is (`CARGO_PKG_VERSION` is always 0.1.0, `linux/src/pages.rs:1792`, `:1801`;
@@ -666,3 +666,4 @@ uninstall it; verify NV items on the device first). In addition:
 | Date | Agent / session | Findings | What was done | How verified | Commit | Still open |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04 | Claude (fix session) | NT1, AP1, AP2; DV7, DV16, DV28 won't fix | P1. Removed phone-notification mirroring, call alerts and Now Playing everywhere: phone `NotificationService` and its Notification access / restricted-settings rows; proto messages (Envelope tags 21–27 reserved); core exports, callbacks and the `notifications` / `notif_filters` tables (dropped on start, `notif_history` setting deleted); Mac Notifications tab, call banner, menu-bar media block, notification categories; Fedora Notifications page, gio phone notifications and actions; strings and docs. DroidDeck's own pop-ups stay. AP1: `pm uninstall --user current`, dialog names the app and says only the main user's copy goes. AP2: no Uninstall for `za.co.hbit.droiddeck` (UI hidden, core refuses). | `cargo test -p droiddeck-core --locked` (66 passed); Mac `xcodebuild` Release succeeded; `scripts/build-apk.sh` succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not yet tried on the phone. | Remove phone notifications, call alerts and now playing; uninstall for the current user only | Volume control now only via media keys (DV22, P6). |
+| 2026-12-04 | Claude (fix session) | CB1–CB10, DV1, DV4, DV5, DV19; old L1, L3, L4, L13, M3, M4, M6, M9, A13, F1, F2 | P2. **Core:** echo guards (`clipboard::EchoGuard`) drop only the first echo of our own write within 10 s and clear on any other text; one push per phone to its best route (`phone_targets`); a supervisor thread keeps one helper per ready phone on its best adb route and restarts it (`clip_supervisor_loop`); text only (helper stops reporting images, link image clips ignored); manual pull and the phone's Send skip the guards and re-emit an existing row; `clipboard_received(entry, apply)`; pull waits up to 3 s for the helper's TEXT/ERR and returns its error; over the link only, `ClipboardRequest` (Envelope 34, protocol 2) makes the phone post a tap-to-send notification and answer with what to do; `clipboard_status` for the device card; `clip_copied_from_history` moves a row to the top; helper file name carries a checksum so a changed helper is always pushed; `wait_for_phone` for cold-start actions; DV1: a direct link only moves to USB, adb tunnels over Wi-Fi/Tailscale come after direct addresses; DV5: Wi-Fi adb addresses merged (LAN first, Tailscale kept). **Phone:** helper drops its own write once and reports ERR on a forced GET; Send always sends; text-only Send; `ClipboardRequest` handling; "Send to desktop" in the text-selection menu (`PROCESS_TEXT`). **Mac:** no `ignoreNextPasteboard`; pasteboard set by taking over the change count; search kept in the model; auto-sync toggle bound to the model; history copy moves the row; password-manager and Finder file copies skipped; clipboard status on the device card; wait for a phone on Open With/Services; Start at login (`SMAppService`). **Fedora:** GNOME Shell extension `droiddeck-clipboard@hbit.co.za` (in the RPM and `install.sh`) relays copies over D-Bus (`desktop-clip` action, `PhoneClip` signal); focus fallback only reports real changes and sets a pending phone clip; image branch gone; history copy moves the row; clipboard status in device details; Settings: Turn on extension, Start at login (`--background`); messages become system notifications while the window is hidden; wait for a phone on `--send`. | `cargo test -p droiddeck-core --locked` (new tests: echo guard sequences, helper name, address merge, link `ClipboardRequest`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; `node --check` on the extension. Not yet on the real phone or laptop. | Clipboard sync that just works: text only, one push per phone, helper supervisor, GNOME extension | Hardus: on the laptop enable the extension and test F1; on the phone, the WP1 done-list. Helper over Tailscale adb (WP1 item 1) not verified on the S25. |

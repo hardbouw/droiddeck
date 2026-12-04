@@ -1,25 +1,35 @@
 //! Phone clipboard via the shell-user helper (android/helper → assets/droiddeck-helper.jar).
-//! One helper process per device; it reports clipboard changes and accepts SET commands.
+//! One helper process per phone (on its best adb route); it reports clipboard
+//! changes and accepts SET commands. Text only (Hardus's decision D1).
 
-use crate::adb::proto::shell_quote;
 use crate::adb::AdbClient;
 use crate::error::{CoreError, Result};
 use base64::Engine;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub const HELPER_JAR: &[u8] = include_bytes!("../assets/droiddeck-helper.jar");
-pub const HELPER_REMOTE: &str = "/data/local/tmp/droiddeck-helper.jar";
+/// Where the helper goes on the phone. The name carries a checksum of the jar,
+/// so a changed helper is always pushed (a size check alone can miss it).
+pub fn helper_remote() -> &'static str {
+    static P: OnceLock<String> = OnceLock::new();
+    P.get_or_init(|| {
+        let mut h: u32 = 0x811c_9dc5;
+        for b in HELPER_JAR {
+            h = (h ^ *b as u32).wrapping_mul(0x0100_0193);
+        }
+        format!("/data/local/tmp/droiddeck-helper-{h:08x}.jar")
+    })
+}
 pub const HELPER_CLASS: &str = "za.co.hbit.droiddeck.helper.Main";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum HelperEvent {
     Ready(u32),
     Text(String),
-    Image { uri: String, mime: String },
     Ok,
     Err(String),
 }
@@ -32,11 +42,8 @@ pub fn parse_helper_line(line: &str) -> Option<HelperEvent> {
     match cmd {
         "READY" => Some(HelperEvent::Ready(rest.trim().parse().unwrap_or(0))),
         "TEXT" => b64.decode(rest.trim()).ok().map(|b| HelperEvent::Text(String::from_utf8_lossy(&b).into_owned())),
-        "IMG" => {
-            let (u, mime) = rest.split_once(' ').unwrap_or((rest, "image/png"));
-            let uri = b64.decode(u.trim()).ok().map(|b| String::from_utf8_lossy(&b).into_owned())?;
-            Some(HelperEvent::Image { uri, mime: mime.trim().to_string() })
-        }
+        // Older helpers report image clips; DroidDeck syncs text only.
+        "IMG" => None,
         "OK" => Some(HelperEvent::Ok),
         "ERR" => Some(HelperEvent::Err(rest.to_string())),
         _ => None,
@@ -50,28 +57,49 @@ pub fn encode_set(text: &str) -> String {
 /// Push the helper jar if missing or changed.
 pub fn ensure_helper(adb: &AdbClient, serial: &str) -> Result<()> {
     let mut s = adb.sync(serial)?;
-    let st = s.stat(HELPER_REMOTE)?;
+    let st = s.stat(helper_remote())?;
     if st.exists() && st.size == HELPER_JAR.len() as u64 {
         s.quit();
         return Ok(());
     }
     let mut r = HELPER_JAR;
-    s.push_from(&mut r, HELPER_REMOTE, 0o100644, 0, Some(HELPER_JAR.len() as u64), &mut |_, _| true)?;
+    s.push_from(&mut r, helper_remote(), 0o100644, 0, Some(HELPER_JAR.len() as u64), &mut |_, _| true)?;
     s.quit();
     Ok(())
 }
 
 pub fn helper_command(mode: &str) -> String {
-    format!("CLASSPATH={HELPER_REMOTE} app_process / {HELPER_CLASS} {mode}")
+    format!("CLASSPATH={} app_process / {HELPER_CLASS} {mode}", helper_remote())
 }
 
-pub enum PhoneClip {
-    Text(String),
-    /// Local PNG/JPEG path of an image copied on the phone.
-    Image(PathBuf),
+/// (serial, text) for each copy the helper reports.
+pub type ClipCallback = Arc<dyn Fn(&str, String) + Send + Sync>;
+
+/// How long an echo of our own write can take to come back.
+pub const ECHO_WINDOW: Duration = Duration::from_secs(10);
+
+/// Remembers the text we just wrote to one side, so the first report of that
+/// same text coming back is dropped. It only drops once, and any other text
+/// clears it: copying "A" again later (after "B") is a real copy (CB1).
+#[derive(Default)]
+pub struct EchoGuard {
+    pending: Option<(String, Instant)>,
 }
 
-pub type ClipCallback = Arc<dyn Fn(&str, PhoneClip) + Send + Sync>;
+impl EchoGuard {
+    pub fn wrote(&mut self, text: &str) {
+        self.pending = Some((text.to_string(), Instant::now()));
+    }
+
+    /// True if `text` is the echo of our own write.
+    pub fn is_echo(&mut self, text: &str) -> bool {
+        matches!(self.pending.take(), Some((t, at)) if t == text && at.elapsed() < ECHO_WINDOW)
+    }
+
+    pub fn clear(&mut self) {
+        self.pending = None;
+    }
+}
 
 struct Session {
     writer: TcpStream,
@@ -81,14 +109,24 @@ struct Session {
 pub struct ClipboardService {
     adb: AdbClient,
     sessions: Mutex<HashMap<String, Session>>,
+    /// Why the helper last failed to start or stopped, per serial.
+    errors: Mutex<HashMap<String, String>>,
+    /// A manual pull waiting for the helper's answer (TEXT or ERR), per serial.
+    waiters: Mutex<HashMap<String, std::sync::mpsc::Sender<std::result::Result<(), String>>>>,
     cb: ClipCallback,
-    image_dir: PathBuf,
 }
 
 impl ClipboardService {
-    pub fn new(adb: AdbClient, image_dir: PathBuf, cb: ClipCallback) -> Arc<Self> {
-        let _ = std::fs::create_dir_all(&image_dir);
-        Arc::new(Self { adb, sessions: Mutex::new(HashMap::new()), cb, image_dir })
+    pub fn new(adb: AdbClient, cb: ClipCallback) -> Arc<Self> {
+        Arc::new(Self { adb, sessions: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), waiters: Mutex::new(HashMap::new()), cb })
+    }
+
+    pub fn running(&self) -> Vec<String> {
+        self.sessions.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub fn last_error(&self, serial: &str) -> Option<String> {
+        self.errors.lock().unwrap().get(serial).cloned()
     }
 
     pub fn is_running(&self, serial: &str) -> bool {
@@ -100,8 +138,15 @@ impl ClipboardService {
         if self.is_running(serial) {
             return Ok(());
         }
-        ensure_helper(&self.adb, serial)?;
-        let stream = self.adb.exec_stream(serial, &helper_command("serve"))?;
+        let started = ensure_helper(&self.adb, serial).and_then(|_| self.adb.exec_stream(serial, &helper_command("serve")));
+        let stream = match started {
+            Ok(s) => s,
+            Err(e) => {
+                self.errors.lock().unwrap().insert(serial.to_string(), e.to_string());
+                return Err(e);
+            }
+        };
+        self.errors.lock().unwrap().remove(serial);
         let writer = stream.try_clone()?;
         self.sessions.lock().unwrap().insert(serial.to_string(), Session { writer });
         let me = Arc::clone(self);
@@ -113,19 +158,31 @@ impl ClipboardService {
                 for line in reader.lines() {
                     let Ok(line) = line else { break };
                     match parse_helper_line(&line) {
-                        Some(HelperEvent::Text(t)) => (me.cb)(&serial, PhoneClip::Text(t)),
-                        Some(HelperEvent::Image { uri, mime }) => {
-                            match me.fetch_image(&serial, &uri, &mime) {
-                                Ok(p) => (me.cb)(&serial, PhoneClip::Image(p)),
-                                Err(e) => log::warn!("clipboard image {uri}: {e}"),
+                        Some(HelperEvent::Text(t)) => {
+                            (me.cb)(&serial, t);
+                            if let Some(w) = me.waiters.lock().unwrap().remove(&serial) {
+                                let _ = w.send(Ok(()));
                             }
                         }
-                        Some(HelperEvent::Err(e)) => log::warn!("clipboard helper on {serial}: {e}"),
+                        Some(HelperEvent::Err(e)) => {
+                            log::warn!("clipboard helper on {serial}: {e}");
+                            // An answer to a pull is for the user, not a helper fault.
+                            match me.waiters.lock().unwrap().remove(&serial) {
+                                Some(w) => {
+                                    let _ = w.send(Err(e));
+                                }
+                                None => {
+                                    me.errors.lock().unwrap().insert(serial.clone(), e);
+                                }
+                            }
+                        }
                         Some(HelperEvent::Ready(sdk)) => log::info!("clipboard helper ready on {serial} (sdk {sdk})"),
                         _ => {}
                     }
                 }
+                // The supervisor in the core starts it again (CB3).
                 me.sessions.lock().unwrap().remove(&serial);
+                me.errors.lock().unwrap().entry(serial.clone()).or_insert_with(|| "the helper stopped".into());
                 log::info!("clipboard helper on {serial} stopped");
             })?;
         Ok(())
@@ -156,36 +213,28 @@ impl ClipboardService {
         Ok(())
     }
 
-    /// Ask the helper to re-send the current clip (manual "pull").
+    /// Ask the helper for the current clip (manual "pull") and wait up to 3 s
+    /// for it; the text itself arrives through the callback (L4).
     pub fn request_current(self: &Arc<Self>, serial: &str) -> Result<()> {
         if !self.is_running(serial) {
             self.start(serial)?;
         }
-        let mut g = self.sessions.lock().unwrap();
-        let s = g.get_mut(serial).ok_or_else(|| CoreError::device("clipboard helper not running"))?;
-        s.writer.write_all(b"GET\n")?;
-        Ok(())
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.waiters.lock().unwrap().insert(serial.to_string(), tx);
+        {
+            let mut g = self.sessions.lock().unwrap();
+            let s = g.get_mut(serial).ok_or_else(|| CoreError::device("clipboard helper not running"))?;
+            s.writer.write_all(b"GET\n")?;
+        }
+        let r = rx.recv_timeout(Duration::from_secs(3));
+        self.waiters.lock().unwrap().remove(serial);
+        match r {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(CoreError::device(e)),
+            Err(_) => Err(CoreError::device("The phone didn't answer. Unlock it and try again")),
+        }
     }
 
-    /// Image clips are content:// URIs; the shell `content` tool can read
-    /// many of them (screenshots, MediaStore). Best effort.
-    fn fetch_image(&self, serial: &str, uri: &str, mime: &str) -> Result<PathBuf> {
-        let mut s = self.adb.exec_stream(serial, &format!("content read --uri {}", shell_quote(uri)))?;
-        let mut data = Vec::new();
-        s.read_to_end(&mut data)?;
-        if data.len() < 16 || data.starts_with(b"Error") || data.starts_with(b"java.") {
-            return Err(CoreError::device(format!("cannot read {uri}: {}", String::from_utf8_lossy(&data[..data.len().min(200)]))));
-        }
-        let ext = match mime {
-            "image/jpeg" => "jpg",
-            "image/webp" => "webp",
-            "image/gif" => "gif",
-            _ => "png",
-        };
-        let path = self.image_dir.join(format!("clip-{}.{}", crate::db::now_ms(), ext));
-        std::fs::write(&path, &data)?;
-        Ok(path)
-    }
 }
 
 #[cfg(test)]
@@ -196,10 +245,7 @@ mod tests {
     fn helper_lines() {
         assert_eq!(parse_helper_line("READY 36"), Some(HelperEvent::Ready(36)));
         assert_eq!(parse_helper_line("TEXT aMOpbGxv"), Some(HelperEvent::Text("héllo".into())));
-        assert_eq!(
-            parse_helper_line("IMG Y29udGVudDovL3gveQ== image/png"),
-            Some(HelperEvent::Image { uri: "content://x/y".into(), mime: "image/png".into() })
-        );
+        assert_eq!(parse_helper_line("IMG Y29udGVudDovL3gveQ== image/png"), None, "text only (D1)");
         assert_eq!(parse_helper_line("ERR boom"), Some(HelperEvent::Err("boom".into())));
         assert_eq!(parse_helper_line("garbage"), None);
         assert_eq!(encode_set("hi"), "SET aGk=\n");
@@ -209,5 +255,44 @@ mod tests {
     fn helper_jar_is_embedded() {
         assert!(HELPER_JAR.len() > 100);
         assert_eq!(&HELPER_JAR[..2], b"PK");
+    }
+
+    #[test]
+    fn helper_remote_name_tracks_the_jar() {
+        let r = helper_remote();
+        assert!(r.starts_with("/data/local/tmp/droiddeck-helper-") && r.ends_with(".jar"));
+        assert!(helper_command("serve").contains(r));
+    }
+
+    /// CB1: copy A on the desktop (sent to the phone), then B on the phone, then A
+    /// on the phone again: the second A is a real copy and must not be dropped.
+    #[test]
+    fn echo_guard_drops_only_the_echo() {
+        let mut to_phone = EchoGuard::default();
+        to_phone.wrote("A");
+        assert!(to_phone.is_echo("A"), "the helper reporting our own write");
+        assert!(!to_phone.is_echo("B"));
+        assert!(!to_phone.is_echo("A"), "A copied again on the phone is real");
+
+        // The phone reports something else before the echo: the guard is cleared.
+        to_phone.wrote("C");
+        assert!(!to_phone.is_echo("B"));
+        assert!(!to_phone.is_echo("C"));
+    }
+
+    /// CB1 the other way: phone B → desktop, desktop copies C, then B again.
+    #[test]
+    fn echo_guard_other_direction() {
+        let mut to_desktop = EchoGuard::default();
+        to_desktop.wrote("B");
+        assert!(to_desktop.is_echo("B"), "the desktop UI reporting the clip we applied");
+        assert!(!to_desktop.is_echo("C"));
+        assert!(!to_desktop.is_echo("B"));
+    }
+
+    #[test]
+    fn echo_guard_expires() {
+        let mut g = EchoGuard { pending: Some(("A".into(), Instant::now() - ECHO_WINDOW - Duration::from_secs(1))) };
+        assert!(!g.is_echo("A"));
     }
 }

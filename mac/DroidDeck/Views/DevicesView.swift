@@ -175,6 +175,9 @@ struct DeviceDetailSheet: View {
                     row("Android", d.androidVersion.isEmpty ? "—" : "\(d.androidVersion) (SDK \(d.sdk))")
                     row(String(localized: "label.battery"), d.batteryText + (d.batteryStatus.isEmpty ? "" : " · \(d.batteryStatus)") + (d.batteryTempC.map { String(format: " · %.1f °C", $0) } ?? ""))
                     row(String(localized: "label.link"), d.linkConnected ? String(localized: "label.connected") : String(localized: "label.disconnected"))
+                    if d.transport != .mtp, let c = model.core?.clipboardStatus(serial: d.serial), !c.text.isEmpty {
+                        row(String(localized: "tab.clipboard"), c.text)
+                    }
                     if let p = d.product { row("Product", p) }
                     ForEach(volumes, id: \.path) { v in
                         row(v.label, v.totalBytes > 0 ? "\(formatBytes(v.freeBytes)) free of \(formatBytes(v.totalBytes))" : v.path)

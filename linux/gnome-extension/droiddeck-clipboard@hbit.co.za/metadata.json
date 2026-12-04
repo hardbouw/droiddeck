@@ -1,0 +1,7 @@
+{
+  "uuid": "droiddeck-clipboard@hbit.co.za",
+  "name": "DroidDeck clipboard",
+  "description": "Lets DroidDeck sync the clipboard with your phone in the background. GNOME on Wayland only lets the focused app use the clipboard, so this extension tells DroidDeck about each copy and puts text from the phone on the clipboard. Text only; passwords and copied files are skipped.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/hardbouw/DroidDeck"
+}

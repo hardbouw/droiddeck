@@ -62,4 +62,9 @@
         <item quantity="one">%d permission needs attention</item>
         <item quantity="other">%d permissions need attention</item>
     </plurals>
+    <string name="clip_unlock_first">Unlock the phone first, then pull again</string>
+    <string name="clip_tap_to_send">Tap to send the clipboard</string>
+    <string name="clip_tap_to_send_desc">DroidDeck sends the phone\'s clipboard to the desktop when you tap.</string>
+    <string name="clip_tap_notification">Tap the DroidDeck notification on the phone to send its clipboard</string>
+    <string name="clip_text_only">DroidDeck syncs text only</string>
 </resources>

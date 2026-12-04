@@ -147,7 +147,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 
 ### L — Link, pairing and clipboard
 
-**L1 · High · Pull clipboard has no link path**
+**L1 · High · Pull clipboard has no link path** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:1262-1267`; `core/src/clipboard.rs:160-168`; `proto/droiddeck.proto:81`; `LinkService.kt:263`.
 - Problem: see P1. Pull fails for every link-only device, and both desktop apps still offer it.
 - Fix: add a `ClipboardRequest` message; the phone answers by starting `ClipboardActivity`
@@ -163,7 +163,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   When an adb device reports a `device-id` that differs from the pairing stored for that adb
   serial, say "DroidDeck on this phone was reinstalled; pair again". Details in WP2.
 
-**L3 · Medium · A manual pull or send can be dropped by three echo guards**
+**L3 · Medium · A manual pull or send can be dropped by three echo guards** — **Fixed** (2026-12-04)
 - Where: `core/src/db.rs:199-203` (`return Ok(None)`); `core/src/ffi.rs:527` and `:532-534`; `DroidDeckApp.kt:59`.
 - Problem: `add_clip` skips text equal to the newest row from the same side, so
   `clipboard_received` never fires. The phone's `sendClipboardText` returns true ("Sent")
@@ -172,7 +172,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: pass a `manual` flag through pull and through the phone's Send. For manual actions skip
   the guards and, when the row already exists, re-emit that row instead of inserting.
 
-**L4 · Medium · The helper answers a forced GET with silence (NV)**
+**L4 · Medium · The helper answers a forced GET with silence (NV)** — **Fixed** (2026-12-04)
 - Where: `android/helper/src/za/co/hbit/droiddeck/helper/Main.java:127`, `:139`; `core/src/clipboard.rs:123`.
 - Problem: a null or empty clip, or a non-text clip, returns without printing. Android returns
   a null clip to the shell user while the phone is locked (NV). `ERR` lines are only logged.
@@ -244,7 +244,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Where: `core/src/link/mod.rs:31`, `:54`; `link/Store.kt:53`, `:58`.
 - Fix: 8 MiB for control frames (images up to 8 MB still fit).
 
-**L13 · Low · The protocol version is sent but never checked**
+**L13 · Low · The protocol version is sent but never checked** — **Fixed** (2026-12-04)
 - Where: `core/src/link/mod.rs:26`; `LinkService.kt:53`, `:229`.
 - Problem: adding messages (WP1) will meet old phone builds that ignore them. The desktop then
   waits for a timeout with no hint that the phone app is old.
@@ -447,13 +447,13 @@ C25 in full:
 
 | ID | Where | Problem | Fix |
 | --- | --- | --- | --- |
-| M3 | `AppModel.swift:200-203` | With auto-sync off, a manual pull only reaches the history list, not the pasteboard | Set a "manual pull pending" flag in `pullClipboard()` and honour it in `receivedClip` |
-| M4 | `AppModel.swift:204`, `:211`, `:261-263` | `ignoreNextPasteboard` is set on every received clip but never consumed, because `pasteboardCount` is synced too. The next real copy on the Mac is swallowed: not pushed, not in history | Delete the flag; the count and the core's echo guard are enough |
+| M3 | `AppModel.swift:200-203` | With auto-sync off, a manual pull only reaches the history list, not the pasteboard | Set a "manual pull pending" flag in `pullClipboard()` and honour it in `receivedClip` **Fixed (2026-12-04, 2026-12-03 audit P2)** |
+| M4 | `AppModel.swift:204`, `:211`, `:261-263` | `ignoreNextPasteboard` is set on every received clip but never consumed, because `pasteboardCount` is synced too. The next real copy on the Mac is swallowed: not pushed, not in history | Delete the flag; the count and the core's echo guard are enough **Fixed (2026-12-04, 2026-12-03 audit P2)** |
 | M5 | `AppModel.swift:236-238`; `Views/SettingsView.swift:48`, `:148-154` | Link state goes to `model.log`, which no view shows. `lastError` appears only in Settings, loaded on open | Publish link status from `AppModel`; badge the device card; offer "Pair again" on a pin mismatch |
-| M6 | `Views/ContentView.swift:64-66`; `Views/DevicesView.swift:273` | Pull is enabled for link-only and MTP devices | After WP1, enable when adb is ready or the phone's protocol is 2 or higher; otherwise disable with a tooltip |
+| M6 | `Views/ContentView.swift:64-66`; `Views/DevicesView.swift:273` | Pull is enabled for link-only and MTP devices | After WP1, enable when adb is ready or the phone's protocol is 2 or higher; otherwise disable with a tooltip **Fixed (2026-12-04, 2026-12-03 audit P2)** |
 | M7 | `AppModel.swift:236-238`; `Views/ContentView.swift:39-41`; `Views/DevicesView.swift:264-269` | Call banner, now-playing block and live notifications stay after the link drops | Clear them for that phone on disconnect (match by link id and by adb serial) **Won't fix (2026-12-04): notifications, calls and media were removed** |
 | M8 | `Views/SettingsView.swift:55` | Unpair is one click, no confirmation, errors swallowed by `try?` | Confirmation dialog; show errors; send `Unpair` first (L14) |
-| M9 | `AppModel.swift:264-265` | Passwords copied from a password manager are pushed to the phone and stored in history | Skip pasteboards with `org.nspasteboard.ConcealedType`, `TransientType` or `AutoGeneratedType` |
+| M9 | `AppModel.swift:264-265` | Passwords copied from a password manager are pushed to the phone and stored in history | Skip pasteboards with `org.nspasteboard.ConcealedType`, `TransientType` or `AutoGeneratedType` **Fixed (2026-12-04, 2026-12-03 audit P2)** |
 | M10 | `Views/FilesView.swift:180-181`, `:243-257`; `Views/PhotosView.swift:160`; `core/src/ffi.rs:691-712` | Phone files are opened with the default handler and carry no quarantine flag | Set `com.apple.quarantine` on pulled and received files; confirm before opening executable types |
 | M11 | `AppModel.swift:305-310`; `core/src/ffi.rs:1171-1173` | After a Finder eject, "Open phone in file manager" opens the empty local mount folder; files dropped there stay on the Mac | Check the mount is live and remount; add Unmount |
 | M12 | `Views/MirrorView.swift:96`, `:107-113`, `:174` | Setting the default quality in `onAppear` fires `onChange`, which restarts while the first start is in flight: two sessions (NV with a log line) | Add a start generation or `starting` flag |
@@ -512,7 +512,7 @@ C25 in full:
 
 | ID | Where | Problem | Fix |
 | --- | --- | --- | --- |
-| A13 | `DroidDeckApp.kt:59`; `Activities.kt:444` | "Send clipboard" says Sent without sending when the text equals the last desktop push; an empty clipboard shows "No desktop connected" | Part of L3; add a "Clipboard is empty" string |
+| A13 | `DroidDeckApp.kt:59`; `Activities.kt:444` | "Send clipboard" says Sent without sending when the text equals the last desktop push; an empty clipboard shows "No desktop connected" | Part of L3; add a "Clipboard is empty" string **Fixed (2026-12-04, 2026-12-03 audit P2)** |
 | A14 | `LinkService.kt:153`, `:160-161`, `:174` | Binds all interfaces including mobile data and VPN; one thread per accepted socket, unlimited, each up to 60 s before the handshake | Bounded executor; 10 s handshake limit |
 | A15 | `AndroidManifest.xml:57`; `Activities.kt:295-320` | `PairActivity` is `singleTask` without `onNewIntent`: a second code is ignored and the old token fails; the socket is not closed on error | Handle `onNewIntent`; close in `finally` |
 | A16 | `LinkService.kt:439`, `:458-459`; `SelfUpdate.kt:75`; `ScreenMirror.kt:61-77` | Part files are left after a failed upload; the update rename result is ignored; a failed mirror start can leave the projection running | Delete in `catch`; check the rename; widen the `try` |
@@ -526,7 +526,7 @@ C25 in full:
 
 ### F — Fedora app
 
-**F1 · High · Clipboard hotkeys and background sync probably only work while the window is focused (NV)**
+**F1 · High · Clipboard hotkeys and background sync probably only work while the window is focused (NV)** — **Fixed in code** (2026-12-04, GNOME extension; Hardus to test on the laptop)
 - Where: `linux/src/main.rs:145-157`, `:252-256`, `:657-658`; promised in `docs/INSTALL.md:50-52`.
 - Problem: on Wayland only the focused client may read or set the selection. The
   `--push-clipboard` hotkey reads while unfocused, and a clip arriving from the phone is set
@@ -538,7 +538,7 @@ C25 in full:
 
 | ID | Where | Problem | Fix |
 | --- | --- | --- | --- |
-| F2 | `linux/src/main.rs:113-119`, `:159-162`, `:252` | Errors are toasts inside the window only; a manual pull is dropped when auto-sync is off | Send a `gio::Notification` for command-line actions; always apply a manual pull |
+| F2 | `linux/src/main.rs:113-119`, `:159-162`, `:252` | Errors are toasts inside the window only; a manual pull is dropped when auto-sync is off | Send a `gio::Notification` for command-line actions; always apply a manual pull **Fixed (2026-12-04, P2): manual pull always applied; messages become system notifications while the window is hidden** |
 | F3 | `linux/src/main.rs:219-222` | "Open phone in file manager" passes a bare path to a URI launcher, so Nautilus never opens for the FUSE mount; the error is discarded | Use `gio::File::for_path(..).uri()`; toast errors |
 | F4 | `linux/droiddeck.desktop:7`, `:16`; `linux/src/main.rs:670-674` | "Open with DroidDeck" on an APK installs it at once with no window and no confirmation; other files are pushed silently | Present the window and confirm |
 | F5 | `linux/src/pages.rs:982-1001`; `linux/src/main.rs:125` | Photos refresh starts up to 600 threads, each pulling a full original into memory | Bounded worker queue; no per-thumbnail toasts |
@@ -939,3 +939,4 @@ Releases: Mac build, APK, Fedora RPM.
 | 2026-11-22 | Claude (audit session) | A3 (install part), B4 (install line), docs drift (`adb install -r`) | Finished another session's change: `scripts/build-apk.sh --install` now runs `adb -P 5038 install -r --user current`; `core/src/apps.rs` desktop APK install uses `--user current`; README, BUILD, PLAN and android/README say the same. Also committed that session's phone permission-screen refresh fix (`Activities.kt`, `remember(tick, screen)`) | `cargo test -p droiddeck-core --locked`; APK built and installed on the S25 with the script | "Install the phone app for the current user only" | A3: skip `LinkService` outside the main user and show bind failures; B4: `release-android.sh`; checking for a user-95 clone (WP0 item 2) |
 | 2026-12-04 | Claude (fix session, 2026-12-03 audit P1) | M7, M17, A10, A11, F16 | Won't fix: notifications, call alerts and now playing were removed at Hardus's request (2026-12-03 audit NT1, D6 b) | See the 2026-12-03 audit's Fix notes | Remove phone notifications, call alerts and now playing; uninstall for the current user only | — |
 | 2026-12-04 | Claude (fix session) | WP11: A19, F11, M26, C21 (input part), D4 | Removed every input path: scrcpy always `control=false` (no control socket, `msg` encoders, touch/scroll/key/press/text/paste/display power/rotate/notification panel exports); `InputEvent` and `PhoneCommand.LOCK` removed from the proto (tags reserved); "Phone apps in their own windows" removed on Mac and Fedora with `launchable_apps` / `open_app` (D4 says all remote control goes, and an app window you can't touch is useless); Mac and Fedora mirror windows lose mouse, scroll, keyboard and nav buttons; phone drops `SYSTEM_ALERT_WINDOW` and its Setup row, links and Wi-Fi mirror consent always use a notification; USB pairing now resets the overlay app-op to `default` instead of granting it; docs updated. | `cargo test -p droiddeck-core --locked`; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; grep finds no `InputEvent`, `control=true`, `SYSTEM_ALERT_WINDOW allow` | Remove remote control: mirroring is view only | Mirroring not yet re-tried on the phone; Hardus to confirm the banking app; `appops get za.co.hbit.droiddeck SYSTEM_ALERT_WINDOW` shows `default` after the next USB pairing. |
+| 2026-12-04 | Claude (fix session, 2026-12-03 audit P2) | L1, L3, L4, L13, M3, M4, M6, M9, A13, F1, F2; WP1 items 1–4, 6–11 | See the 2026-12-03 audit's Fix notes (P2). | `cargo test -p droiddeck-core --locked`; Mac and APK builds; Fedora `cargo check` in fedora-builder:45 | Clipboard sync that just works: text only, one push per phone, helper supervisor, GNOME extension | Real-phone checks of WP1's done-list; F1 on the laptop by Hardus. |
