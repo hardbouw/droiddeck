@@ -21,11 +21,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -76,7 +79,16 @@ private fun AgentScreen(onAnswered: () -> Unit) {
     val connected = remember(tick) { AgentService.instance != null }
     var hasKey by remember { mutableStateOf(ApiKeyStore.has(ctx)) }
     var keyInput by remember { mutableStateOf("") }
-    var task by remember { mutableStateOf("") }
+    // The draft survives recreation (rememberSaveable) and the process being killed (DraftStore);
+    // it is cleared only once the agent has accepted it.
+    var task by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        val draft = DraftStore.load(ctx)
+        mutableStateOf(TextFieldValue(draft, TextRange(draft.length)))
+    }
+    fun setTask(text: String) {
+        task = TextFieldValue(text, TextRange(text.length))
+        DraftStore.save(ctx, text)
+    }
     var reply by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -94,7 +106,7 @@ private fun AgentScreen(onAnswered: () -> Unit) {
     fun run(text: String) {
         message = AgentRunner.start(ctx, text.trim())
         if (message == null) {
-            task = ""
+            setTask("")
             // Get out of the way so the agent starts from the app that was open before.
             onAnswered()
         }
@@ -182,14 +194,14 @@ private fun AgentScreen(onAnswered: () -> Unit) {
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
-                                value = task, onValueChange = { task = it }, modifier = Modifier.weight(1f),
+                                value = task, onValueChange = { if (it.text != task.text) DraftStore.save(ctx, it.text); task = it }, modifier = Modifier.weight(1f),
                                 placeholder = { Text(stringResource(R.string.agent_task_label)) },
                                 shape = RoundedCornerShape(24.dp), maxLines = 4, enabled = hasKey,
                             )
                             Spacer(Modifier.width(8.dp))
                             FilledIconButton(
-                                onClick = { run(task) },
-                                enabled = task.isNotBlank() && hasKey && connected,
+                                onClick = { run(task.text) },
+                                enabled = task.text.isNotBlank() && hasKey && connected,
                                 modifier = Modifier.size(52.dp),
                             ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.agent_run)) }
                         }
@@ -211,7 +223,7 @@ private fun AgentScreen(onAnswered: () -> Unit) {
                 KeyCard(keyInput, { keyInput = it }) { ApiKeyStore.save(ctx, keyInput); keyInput = ""; hasKey = true }
             }
             if (rows.isEmpty()) {
-                EmptyState(enabled = hasKey && connected) { example -> task = example }
+                EmptyState(enabled = hasKey && connected) { example -> setTask(example) }
             } else {
                 SelectionContainer(Modifier.weight(1f)) {
                     LazyColumn(
