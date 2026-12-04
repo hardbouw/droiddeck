@@ -834,6 +834,14 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func screenshot(serial: String, destDir: String) throws  -> String
     
     /**
+     * Files and folders under `root` whose name contains `query` (FM2). Over
+     * adb this asks Android's media index (seconds); `thorough` walks every
+     * folder instead (finds files in `.nomedia` folders too, about a minute on
+     * a full phone). Over the DroidDeck app the phone searches itself.
+     */
+    func searchFiles(serial: String, root: String, query: String, limit: UInt32, thorough: Bool) throws  -> [FileEntry]
+    
+    /**
      * Send files to the phone's Download/DroidDeck folder (share sheet / "Send to phone").
      */
     func sendToPhone(serial: String, paths: [String]) throws  -> [UInt64]
@@ -1592,6 +1600,24 @@ open func screenshot(serial: String, destDir: String)throws  -> String  {
     uniffi_droiddeck_core_fn_method_droiddeck_screenshot(self.uniffiClonePointer(),
         FfiConverterString.lower(serial),
         FfiConverterString.lower(destDir),$0
+    )
+})
+}
+    
+    /**
+     * Files and folders under `root` whose name contains `query` (FM2). Over
+     * adb this asks Android's media index (seconds); `thorough` walks every
+     * folder instead (finds files in `.nomedia` folders too, about a minute on
+     * a full phone). Over the DroidDeck app the phone searches itself.
+     */
+open func searchFiles(serial: String, root: String, query: String, limit: UInt32, thorough: Bool)throws  -> [FileEntry]  {
+    return try  FfiConverterSequenceTypeFileEntry.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_search_files(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(root),
+        FfiConverterString.lower(query),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterBool.lower(thorough),$0
     )
 })
 }
@@ -7590,6 +7616,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_screenshot() != 537) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_search_files() != 44326) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_send_to_phone() != 15782) {

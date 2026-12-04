@@ -403,6 +403,21 @@ object FileOps {
                     svc.scan(r.path)
                 }
                 FileRequest.Op.SCAN -> svc.scan(r.path)
+                // Protocol 2: names containing the query, any case (desktop Files search).
+                FileRequest.Op.SEARCH -> {
+                    val q = r.query.lowercase()
+                    val limit = if (r.limit > 0) r.limit else 2000
+                    val deadline = System.currentTimeMillis() + 60_000
+                    f.walkTopDown()
+                        .onEnter { d ->
+                            val p = d.absolutePath
+                            !p.endsWith("/Android/data") && !p.endsWith("/Android/obb") && d.name != ".thumbnails" &&
+                                System.currentTimeMillis() < deadline
+                        }
+                        .filter { it != f && it.name.lowercase().contains(q) }
+                        .take(limit)
+                        .forEach { b.addEntries(entry(it)) }
+                }
                 FileRequest.Op.VOLUMES -> {
                     val sm = svc.getSystemService(StorageManager::class.java)
                     for (v in sm.storageVolumes) {

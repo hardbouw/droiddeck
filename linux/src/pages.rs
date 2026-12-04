@@ -447,8 +447,55 @@ pub struct FilesPage {
     /// The phone mounted for the file manager (FUSE folder or WebDAV URL); used for drag-out.
     mount: RefCell<Option<droiddeck_core::ffi::MountInfo>>,
     serial: RefCell<Option<String>>,
+    /// The folder as listed by the phone.
     entries: RefCell<Vec<FileEntry>>,
+    /// Phone search results; while Some, they are shown instead of the folder.
+    results: RefCell<Option<Vec<FileEntry>>>,
+    /// Bumped by every search and Cancel so a late answer is ignored.
+    search_token: std::cell::Cell<u64>,
+    /// The rows on screen, in order, after filter and sort.
+    shown: RefCell<Vec<FileEntry>>,
+    filter: gtk::SearchEntry,
+    sort: gtk::DropDown,
+    desc: gtk::ToggleButton,
+    hidden: gtk::ToggleButton,
+    thorough: gtk::CheckButton,
+    select: gtk::ToggleButton,
+    selected: RefCell<std::collections::HashSet<String>>,
+    checks: RefCell<Vec<(String, gtk::CheckButton)>>,
+    sel_bar: gtk::ActionBar,
+    sel_label: gtk::Label,
+    banner: adw::Banner,
+    spinner: gtk::Spinner,
     app: RefCell<Option<Rc<App>>>,
+}
+
+/// Sort keys of the Files page, in drop-down order.
+const SORT_KEYS: [&str; 4] = ["col.name", "col.size", "col.modified", "col.kind"];
+
+fn file_kind(e: &FileEntry) -> String {
+    if e.is_dir {
+        return String::new();
+    }
+    match e.name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext.to_lowercase(),
+        _ => String::new(),
+    }
+}
+
+/// Folders first, then the chosen key; names break ties in natural order.
+fn sort_files(v: &mut [FileEntry], key: u32, desc: bool) {
+    use droiddeck_core::files::natural_cmp;
+    v.sort_by(|a, b| {
+        let by_key = match key {
+            1 => a.size.cmp(&b.size),
+            2 => a.mtime.cmp(&b.mtime),
+            3 => file_kind(a).cmp(&file_kind(b)),
+            _ => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| natural_cmp(&a.name, &b.name));
+        b.is_dir.cmp(&a.is_dir).then(if desc { by_key.reverse() } else { by_key })
+    });
 }
 
 impl FilesPage {
@@ -473,10 +520,54 @@ impl FilesPage {
             bar.append(w);
         }
         b.append(&bar);
+
+        // Second row: filter / search, sort, hidden files, select.
+        let bar2 = toolbar();
+        let filter = gtk::SearchEntry::builder().placeholder_text(tr("label.filter")).hexpand(true).build();
+        filter.set_tooltip_text(Some(&format!("{} — Enter: {}", tr("label.filter"), tr("action.search_phone"))));
+        let search_btn = gtk::Button::from_icon_name("system-search-symbolic");
+        search_btn.set_tooltip_text(Some(&tr("action.search_phone")));
+        let thorough = gtk::CheckButton::with_label(&tr("label.thorough"));
+        let sort_labels: Vec<String> = SORT_KEYS.iter().map(|k| tr(k)).collect();
+        let sort_refs: Vec<&str> = sort_labels.iter().map(|s| s.as_str()).collect();
+        let sort = gtk::DropDown::from_strings(&sort_refs);
+        sort.set_tooltip_text(Some(&tr("label.sort_by")));
+        let desc = gtk::ToggleButton::builder().icon_name("view-sort-ascending-symbolic").tooltip_text(tr("label.descending")).build();
+        let hidden = gtk::ToggleButton::builder().icon_name("view-reveal-symbolic").tooltip_text(tr("label.show_hidden")).build();
+        let select = gtk::ToggleButton::builder().icon_name("selection-mode-symbolic").tooltip_text(tr("action.select")).build();
+        let spinner = gtk::Spinner::new();
+        for w in [filter.upcast_ref::<gtk::Widget>(), search_btn.upcast_ref(), thorough.upcast_ref(), spinner.upcast_ref(), sort.upcast_ref(), desc.upcast_ref(), hidden.upcast_ref(), select.upcast_ref()] {
+            bar2.append(w);
+        }
+        b.append(&bar2);
+
+        let banner = adw::Banner::builder().button_label(tr("action.cancel")).revealed(false).build();
+        b.append(&banner);
+
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
         b.append(&scrolled(&list));
+
+        let sel_bar = gtk::ActionBar::new();
+        let sel_label = gtk::Label::new(None);
+        let sel_all = button(&tr("action.select_all"));
+        let sel_dl = button(&tr("action.download"));
+        let sel_del = button(&tr("action.delete"));
+        sel_del.add_css_class("destructive-action");
+        sel_bar.pack_start(&sel_label);
+        sel_bar.pack_end(&sel_del);
+        sel_bar.pack_end(&sel_dl);
+        sel_bar.pack_end(&sel_all);
+        sel_bar.set_revealed(false);
+        b.append(&sel_bar);
+
+        // Remembered view choices.
+        let get = |k: &str| app.core.get_setting(k.into());
+        sort.set_selected(get("files_sort").and_then(|v| v.parse().ok()).filter(|v: &u32| *v < SORT_KEYS.len() as u32).unwrap_or(0));
+        desc.set_active(get("files_desc").as_deref() == Some("1"));
+        hidden.set_active(get("files_hidden").as_deref() == Some("1"));
+        thorough.set_active(get("files_thorough").as_deref() == Some("1"));
 
         let page = Rc::new(Self {
             root: b.clone().upcast(),
@@ -489,26 +580,99 @@ impl FilesPage {
             mount: RefCell::new(None),
             serial: RefCell::new(None),
             entries: RefCell::new(vec![]),
+            results: RefCell::new(None),
+            search_token: std::cell::Cell::new(0),
+            shown: RefCell::new(vec![]),
+            filter,
+            sort,
+            desc,
+            hidden,
+            thorough,
+            select,
+            selected: RefCell::new(Default::default()),
+            checks: RefCell::new(vec![]),
+            sel_bar,
+            sel_label,
+            banner,
+            spinner,
             app: RefCell::new(Some(app.clone())),
         });
+        page.update_desc_icon();
         let p = page.clone();
         up.connect_clicked(move |_| {
             let parent = droiddeck_core::files::parent(&p.path.borrow());
             if p.volume_paths.borrow().iter().any(|v| p.path.borrow().as_str() == v) {
                 return;
             }
-            *p.path.borrow_mut() = parent;
-            p.reload();
+            p.open_dir(parent);
         });
         let p = page.clone();
         refresh.connect_clicked(move |_| p.reload());
         let p = page.clone();
         page.volumes.connect_selected_notify(move |dd| {
             if let Some(v) = p.volume_paths.borrow().get(dd.selected() as usize).cloned() {
-                *p.path.borrow_mut() = v;
-                p.reload();
+                p.open_dir(v);
             }
         });
+        // Filter as you type; Enter (or the magnifier) searches the whole phone below this folder.
+        let p = page.clone();
+        page.filter.connect_search_changed(move |_| p.render());
+        let p = page.clone();
+        page.filter.connect_activate(move |_| p.search_phone());
+        let p = page.clone();
+        search_btn.connect_clicked(move |_| p.search_phone());
+        let p = page.clone();
+        page.filter.connect_stop_search(move |f| {
+            f.set_text("");
+            p.cancel_search();
+        });
+        let p = page.clone();
+        page.banner.connect_button_clicked(move |_| p.cancel_search());
+        let save = |p: &Rc<Self>, k: &'static str, v: String| {
+            let _ = p.app().core.set_setting(k.into(), v);
+        };
+        let p = page.clone();
+        page.sort.connect_selected_notify(move |dd| {
+            save(&p, "files_sort", dd.selected().to_string());
+            p.render();
+        });
+        let p = page.clone();
+        page.desc.connect_toggled(move |t| {
+            save(&p, "files_desc", if t.is_active() { "1".into() } else { "0".into() });
+            p.update_desc_icon();
+            p.render();
+        });
+        let p = page.clone();
+        page.hidden.connect_toggled(move |t| {
+            save(&p, "files_hidden", if t.is_active() { "1".into() } else { "0".into() });
+            p.render();
+        });
+        let p = page.clone();
+        page.thorough.connect_toggled(move |t| save(&p, "files_thorough", if t.is_active() { "1".into() } else { "0".into() }));
+        let p = page.clone();
+        page.select.connect_toggled(move |t| {
+            if !t.is_active() {
+                p.selected.borrow_mut().clear();
+            }
+            p.render();
+        });
+        let p = page.clone();
+        sel_all.connect_clicked(move |_| p.select_all());
+        let p = page.clone();
+        sel_dl.connect_clicked(move |_| p.download_selected());
+        let p = page.clone();
+        sel_del.connect_clicked(move |_| p.delete_selected());
+        // Ctrl+A selects every row shown.
+        let keys = gtk::ShortcutController::new();
+        let p = page.clone();
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control>a"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                p.select_all();
+                glib::Propagation::Stop
+            })),
+        ));
+        page.list.add_controller(keys);
         let p = page.clone();
         newdir.connect_clicked(move |_| {
             let names: Vec<String> = p.entries.borrow().iter().map(|e| e.name.clone()).collect();
@@ -583,6 +747,8 @@ impl FilesPage {
             return;
         };
         *self.mount.borrow_mut() = None;
+        *self.results.borrow_mut() = None;
+        self.banner.set_revealed(false);
         // Mount the phone so rows can be dragged straight into Nautilus.
         let me = self.clone();
         let s2 = serial.clone();
@@ -610,33 +776,237 @@ impl FilesPage {
         self.app().run(what, move |c| f(c, s), move |_, _| then());
     }
 
+    fn update_desc_icon(&self) {
+        self.desc.set_icon_name(if self.desc.is_active() { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" });
+    }
+
+    /// Go to a folder, leaving search results and the filter behind.
+    fn open_dir(self: &Rc<Self>, path: String) {
+        *self.path.borrow_mut() = path;
+        self.search_token.set(self.search_token.get() + 1);
+        *self.results.borrow_mut() = None;
+        self.spinner.stop();
+        self.banner.set_revealed(false);
+        if !self.filter.text().is_empty() {
+            self.filter.set_text("");
+        }
+        self.selected.borrow_mut().clear();
+        self.reload();
+    }
+
     fn reload(self: &Rc<Self>) {
         let Some(serial) = self.serial.borrow().clone() else { return };
         let path = self.path.borrow().clone();
         self.path_label.set_text(&path);
         let me = self.clone();
         self.app().run("List", move |c| c.list_dir(serial, path), move |_, entries| {
-            *me.entries.borrow_mut() = entries.clone();
-            clear_listbox(&me.list);
-            for e in entries.into_iter().filter(|e| !e.name.starts_with('.')) {
-                me.list.append(&me.row(e));
+            *me.entries.borrow_mut() = entries;
+            me.render();
+        });
+    }
+
+    /// Rebuild the rows from the folder (or the search results): hidden files, filter, sort.
+    fn render(self: &Rc<Self>) {
+        let searching = self.results.borrow().is_some();
+        let mut v: Vec<FileEntry> = match &*self.results.borrow() {
+            Some(r) => r.clone(),
+            None => self.entries.borrow().clone(),
+        };
+        if !self.hidden.is_active() {
+            v.retain(|e| !e.name.starts_with('.'));
+        }
+        let q = self.filter.text().trim().to_lowercase();
+        if !q.is_empty() && !searching {
+            v.retain(|e| e.name.to_lowercase().contains(&q));
+        }
+        sort_files(&mut v, self.sort.selected(), self.desc.is_active());
+        {
+            let keep: std::collections::HashSet<String> = v.iter().map(|e| e.path.clone()).collect();
+            self.selected.borrow_mut().retain(|p| keep.contains(p));
+        }
+        clear_listbox(&self.list);
+        self.checks.borrow_mut().clear();
+        for e in &v {
+            self.list.append(&self.row(e.clone(), searching));
+        }
+        *self.shown.borrow_mut() = v;
+        self.update_sel();
+    }
+
+    fn search_phone(self: &Rc<Self>) {
+        let q = self.filter.text().trim().to_string();
+        let Some(serial) = self.serial.borrow().clone() else { return };
+        if q.is_empty() {
+            return;
+        }
+        let token = self.search_token.get() + 1;
+        self.search_token.set(token);
+        let root = self.path.borrow().clone();
+        let deep = self.thorough.is_active();
+        self.spinner.start();
+        self.banner.set_title(&format!("{} “{q}”…", tr("action.search_phone")));
+        self.banner.set_revealed(true);
+        let me = self.clone();
+        let q2 = q.clone();
+        self.app().run("Search", move |c| Ok(c.search_files(serial, root, q2, 2000, deep)), move |app, r| {
+            if me.search_token.get() != token {
+                return; // a newer search, Cancel or another folder
+            }
+            me.spinner.stop();
+            match r {
+                Ok(list) => {
+                    me.banner.set_title(&format!("{}: {} “{q}”", tr("label.search_results"), list.len()));
+                    *me.results.borrow_mut() = Some(list);
+                    me.render();
+                }
+                Err(e) => {
+                    me.banner.set_revealed(false);
+                    app.toast(&format!("{}: {e}", tr("action.search_phone")));
+                }
             }
         });
     }
 
-    fn row(self: &Rc<Self>, e: FileEntry) -> adw::ActionRow {
+    fn cancel_search(self: &Rc<Self>) {
+        self.search_token.set(self.search_token.get() + 1);
+        self.spinner.stop();
+        self.banner.set_revealed(false);
+        if self.results.borrow_mut().take().is_some() {
+            self.render();
+        }
+    }
+
+    fn select_all(self: &Rc<Self>) {
+        if !self.select.is_active() {
+            self.select.set_active(true);
+        }
+        *self.selected.borrow_mut() = self.shown.borrow().iter().map(|e| e.path.clone()).collect();
+        for (_, c) in self.checks.borrow().iter() {
+            c.set_active(true);
+        }
+        self.update_sel();
+    }
+
+    fn update_sel(&self) {
+        let n = self.selected.borrow().len();
+        self.sel_label.set_text(&format!("{n} {}", tr("label.selected")));
+        self.sel_bar.set_revealed(self.select.is_active());
+    }
+
+    fn selected_entries(&self) -> Vec<FileEntry> {
+        let sel = self.selected.borrow();
+        self.shown.borrow().iter().filter(|e| sel.contains(&e.path)).cloned().collect()
+    }
+
+    fn download_selected(self: &Rc<Self>) {
+        let items: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
+        if items.is_empty() {
+            return;
+        }
+        let dialog = gtk::FileDialog::builder().title(tr("action.download")).build();
+        let me = self.clone();
+        let app = self.app();
+        let win = app.window.borrow().clone();
+        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
+            let Some(dir) = r.ok().and_then(|f| f.path()) else { return };
+            let dir = dir.to_string_lossy().into_owned();
+            let items = items.clone();
+            me.act_then(
+                "copy",
+                move |c, s| {
+                    for p in items {
+                        c.pull(s.clone(), p, dir.clone())?;
+                    }
+                    Ok(())
+                },
+                || {},
+            );
+        });
+    }
+
+    fn delete_selected(self: &Rc<Self>) {
+        let items = self.selected_entries();
+        if items.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = items.iter().take(8).map(|e| e.name.as_str()).collect();
+        let mut body = names.join("\n");
+        if items.len() > names.len() {
+            body.push_str(&format!("\n… +{}", items.len() - names.len()));
+        }
+        let d = adw::AlertDialog::builder().heading(format!("{} ({})", tr("msg.confirm_delete"), items.len())).body(&body).build();
+        d.add_responses(&[("cancel", &tr("action.cancel")), ("delete", &tr("action.delete"))]);
+        d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        let me = self.clone();
+        let paths: Vec<String> = items.into_iter().map(|e| e.path).collect();
+        d.connect_response(None, move |_, r| {
+            if r != "delete" {
+                return;
+            }
+            let paths = paths.clone();
+            let me2 = me.clone();
+            me.act_then(
+                "delete",
+                move |c, s| {
+                    for p in paths {
+                        c.delete(s.clone(), p)?;
+                    }
+                    Ok(())
+                },
+                move || {
+                    me2.selected.borrow_mut().clear();
+                    if me2.results.borrow().is_some() {
+                        me2.search_phone();
+                    } else {
+                        me2.reload();
+                    }
+                },
+            );
+        });
+        let app = self.app();
+        d.present(app.window.borrow().as_ref());
+    }
+
+    fn row(self: &Rc<Self>, e: FileEntry, searching: bool) -> adw::ActionRow {
+        let mut sub = if e.is_dir { fmt_time(e.mtime) } else { format!("{} · {}", fmt_bytes(e.size), fmt_time(e.mtime)) };
+        if searching {
+            let folder = droiddeck_core::files::parent(&e.path);
+            let root = self.path.borrow().clone();
+            let rel = folder.strip_prefix(root.as_str()).map(|r| r.trim_start_matches('/')).unwrap_or(&folder);
+            sub = format!("{} · {sub}", if rel.is_empty() { "." } else { rel });
+        }
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&e.name).as_str())
-            .subtitle(if e.is_dir { fmt_time(e.mtime) } else { format!("{} · {}", fmt_bytes(e.size), fmt_time(e.mtime)) })
+            .subtitle(glib::markup_escape_text(&sub).as_str())
             .activatable(true)
             .build();
+        let check = if self.select.is_active() {
+            let c = gtk::CheckButton::new();
+            c.set_active(self.selected.borrow().contains(&e.path));
+            c.set_valign(gtk::Align::Center);
+            let (me, p) = (self.clone(), e.path.clone());
+            c.connect_toggled(move |c| {
+                if c.is_active() {
+                    me.selected.borrow_mut().insert(p.clone());
+                } else {
+                    me.selected.borrow_mut().remove(&p);
+                }
+                me.update_sel();
+            });
+            row.add_prefix(&c);
+            self.checks.borrow_mut().push((e.path.clone(), c.clone()));
+            Some(c)
+        } else {
+            None
+        };
         row.add_prefix(&gtk::Image::from_icon_name(if e.is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
         let me = self.clone();
         let e2 = e.clone();
         row.connect_activated(move |_| {
-            if e2.is_dir {
-                *me.path.borrow_mut() = e2.path.clone();
-                me.reload();
+            if let Some(c) = &check {
+                c.set_active(!c.is_active());
+            } else if e2.is_dir {
+                me.open_dir(e2.path.clone());
             } else {
                 me.edit(&e2);
             }
@@ -652,6 +1022,10 @@ impl FilesPage {
         if !e.is_dir {
             let (me, e2) = (self.clone(), e.clone());
             add("edit", &tr("action.edit"), Box::new(move || me.edit(&e2)));
+        }
+        if searching {
+            let (me, dir) = (self.clone(), droiddeck_core::files::parent(&e.path));
+            add("reveal", &tr("action.show_in_folder"), Box::new(move || me.open_dir(dir.clone())));
         }
         let (me, e2) = (self.clone(), e.clone());
         add("download", &tr("action.download"), Box::new(move || me.download(&e2)));

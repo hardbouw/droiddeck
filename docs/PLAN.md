@@ -18,7 +18,7 @@ The first usable build runs on both Mac and Fedora over ADB only; it needs no co
 | # | Feature | What the initial build does (Mac and Fedora) |
 | --- | --- | --- |
 | 1 | Device connection | USB ADB and wireless ADB (QR pairing); device list with name, model, Android version and battery; auto-reconnect; a hint when the phone hasn't authorised USB debugging yet |
-| 2 | File management | Phone in the Finder sidebar on Mac and in Nautilus on Fedora; internal storage and SD card; copy both ways with drag and drop; edit in place; create, rename, duplicate and delete; transfer queue and activity log with speed, cancel and retry |
+| 2 | File management | Phone in the Finder sidebar on Mac and in Nautilus on Fedora; internal storage and SD card; copy both ways with drag and drop; edit in place; create, rename, duplicate and delete; sort (natural name order, size, date, type), filter the folder, search the whole phone, hidden files, multi-select; transfer queue and activity log with speed, cancel and retry |
 | 3 | Clipboard management | Two-way text sync; image clipboard from phone to desktop; clipboard history with search, pin and re-send; push/pull hotkeys. It runs through a small scrcpy-style helper pushed over ADB, so Android's background clipboard block doesn't apply |
 | 4 | Photos quick import | DCIM and Screenshots thumbnail browser; bulk import to a chosen folder, never deleting from the phone |
 | 5 | Quick actions | In the Mac menu bar and the Fedora window header: battery level, "Send file to phone", clipboard push/pull, open the phone in the file manager |

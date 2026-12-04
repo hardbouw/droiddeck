@@ -30,6 +30,56 @@ impl FileEntry {
     }
 }
 
+/// Finder-style "natural" order: case-insensitive, and digit runs compared as
+/// numbers, so IMG_2 comes before IMG_10 (FM1).
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let mut n1 = String::new();
+                while let Some(c) = x.peek().copied().filter(|c| c.is_ascii_digit()) {
+                    n1.push(c);
+                    x.next();
+                }
+                let mut n2 = String::new();
+                while let Some(d) = y.peek().copied().filter(|d| d.is_ascii_digit()) {
+                    n2.push(d);
+                    y.next();
+                }
+                let (t1, t2) = (n1.trim_start_matches('0'), n2.trim_start_matches('0'));
+                let o = t1.len().cmp(&t2.len()).then_with(|| t1.cmp(t2));
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(c), Some(d)) => {
+                let o = c.to_lowercase().cmp(d.to_lowercase());
+                if o != Ordering::Equal {
+                    return o;
+                }
+                x.next();
+                y.next();
+            }
+        }
+    }
+}
+
+/// Default listing order: folders first, then natural name order.
+pub fn sort_entries(v: &mut [FileEntry]) {
+    v.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_cmp(&a.name, &b.name)));
+}
+
+/// Folders skipped by search: app-private data nobody browses, and huge.
+pub fn search_skips(path: &str) -> bool {
+    let p = path.trim_end_matches('/');
+    p.ends_with("/Android/data") || p.ends_with("/Android/obb") || p.ends_with("/.thumbnails")
+}
+
 /// Join a remote directory and a name with exactly one slash.
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') {
@@ -101,7 +151,7 @@ impl<'a> RemoteFs<'a> {
         let path = if dir.ends_with('/') { dir.to_string() } else { format!("{dir}/") };
         let mut entries: Vec<FileEntry> = s.list(&path)?.iter().map(|st| FileEntry::from_stat(dir, st)).collect();
         s.quit();
-        entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        sort_entries(&mut entries);
         Ok(entries)
     }
 
@@ -225,6 +275,18 @@ pub trait PhoneFs: Send + Sync {
         self.copy(path, &target)?;
         Ok(target)
     }
+    /// Files and folders under `root` whose name contains `query` (any case),
+    /// at most `limit`. This default walks folder by folder; adb and the link
+    /// override it with a search on the phone (FM2).
+    fn search(&self, root: &str, query: &str, limit: usize, cancel: &dyn Fn() -> bool) -> Result<Vec<FileEntry>> {
+        walk_search(self, root, query, limit, cancel)
+    }
+
+    /// A slower, complete search (adb: `find`); others use `search`.
+    fn search_thorough(&self, root: &str, query: &str, limit: usize) -> Result<Vec<FileEntry>> {
+        self.search(root, query, limit, &|| false)
+    }
+
     /// Recursive walk returning (relative path, entry), dirs included.
     fn walk(&self, root: &str) -> Result<Vec<(String, FileEntry)>> {
         let mut out = Vec::new();
@@ -240,6 +302,72 @@ pub trait PhoneFs: Send + Sync {
         }
         Ok(out)
     }
+}
+
+/// Search by walking folder by folder (MTP, older phone apps).
+pub fn walk_search<F: PhoneFs + ?Sized>(fs: &F, root: &str, query: &str, limit: usize, cancel: &dyn Fn() -> bool) -> Result<Vec<FileEntry>> {
+    let q = query.to_lowercase();
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::from([root.to_string()]);
+    let start = std::time::Instant::now();
+    while let Some(dir) = queue.pop_front() {
+        if cancel() || out.len() >= limit || start.elapsed() > std::time::Duration::from_secs(60) {
+            break;
+        }
+        let Ok(list) = fs.list(&dir) else { continue };
+        for e in list {
+            if e.is_dir && !search_skips(&e.path) {
+                queue.push_back(e.path.clone());
+            }
+            if e.name.to_lowercase().contains(&q) {
+                out.push(e);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Parse `stat -c '%s|%Y|%F|%n'` lines from a search on the phone.
+pub fn parse_search_lines(out: &str) -> Vec<FileEntry> {
+    out.lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(4, '|');
+            let size = it.next()?.trim().parse().ok()?;
+            let mtime = it.next()?.trim().parse().ok()?;
+            let kind = it.next()?;
+            let path = it.next()?.trim_end_matches('\r').to_string();
+            let is_dir = kind == "directory";
+            Some(FileEntry { name: basename(&path), path, is_dir, is_symlink: kind == "symbolic link", size: if is_dir { 0 } else { size }, mtime, mode: if is_dir { 0o040755 } else { 0o100644 } })
+        })
+        .collect()
+}
+
+/// Parse `content query` rows (`_data`, `_size`, `date_modified`, `format`).
+/// Paths may contain ", ", so the fixed fields are taken from the end.
+pub fn parse_mediastore_lines(out: &str) -> Vec<FileEntry> {
+    out.lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("Row: ")?;
+            let rest = &rest[rest.find(' ')? + 1..];
+            let rest = rest.strip_prefix("_data=")?;
+            let (rest, format) = rest.rsplit_once(", format=")?;
+            let (rest, mtime) = rest.rsplit_once(", date_modified=")?;
+            let (path, size) = rest.rsplit_once(", _size=")?;
+            let is_dir = format.trim() == "12289";
+            Some(FileEntry {
+                name: basename(path),
+                path: path.to_string(),
+                is_dir,
+                is_symlink: false,
+                size: if is_dir { 0 } else { size.trim().parse().unwrap_or(0) },
+                mtime: mtime.trim().parse().unwrap_or(0),
+                mode: if is_dir { 0o040755 } else { 0o100644 },
+            })
+        })
+        .collect()
 }
 
 /// `PhoneFs` over the adb sync protocol.
@@ -259,6 +387,34 @@ impl AdbFs {
 }
 
 impl PhoneFs for AdbFs {
+    /// Search through Android's media index (MediaStore): a few seconds even
+    /// on a full phone. Files in folders with `.nomedia` aren't indexed; the
+    /// UI offers `search_thorough` for those (FM2).
+    fn search(&self, root: &str, query: &str, limit: usize, _cancel: &dyn Fn() -> bool) -> Result<Vec<FileEntry>> {
+        let like = |s: &str| s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_").replace('\'', "''");
+        let root = root.trim_end_matches('/');
+        let sql = format!("_display_name LIKE '%{}%' ESCAPE '\\' AND _data LIKE '{}/%' ESCAPE '\\'", like(query), like(root));
+        let cmd = format!("content query --uri content://media/external/file --projection _data:_size:date_modified:format --where {}", shell_quote(&sql));
+        let out = self.adb.shell_ok(&self.serial, &cmd)?;
+        let mut v = parse_mediastore_lines(&out);
+        v.retain(|e| !search_skips(&parent(&e.path)) && !e.path.contains("/Android/data/") && !e.path.contains("/Android/obb/"));
+        v.truncate(limit);
+        Ok(v)
+    }
+
+    /// Walk the folders with `find` on the phone: finds everything, but takes
+    /// about a minute on a full phone.
+    fn search_thorough(&self, root: &str, query: &str, limit: usize) -> Result<Vec<FileEntry>> {
+        let pattern = format!("*{}*", query.replace(['*', '?', '[', ']', '\\'], ""));
+        let cmd = format!(
+            "find {} \\( -path '*/Android/data' -o -path '*/Android/obb' -o -name .thumbnails \\) -prune -o -iname {} -exec stat -c '%s|%Y|%F|%n' {{}} + 2>/dev/null | head -n {}",
+            shell_quote(root.trim_end_matches('/')),
+            shell_quote(&pattern),
+            limit
+        );
+        let out = self.adb.shell(&self.serial, &cmd)?;
+        Ok(parse_search_lines(&String::from_utf8_lossy(&out.stdout)))
+    }
     fn id(&self) -> String {
         self.serial.clone()
     }
@@ -431,5 +587,28 @@ mod tests {
         assert_eq!(copy_name("a.txt", &|n| taken.contains(&n)), "a (copy 3).txt");
         assert_eq!(copy_name("dir", &|_| false), "dir (copy)");
         assert_eq!(copy_name(".hidden", &|_| false), ".hidden (copy)");
+    }
+
+    #[test]
+    fn natural_order() {
+        let mut v = vec!["IMG_10.jpg", "img_2.jpg", "IMG_1.jpg", "b", "A", "file007", "file7a"];
+        v.sort_by(|a, b| super::natural_cmp(a, b));
+        assert_eq!(v, vec!["A", "b", "file007", "file7a", "IMG_1.jpg", "img_2.jpg", "IMG_10.jpg"]);
+    }
+
+    #[test]
+    fn search_lines() {
+        let v = super::parse_search_lines("1234|1700000000|regular file|/sdcard/DCIM/Invoice 1.pdf\n0|1700000001|directory|/sdcard/Invoices\ngarbage\n");
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].name, "Invoice 1.pdf");
+        assert_eq!(v[0].size, 1234);
+        assert!(v[1].is_dir);
+        assert!(super::search_skips("/storage/emulated/0/Android/data"));
+        let m = super::parse_mediastore_lines("Row: 0 _data=/storage/emulated/0/DCIM/Screenshots, _size=NULL, date_modified=1758187891, format=12289\nRow: 1 _data=/sdcard/Docs/A, B invoice.pdf, _size=104444, date_modified=NULL, format=12288\nNo result found.\n");
+        assert_eq!(m.len(), 2);
+        assert!(m[0].is_dir && m[0].name == "Screenshots");
+        assert_eq!(m[1].name, "A, B invoice.pdf");
+        assert_eq!(m[1].size, 104444);
+        assert_eq!(m[1].mtime, 0);
     }
 }

@@ -371,6 +371,9 @@ extension DeviceInfo: Identifiable {
 
 extension FileEntry: Identifiable {
     public var id: String { path }
+    /// File type for sorting: the extension, or "" for folders.
+    var kind: String { isDir ? "" : (name as NSString).pathExtension.lowercased() }
+    var folder: String { (path as NSString).deletingLastPathComponent }
 }
 
 extension TransferInfo: Identifiable {}

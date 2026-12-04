@@ -30,7 +30,7 @@ fn to_entry(e: &pb::FileEntry) -> FileEntry {
 impl LinkFs {
     fn op(&self, op: pb::file_request::Op, path: &str, to: &str) -> Result<pb::FileReply> {
         let env = self.conn.request(
-            Body::FileRequest(pb::FileRequest { op: op as i32, path: path.to_string(), to: to.to_string() }),
+            Body::FileRequest(pb::FileRequest { op: op as i32, path: path.to_string(), to: to.to_string(), ..Default::default() }),
             Duration::from_secs(30),
         )?;
         match env.body {
@@ -60,8 +60,28 @@ impl PhoneFs for LinkFs {
     fn list(&self, dir: &str) -> Result<Vec<FileEntry>> {
         let r = self.op(pb::file_request::Op::List, dir, "")?;
         let mut v: Vec<FileEntry> = r.entries.iter().map(to_entry).collect();
-        v.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        crate::files::sort_entries(&mut v);
         Ok(v)
+    }
+
+    /// Search on the phone (protocol 2); older phone apps get the folder walk.
+    fn search_thorough(&self, root: &str, query: &str, limit: usize) -> Result<Vec<FileEntry>> {
+        self.search(root, query, limit, &|| false)
+    }
+
+    fn search(&self, root: &str, query: &str, limit: usize, cancel: &dyn Fn() -> bool) -> Result<Vec<FileEntry>> {
+        if self.conn.hello.protocol < 2 {
+            return crate::files::walk_search(self, root, query, limit, cancel);
+        }
+        let env = self.conn.request(
+            Body::FileRequest(pb::FileRequest { op: pb::file_request::Op::Search as i32, path: root.to_string(), query: query.to_string(), limit: limit as u32, ..Default::default() }),
+            Duration::from_secs(90),
+        )?;
+        match env.body {
+            Some(Body::FileReply(r)) if r.ok => Ok(r.entries.iter().map(to_entry).collect()),
+            Some(Body::FileReply(r)) => Err(CoreError::device(r.error)),
+            _ => Err(CoreError::link("unexpected reply")),
+        }
     }
 
     fn stat(&self, path: &str) -> Result<Option<FileEntry>> {

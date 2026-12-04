@@ -698,6 +698,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_run_speed_test(void*_Nonnul
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_screenshot(void*_Nonnull ptr, RustBuffer serial, RustBuffer dest_dir, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SEARCH_FILES
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SEARCH_FILES
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_search_files(void*_Nonnull ptr, RustBuffer serial, RustBuffer root, RustBuffer query, uint32_t limit, int8_t thorough, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SEND_TO_PHONE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SEND_TO_PHONE
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_send_to_phone(void*_Nonnull ptr, RustBuffer serial, RustBuffer paths, RustCallStatus *_Nonnull out_status
@@ -1659,6 +1664,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_run_speed_test(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SCREENSHOT
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SCREENSHOT
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_screenshot(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SEARCH_FILES
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SEARCH_FILES
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_search_files(void
     
 );
 #endif

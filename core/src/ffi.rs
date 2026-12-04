@@ -963,6 +963,22 @@ impl DroidDeck {
         self.inner.fs(&serial)?.list(&path)
     }
 
+    /// Files and folders under `root` whose name contains `query` (FM2). Over
+    /// adb this asks Android's media index (seconds); `thorough` walks every
+    /// folder instead (finds files in `.nomedia` folders too, about a minute on
+    /// a full phone). Over the DroidDeck app the phone searches itself.
+    pub fn search_files(&self, serial: String, root: String, query: String, limit: u32, thorough: bool) -> std::result::Result<Vec<FileEntry>, CoreError> {
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(vec![]);
+        }
+        let fs = self.inner.fs(&serial)?;
+        let limit = limit.clamp(1, 5000) as usize;
+        let mut v = if thorough { fs.search_thorough(&root, q, limit)? } else { fs.search(&root, q, limit, &|| false)? };
+        crate::files::sort_entries(&mut v);
+        Ok(v)
+    }
+
     pub fn stat(&self, serial: String, path: String) -> std::result::Result<Option<FileEntry>, CoreError> {
         self.inner.fs(&serial)?.stat(&path)
     }

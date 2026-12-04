@@ -14,6 +14,52 @@ struct FilesView: View {
     @State private var confirmDelete = false
     @State private var dropTargeted = false
     @State private var loadedSerial: String?
+    /// Filter-as-you-type on the folder shown; Return searches the phone (FM2).
+    @State private var filter = ""
+    /// Phone search results (nil = browsing a folder).
+    @State private var results: [FileEntry]?
+    @State private var searching = false
+    @State private var searchToken = 0
+    @AppStorage("filesThorough") private var thorough = false
+    @AppStorage("showHidden") private var showHidden = false
+    @AppStorage("filesFoldersFirst") private var foldersFirst = true
+    @AppStorage("filesSortKey") private var sortKey = "name"
+    @AppStorage("filesSortAscending") private var sortAscending = true
+    @State private var sortOrder: [KeyPathComparator<FileEntry>] = []
+
+    /// Rows shown: the folder (filtered, hidden files per the toggle) or the
+    /// search results, in the chosen order (FM1).
+    var shown: [FileEntry] {
+        var v = results ?? entries
+        if !showHidden { v = v.filter { !$0.name.hasPrefix(".") } }
+        if results == nil, !filter.isEmpty { v = v.filter { $0.name.localizedCaseInsensitiveContains(filter) } }
+        v.sort(using: sortOrder.isEmpty ? [comparator(for: "name", ascending: true)] : sortOrder)
+        if foldersFirst {
+            v = v.filter(\.isDir) + v.filter { !$0.isDir }
+        }
+        return v
+    }
+
+    func comparator(for key: String, ascending: Bool) -> KeyPathComparator<FileEntry> {
+        let order: SortOrder = ascending ? .forward : .reverse
+        switch key {
+        case "size": return KeyPathComparator(\FileEntry.size, order: order)
+        case "modified": return KeyPathComparator(\FileEntry.mtime, order: order)
+        case "kind": return KeyPathComparator(\FileEntry.kind, comparator: .localizedStandard, order: order)
+        case "folder": return KeyPathComparator(\FileEntry.folder, comparator: .localizedStandard, order: order)
+        default: return KeyPathComparator(\FileEntry.name, comparator: .localizedStandard, order: order)
+        }
+    }
+
+    func sortKeyName(_ c: KeyPathComparator<FileEntry>) -> String {
+        switch c.keyPath {
+        case \FileEntry.size: return "size"
+        case \FileEntry.mtime: return "modified"
+        case \FileEntry.kind: return "kind"
+        case \FileEntry.folder: return "folder"
+        default: return "name"
+        }
+    }
 
     var serial: String? { model.selectedDevice?.serial }
 
@@ -24,17 +70,36 @@ struct FilesView: View {
             if let error {
                 Text(error).foregroundStyle(.red).padding(8)
             }
-            Table(of: FileEntry.self, selection: $selection) {
-                TableColumn("col.name") { e in
+            if results != nil {
+                HStack {
+                    Text(searching ? "Searching the phone for “\(filter)”…" : "\(String(localized: "label.search_results")): \(results?.count ?? 0) for “\(filter)” in \(displayPath)")
+                        .font(.callout)
+                    if searching { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("action.cancel") { closeSearch() }.buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(.quaternary.opacity(0.4))
+            }
+            Table(of: FileEntry.self, selection: $selection, sortOrder: $sortOrder) {
+                TableColumn("col.name", value: \FileEntry.name, comparator: .localizedStandard) { e in
                     Label(e.name, systemImage: e.isDir ? "folder.fill" : icon(for: e.name))
                         .foregroundStyle(e.isDir ? Color.accentColor : .primary)
                 }
-                TableColumn("col.size") { e in Text(e.isDir ? "—" : formatBytes(e.size)).monospacedDigit() }
+                TableColumn("col.size", value: \FileEntry.size) { e in Text(e.isDir ? "—" : formatBytes(e.size)).monospacedDigit() }
                     .width(90)
-                TableColumn("col.modified") { e in Text(formatDate(e.mtime)) }
+                TableColumn("col.modified", value: \FileEntry.mtime) { e in Text(formatDate(e.mtime)) }
                     .width(160)
+                TableColumn("col.kind", value: \FileEntry.kind, comparator: .localizedStandard) { e in Text(e.isDir ? "Folder" : e.kind.uppercased()).foregroundStyle(.secondary) }
+                    .width(70)
+                if results != nil {
+                    TableColumn("col.folder", value: \FileEntry.folder, comparator: .localizedStandard) { e in
+                        Text(relative(e.folder)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                    .width(min: 80, ideal: 220)
+                }
             } rows: {
-                ForEach(entries) { e in
+                ForEach(shown) { e in
                     // Drag a row to Finder or the desktop: the file is pulled from the phone on drop.
                     TableRow(e).itemProvider { dragProvider(e) }
                 }
@@ -56,6 +121,13 @@ struct FilesView: View {
             }
         }
         .task(id: model.selectedDevice?.serial) { await reloadVolumes() }
+        .onAppear {
+            if sortOrder.isEmpty { sortOrder = [comparator(for: sortKey, ascending: sortAscending)] }
+        }
+        .onChange(of: sortOrder) { _, o in
+            // Remember the order (FM1).
+            if let c = o.first { sortKey = sortKeyName(c); sortAscending = c.order == .forward }
+        }
         .sheet(item: $renaming) { e in
             VStack(alignment: .leading) {
                 Text("action.rename").font(.headline)
@@ -90,6 +162,20 @@ struct FilesView: View {
             Button { goUp() } label: { Image(systemName: "chevron.up") }.disabled(isRoot)
             Text(displayPath).font(.callout.monospaced()).lineLimit(1).truncationMode(.head)
             Spacer()
+            TextField("label.filter", text: $filter)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 200)
+                .onSubmit { searchPhone() }
+                .onChange(of: filter) { _, q in if q.isEmpty { closeSearch() } }
+                .help("Type to filter this folder; press Return to search this folder and everything in it on the phone")
+            Button { searchPhone() } label: { Image(systemName: "magnifyingglass") }
+                .help(Text("action.search_phone")).disabled(filter.trimmingCharacters(in: .whitespaces).isEmpty)
+            Menu {
+                Toggle("label.thorough", isOn: $thorough)
+                Toggle("label.show_hidden", isOn: $showHidden)
+                Toggle("label.folders_first", isOn: $foldersFirst)
+            } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
+                .menuStyle(.borderlessButton).frame(width: 34)
             Button { reload() } label: { Image(systemName: "arrow.clockwise") }.help(Text("action.refresh"))
             Button { newFolder() } label: { Image(systemName: "folder.badge.plus") }.help(Text("action.new_folder"))
             Button { pickUpload() } label: { Image(systemName: "square.and.arrow.up") }.help(Text("action.upload"))
@@ -102,6 +188,47 @@ struct FilesView: View {
     }
 
     var isRoot: Bool { volumes.contains { $0.path == path } || path == "/" }
+
+    /// A folder path as shown to the user ("Internal storage/DCIM/Camera").
+    func relative(_ p: String) -> String {
+        if let v = volumes.first(where: { p.hasPrefix($0.path) }) { return v.label + String(p.dropFirst(v.path.count)) }
+        return p
+    }
+
+    /// Search this folder and everything below it on the phone.
+    func searchPhone() {
+        let q = filter.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, let core = model.core, let s = serial else { return }
+        searchToken += 1
+        let token = searchToken, root = path, deep = thorough
+        searching = true
+        results = []
+        selection.removeAll()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Result { try core.searchFiles(serial: s, root: root, query: q, limit: 2000, thorough: deep) }
+            DispatchQueue.main.async {
+                guard token == searchToken else { return } // a newer search or Cancel
+                searching = false
+                switch r {
+                case .success(let list): results = list; error = nil
+                case .failure(let e): results = nil; error = AppModel.describe(e)
+                }
+            }
+        }
+    }
+
+    func closeSearch() {
+        searchToken += 1
+        searching = false
+        results = nil
+    }
+
+    func showInFolder(_ e: FileEntry) {
+        closeSearch()
+        filter = ""
+        path = e.folder
+        reload(select: e.path)
+    }
 
     var displayPath: String {
         if let v = volumes.first(where: { path.hasPrefix($0.path) }) {
@@ -134,7 +261,7 @@ struct FilesView: View {
         reload()
     }
 
-    func reload() {
+    func reload(select: String? = nil) {
         guard let core = model.core, let s = serial else { return }
         loading = true
         let p = path
@@ -144,19 +271,22 @@ struct FilesView: View {
                 loading = false
                 switch r {
                 case .success(let list):
-                    entries = list.filter { !$0.name.hasPrefix(".") || UserDefaults.standard.bool(forKey: "showHidden") }
+                    entries = list
                     error = nil
                 case .failure(let e):
                     error = AppModel.describe(e)
                 }
-                selection.removeAll()
+                // Keep the selection on a refresh (FM9); select what we came for.
+                if let select { selection = [select] } else { selection = selection.filter { p in entries.contains { $0.path == p } } }
             }
         }
     }
 
     func goUp() {
+        let from = path
         path = (path as NSString).deletingLastPathComponent
-        reload()
+        filter = ""
+        reload(select: from)
     }
 
     func act(_ what: String, _ f: @escaping @Sendable (DroidDeck, String) throws -> Void) {
@@ -165,8 +295,10 @@ struct FilesView: View {
     }
 
     func open(_ ids: Set<String>) {
-        guard let id = ids.first, let e = entries.first(where: { $0.path == id }) else { return }
+        guard let id = ids.first, let e = shown.first(where: { $0.path == id }) else { return }
         if e.isDir {
+            closeSearch()
+            filter = ""
             path = e.path
             reload()
         } else {
@@ -184,8 +316,9 @@ struct FilesView: View {
     }
 
     @ViewBuilder func contextMenu(_ ids: Set<String>) -> some View {
-        if ids.count == 1, let e = entries.first(where: { ids.contains($0.path) }) {
+        if ids.count == 1, let e = shown.first(where: { ids.contains($0.path) }) {
             Button("action.open") { open(ids) }
+            if results != nil { Button("action.show_in_folder") { showInFolder(e) } }
             if !e.isDir { Button("action.edit") { edit(e) } }
             Button("action.rename") { newName = e.name; renaming = e }
             Button("action.duplicate") { act("Duplicate") { _ = try $0.duplicate(serial: $1, path: e.path) } }
