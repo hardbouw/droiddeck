@@ -17,6 +17,7 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | `…/Icons.kt` | App icons as PNGs for the app list |
 | `…/Activities.kt` | Setup screen (Compose), pairing, QR scanner (CameraX + ML Kit), share target, clipboard reader, QS tile |
 | `…/DroidDeckApp.kt` | App class, find-my-phone |
+| `…/SelfUpdate.kt` | Installs a newer APK sent by a paired desktop over the link (core `update_companion`; checks package, signing key and version; Android asks to confirm) |
 | `…/ScreenMirror.kt` | Wi-Fi screen mirroring (MediaProjection → H.264), view only |
 | `…/link/Identity.kt` | Android Keystore EC P-256 identity + pinning TLS contexts |
 | `…/link/Store.kt` | Device id, paired desktops, frame I/O |

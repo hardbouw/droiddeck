@@ -37,7 +37,7 @@ vendor/
 # Spike projects are regenerated with xcodegen
 docs/spikes/**/*.xcodeproj/
 
-# RPMs (scripts/build-rpm.sh)
+# Old RPM output folder; scripts/build-rpm.sh now writes to releases/linux/
 /dist/
 
 # Published builds (releases/)

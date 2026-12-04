@@ -74,6 +74,10 @@ pub struct SyncPairInfo {
     pub remote_dir: String,
     pub direction: SyncDirection,
     pub auto_run: bool,
+    /// SY3: when the pair last ran (unix seconds, 0 = never) and what happened, e.g.
+    /// "auto: 3 copied" or "12 copied, 1 error: …".
+    pub last_run: i64,
+    pub last_result: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -873,6 +877,24 @@ impl Inner {
         }
     }
 
+    /// Remember a sync run's outcome for the pair list (SY3).
+    fn record_sync(&self, id: i64, auto: bool, done: usize, errors: &[String], err: Option<&str>) {
+        let what = match err {
+            Some(e) => format!("failed: {e}"),
+            None if errors.is_empty() => format!("{done} change(s)"),
+            None => format!("{} change(s), {} error(s): {}", done.saturating_sub(errors.len()), errors.len(), errors[0]),
+        };
+        let text = format!("{}{what}", if auto { "auto: " } else { "" });
+        let _ = self.db.set_setting(&format!("sync_last.{id}"), &format!("{}|{text}", db::now()));
+    }
+
+    fn sync_last(&self, id: i64) -> (i64, String) {
+        self.db
+            .get_setting(&format!("sync_last.{id}"))
+            .and_then(|v| v.split_once('|').map(|(t, r)| (t.parse().unwrap_or(0), r.to_string())))
+            .unwrap_or((0, String::new()))
+    }
+
     /// Marks a sync pair busy until the guard is dropped; `None` if it already is.
     fn sync_lock(&self, id: i64) -> Option<SyncGuard<'_>> {
         self.sync_busy.lock().unwrap().insert(id).then_some(SyncGuard(self, id))
@@ -901,12 +923,21 @@ impl Inner {
                         if !safe.is_empty() {
                             log::info!("auto-sync pair {id}: {} actions", safe.len());
                             match sync::apply(&*fs, Path::new(&local), &remote, &safe, &snap) {
-                                Ok(errs) => errs.iter().for_each(|e| log::warn!("auto-sync pair {id}: {e}")),
-                                Err(e) => log::warn!("auto-sync pair {id}: {e}"),
+                                Ok(errs) => {
+                                    errs.iter().for_each(|e| log::warn!("auto-sync pair {id}: {e}"));
+                                    self.record_sync(id, true, safe.len(), &errs, None);
+                                }
+                                Err(e) => {
+                                    log::warn!("auto-sync pair {id}: {e}");
+                                    self.record_sync(id, true, 0, &[], Some(&e.to_string()));
+                                }
                             }
                         }
                     }
-                    Err(e) => log::warn!("auto-sync pair {id}: {e}"),
+                    Err(e) => {
+                        log::warn!("auto-sync pair {id}: {e}");
+                        self.record_sync(id, true, 0, &[], Some(&e.to_string()));
+                    }
                 }
             }
         }
@@ -2193,7 +2224,10 @@ impl DroidDeck {
             .sync_pairs()
             .unwrap_or_default()
             .into_iter()
-            .map(|(id, device, local_dir, remote_dir, dir, auto_run)| SyncPairInfo { id, device, local_dir, remote_dir, direction: SyncDirection::parse(&dir), auto_run })
+            .map(|(id, device, local_dir, remote_dir, dir, auto_run)| {
+                let (last_run, last_result) = self.inner.sync_last(id);
+                SyncPairInfo { id, device, local_dir, remote_dir, direction: SyncDirection::parse(&dir), auto_run, last_run, last_result }
+            })
             .collect()
     }
 
@@ -2219,7 +2253,12 @@ impl DroidDeck {
         let p = self.sync_pairs().into_iter().find(|p| p.id == id).ok_or_else(|| CoreError::device("sync pair not found"))?;
         let _busy = self.inner.sync_lock(id).ok_or_else(|| CoreError::device("This sync is already running"))?;
         let fs = self.inner.fs(&p.device)?;
-        sync::apply(&*fs, Path::new(&p.local_dir), &p.remote_dir, &actions, &sync::snapshot_path(&self.inner.data_dir, id))
+        let r = sync::apply(&*fs, Path::new(&p.local_dir), &p.remote_dir, &actions, &sync::snapshot_path(&self.inner.data_dir, id));
+        match &r {
+            Ok(errs) => self.inner.record_sync(id, false, actions.len(), errs, None),
+            Err(e) => self.inner.record_sync(id, false, 0, &[], Some(&e.to_string())),
+        }
+        r
     }
 
     // ---------- MTP ----------

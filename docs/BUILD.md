@@ -4,9 +4,9 @@ Everything builds locally. There is no CI.
 
 | Part | Built on | Verified |
 | --- | --- | --- |
-| Rust core (`core/`) + tests | Mac and Fedora | ✅ Mac (`cargo test`: 59 tests); the Linux-only FUSE code cross-compiles for x86_64 Linux |
+| Rust core (`core/`) + tests | Mac, and the `fedora-builder:45` container | ✅ `cargo test` on the Mac; `cargo test --workspace` (Linux FUSE code included) in the container on every RPM build |
 | Mac app (`mac/`) | Mac (Xcode) | ✅ builds and launches on the M5 (see "macOS USB access" below) |
-| Fedora app (`linux/`) | Fedora | ⚠️ compiles and starts against Homebrew GTK 4.24 / libadwaita 1.10 on the Mac; **not run on Fedora** |
+| Fedora app (`linux/`) | Mac, in the `fedora-builder:45` container (RPM) | ✅ `scripts/release-linux.sh` builds the RPM, checks it installs in a plain Fedora 45 container, and it runs on the Fedora laptop |
 | Companion APK (`android/`) | Mac or Fedora | ✅ debug APK built; end-to-end tested on an Android 15 emulator |
 | Clipboard helper (`android/helper/`) | Mac or Fedora (Android SDK) | ✅ the built jar is committed in `core/assets/` |
 
@@ -52,7 +52,7 @@ Other commands: `ls <serial> <path>`, `pull`, `push`, `clip`, `install`, `serve`
 cargo run -p droiddeck-core --example e2e -- <serial> android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **34/34 passed**, including app names and icons, Wi-Fi mirroring through screen capture, and remote control through the Accessibility service. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
+This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): all checks passed, including app names and icons and Wi-Fi mirroring through screen capture. That run predates the removal of remote control, phone notifications, call alerts and now playing (2026-12-04), so rerun it for a current result. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
 
 ## 2. Mac app (MacBook Air M5)
 
@@ -81,10 +81,12 @@ On macOS 27, the adb server that DroidDeck starts blocks during USB enumeration 
 
 DroidDeck never touches a system adb on 5037. It quits its own server on 5038 when it quits.
 
-## 3. Fedora app (GNOME on Wayland) — not yet verified on Fedora
+## 3. Fedora app (GNOME on Wayland)
+
+The usual route is the RPM built on the Mac (see *Fedora RPM* below). To build on Fedora itself:
 
 ```bash
-sudo dnf install gtk4-devel libadwaita-devel rust cargo gcc pkgconf-pkg-config gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good gstreamer1-plugin-libav gstreamer1-plugin-gtk4 libmtp
+sudo dnf install gtk4-devel libadwaita-devel rust cargo gcc pkgconf-pkg-config gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-gtk4 libmtp fuse3
 ```
 
 ```bash
@@ -118,13 +120,12 @@ scripts/release-linux.sh
 and pushes; agents run it after every change to the Fedora app, see CLAUDE.md). The build step on
 its own is `fbuild . scripts/build-rpm.sh`.
 
-It writes `releases/linux/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (replacing the older one;
-commit it, and it is also copied to `~/Builds/droiddeck/`)
+It writes `releases/linux/droiddeck-<version>-<commits>.fc45.x86_64.rpm` (replacing the older one)
 with the same files as `install.sh`, under `/usr`: `/usr/bin/droiddeck`, the desktop entry and
 icon, and `adb` (Linux platform-tools, fetched into the Cargo target folder so a Mac checkout's own
 `vendor/platform-tools` is never replaced), `scrcpy-server` and the Nautilus script in
 `/usr/share/droiddeck/`. The app finds `adb` and `scrcpy-server` there as well as in
-`~/.local/share/droiddeck/`; `droiddeck --version` prints which ones it would use. The Nautilus
+`~/.local/share/droiddeck/`; `droiddeck --version` prints which ones it would use, and the version it prints (also in About) includes the RPM release, set through `DROIDDECK_RELEASE` in `build-rpm.sh`. On the laptop: `git pull`, then `sudo dnf install ./releases/linux/<rpm>`. The Nautilus
 script is per user; after `sudo dnf install`, each user adds it once:
 
 ```bash
@@ -165,7 +166,7 @@ TOOLIFY_ANDROID_KEY_ALIAS=…
 TOOLIFY_ANDROID_KEY_PASSWORD=…
 ```
 
-It refuses to build a release without them. The APK is installed and updated with `adb -P 5038 install -r --user current` only (`scripts/build-apk.sh --install` does this). `--user current` matters on Samsung: a plain install also puts a copy in the Dual Messenger profile, which then fights the real app for the link port. A debug build and a release build can't replace each other because their signatures differ. Uninstall one before installing the other.
+It refuses to build a release without them. The APK is installed and updated with `adb -P 5038 install -r --user current` only (`scripts/build-apk.sh --install` does this). `--user current` matters on Samsung: a plain install also puts a copy in the Dual Messenger profile, which then fights the real app for the link port. Never uninstall it: that wipes the phone's link key and every pairing. A debug build and a release build can't replace each other because their signatures differ, so stay on release builds on the phone.
 
 The link protocol lives in `proto/droiddeck.proto` and is compiled for both sides: Rust uses `prost` + `protox` (no `protoc` install needed), Android uses the protobuf Gradle plugin (javalite).
 

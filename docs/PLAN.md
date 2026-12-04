@@ -7,7 +7,7 @@ Snapshot of the Claude doc "DroidDeck – Combined Android ↔ Mac App Plan" (17
 DroidDeck is one desktop app (Mac and Fedora) plus a later Android companion. It combines MacDroid's file-manager access with LinkMyMac's phone features.
 
 - **File mode:** works with no app on the phone, through ADB or MTP.
-- **Link mode:** adds the companion app for live features such as notifications and messages.
+- **Link mode:** adds the companion app for live features such as Wi-Fi files, contacts and mirroring without adb (phone notifications and messages were removed on 2026-12-04).
 
 **Scope:** personal use only, on Hardus's MacBook Air M5, Fedora desktop (GNOME on Wayland) and Galaxy S25 Ultra. Everything is built locally. The APK is signed with the Toolify key and installed with adb. There are no app stores, accounts, cloud services or update servers.
 
@@ -24,7 +24,7 @@ The first usable build runs on both Mac and Fedora over ADB only; it needs no co
 | 5 | Quick actions | In the Mac menu bar and the Fedora window header: battery level, "Send file to phone", clipboard push/pull, open the phone in the file manager |
 | 6 | APK install | Drag an APK onto the window to install or update it (`adb install -r`) |
 
-Later phases add notifications, message replies, mirroring, contacts, calls, folder sync and MTP devices. The webcam feature is parked.
+Later phases add mirroring, contacts, folder sync and MTP devices (notifications, message replies and call alerts were built, then removed on 2026-12-04). The webcam feature is parked.
 
 ## Full feature set (all phases)
 
@@ -70,7 +70,7 @@ All phone logic lives in one Rust core. The Mac UI is SwiftUI calling the core t
 | MTP | libmtp (LGPL 2.1, dynamic) | Non-ADB devices |
 | Mirroring (view only) | scrcpy-server over ADB with control=false; VideoToolbox on Mac, GStreamer/FFmpeg on Fedora | Low latency; no Accessibility permission needed |
 | Webcam | Parked: the Mac camera extension needs a paid Apple account | Free Apple ID chosen |
-| Link protocol | Protobuf over TLS 1.3, certificate pinned at QR pairing; a control stream plus bulk streams | Private; big transfers don't block notifications |
+| Link protocol | Protobuf over TLS 1.3, certificate pinned at QR pairing; a control stream plus bulk streams | Private; big transfers don't block the control stream |
 | Discovery | Bonjour (Mac), Avahi (Fedora), NSD (Android) | No IP addresses to type |
 | Companion | Kotlin foreground service (no NotificationListenerService or AccessibilityService since 2026-12), MediaStore and Contacts providers | Fewest restricted permissions |
 | Local data | SQLite per desktop: pairings, clipboard history, transfer log | Stays on the device |
@@ -83,9 +83,9 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | --- | --- | --- | --- | --- |
 | 0 Foundations | New repo, Rust core, Mac and Fedora app shells, bundled adb, USB device list | S25 Ultra shows with name and battery on both desktops | 1 week | Fri 27 Nov 2026 |
 | 1 Initial build: files and clipboard | File-manager mount, copy both ways, edit in place, clipboard sync and history, photo import, APK install | Edit a phone file in a desktop app and save it back; copy on desktop, paste on phone | 3 weeks | Fri 18 Dec 2026 |
-| 2 Companion and Wi-Fi | Android app, QR pairing, TLS link, discovery, Wi-Fi files, notifications, photos, MTP devices | Unplug USB; notifications and clipboard still arrive | 3 weeks | Fri 8 Jan 2027 |
+| 2 Companion and Wi-Fi | Android app, QR pairing, TLS link, discovery, Wi-Fi files, notifications (later removed), photos, MTP devices | Unplug USB; clipboard still arrives | 3 weeks | Fri 8 Jan 2027 |
 | 3 Screen | Mirroring on Mac and Fedora (remote control later removed, D4) | See the phone from both desktops | 2 weeks | Fri 22 Jan 2027 |
-| 4 Beyond both apps | Message replies, contacts, call alerts, app manager, battery/media, folder sync, Send to phone | A full working day with no manual reconnect | 3 weeks | Fri 12 Feb 2027 |
+| 4 Beyond both apps | Message replies and call alerts (both later removed), contacts, app manager, battery/volume, folder sync, Send to phone | A full working day with no manual reconnect | 3 weeks | Fri 12 Feb 2027 |
 | 5 Polish | Afrikaans, diagnostics export, signed-APK build script, install notes for both desktops | — | 1 week | Fri 19 Feb 2027 |
 
 ## Risks
@@ -95,12 +95,12 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | Free Apple ID team may not allow a File Provider extension | No native Finder sidebar entry | Phase 0 spike; WebDAV fallback |
 | Free Apple ID can't sign the Mac camera system extension | No webcam on Mac | Webcam parked |
 | GNOME on Wayland can't watch the clipboard in the background | Desktop-to-phone clipboard on Fedora isn't fully automatic | Sync on window focus plus hotkeys bound as GNOME custom shortcuts; phone-to-desktop works via the ADB helper |
-| Android 13+ "restricted settings" blocks sideloaded apps from getting Accessibility and notification access | Companion features can't be switched on at first | One-time App info > menu > Allow restricted settings, in guided setup |
-| Samsung battery optimisation kills background services | Notifications stop | Foreground service, a "never sleeping apps" setup step, reconnect on wake |
+| Android 13+ "restricted settings" blocks sideloaded apps from getting Accessibility and notification access | Companion features can't be switched on at first | No longer applies: the companion has used neither since 2026-12-04 |
+| Samsung battery optimisation kills background services | The link drops | Foreground service, a "never sleeping apps" setup step, reconnect on wake |
 | ADB and MTP can't share the USB interface | Mode confusion | One USB mode per device, with a clear switch |
 | File-manager mounts are fiddly on both OSes | Stale or slow view | Read-through cache, explicit refresh, conflict copies |
 | Two desktop UIs double the UI work | Slower phases | All logic in the Rust core; thin UIs |
-| Call audio can't route to the desktop | Calls are alert and control only | Scope it that way |
+| Call audio can't route to the desktop | Calls are alert and control only | Scope it that way (call alerts removed 2026-12-04) |
 | Reusing the Toolify key | A leak affects both apps | Offline backup; never in a repo; check `~/Documents` isn't synced to iCloud, since the `.jks.base64` copy is just as sensitive |
 
 ## Distribution and signing
@@ -109,9 +109,9 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | --- | --- |
 | Android signing | Release build signed with the Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`; Gradle reads the path from `TOOLIFY_ANDROID_KEYSTORE_FILE` in the git-ignored `android/local.properties` (same as Toolify) |
 | Android package | Its own applicationId (e.g. `za.co.hbit.droiddeck`), so it installs beside Toolify |
-| Android install and updates | `adb install -r --user current` only; no auto-updates, no server |
+| Android install and updates | `adb install -r --user current` only (never uninstall: that wipes the phone's key and every pairing). The phone app can also install a newer APK a paired desktop sends over the link (`SelfUpdate.kt`, core `update_companion`); no server, no auto-updates |
 | Mac app | Built in Xcode on the M5, signed with the free Apple ID personal team |
-| Fedora app | `cargo build --release` on the Fedora desktop; installed to `~/.local/bin` with a `.desktop` file |
+| Fedora app | RPM built on the Mac by `scripts/release-linux.sh` (`fedora-builder:45` container) and committed to `releases/linux/`; on the laptop `git pull`, then `sudo dnf install ./releases/linux/<rpm>` |
 
 ## Decisions
 
@@ -119,11 +119,11 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | --- | --- |
 | Who uses it | Hardus only: MacBook Air M5, Fedora desktop, S25 Ultra |
 | Name | DroidDeck |
-| Distribution | No app stores, no update server, no auto-updates |
+| Distribution | No app stores, no update server, no desktop auto-updates |
 | Mac signing | Free Apple ID personal team |
 | Android signing | Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`, via `TOOLIFY_ANDROID_KEYSTORE_FILE` in `android/local.properties` |
 | Android updates | `adb install -r --user current` only |
-| Minimum OS | Whatever the M5 and S25 Ultra run now |
+| Minimum OS | Whatever the M5 and S25 Ultra run now; the phone app needs Android 13+ (minSdk 33) |
 | Linux | Fedora (GNOME on Wayland) in the initial build |
 | Repo | Private `hardbouw/droiddeck`, local folder `~/Documents/Coding Projects/DroidDeck`, commit directly to main |
 | Time | Full time |

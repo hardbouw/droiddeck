@@ -2,15 +2,15 @@
 
 Personal Android ↔ desktop link app for Hardus's own devices: MacBook Air M5, Fedora desktop (GNOME on Wayland) and Galaxy S25 Ultra.
 
-It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, mirroring, photos, apps and more). There are no app stores, accounts, cloud services, update servers or auto-updates. Everything stays on USB or the local network.
+It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, mirroring, photos, apps and more). There are no app stores, accounts, cloud services, update servers or desktop auto-updates (the phone app can install a newer build that a paired desktop sends it, but no desktop app offers that yet). Everything stays on USB or the local network.
 
 ## Status
 
 Phases 0–5 are built. Verification status:
-- Rust core: 59 tests pass.
+- Rust core: `cargo test -p droiddeck-core` passes.
 - Mac app: builds and runs.
-- Companion APK: builds. An end-to-end suite of 34 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, Wi-Fi files, contacts, app names and icons, Wi-Fi mirroring; remote control has since been removed).
-- Fedora app: compiles; not yet run on Fedora.
+- Companion APK: builds. The end-to-end suite (`core/examples/e2e.rs`) passed against an Android 15 emulator on 17 Nov 2026; it has changed since (remote control, phone notifications, call alerts and now playing were removed on 2026-12-04), so rerun it before relying on that result.
+- Fedora app: built as an RPM on the Mac (`scripts/release-linux.sh`) and installed on the Fedora laptop.
 - Not yet tested on the physical S25 Ultra.
 
 See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
@@ -25,10 +25,10 @@ See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
 | --- | --- |
 | `core/` | Rust library `droiddeck-core`: adb control, device tracking, transfers, clipboard helper, link protocol |
 | `mac/` | SwiftUI menu-bar app (core via UniFFI) |
-| `linux/` | GTK4 + libadwaita app for Fedora (core linked directly), `.desktop` file, installer |
+| `linux/` | GTK4 + libadwaita app for Fedora (core linked directly), `.desktop` file, `install.sh`, RPM spec (`linux/packaging/rpm/`) |
 | `android/` | Kotlin companion app + the shell-user clipboard helper |
 | `proto/` | Link protocol (`droiddeck.proto`), shared by Rust and Kotlin |
-| `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK |
+| `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK, Fedora RPM (`release-linux.sh`) |
 | `licenses/` | Licence texts for bundled components |
 | `docs/` | Plan, briefs, build and install notes, spike results |
 

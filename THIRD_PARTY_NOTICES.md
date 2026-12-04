@@ -4,8 +4,8 @@ DroidDeck bundles or uses the following third-party software. Add entries as dep
 
 | Component | Used for | Licence |
 | --- | --- | --- |
-| Android SDK Platform-Tools (`adb`) | USB and wireless ADB connection | Apache License 2.0 |
-| scrcpy-server v5.0.1 (Genymobile) | Screen mirroring and remote control; the clipboard helper follows the same approach | Apache License 2.0 |
+| Android SDK Platform-Tools (`adb`, pinned r37.0.1) | USB and wireless ADB connection | Google's Android SDK Platform-Tools terms (the binary download); see its `NOTICE.txt` (Apache 2.0 and other open-source notices for the parts) |
+| scrcpy-server v5.0.1 (Genymobile) | Screen mirroring (view only) and the webcam; the clipboard helper follows the same approach | Apache License 2.0 |
 | libmtp | MTP devices (not bundled; loaded at runtime with `dlopen` if installed) | LGPL 2.1, linked dynamically |
 | Rust crates (rustls, ring, rusqlite/SQLite, prost, image, tiny_http, mdns-sd, qrcode, uniffi, gtk-rs, gstreamer-rs, …) | Desktop apps | MIT / Apache 2.0 (SQLite public domain) |
 | AndroidX, Jetpack Compose, CameraX, protobuf-javalite | Companion app | Apache License 2.0 |

@@ -22,8 +22,11 @@ done
 
 target_dir="${CARGO_TARGET_DIR:-$ROOT/target}"
 pt="$target_dir/droiddeck-rpm/platform-tools"
+# The pinned, checksummed release (B1); the fetch script skips a matching copy.
 if ! file -L "$pt/adb" 2>/dev/null | grep -q 'ELF 64-bit.*x86-64'; then
   PLATFORM_TOOLS_DEST="$pt" scripts/fetch-platform-tools.sh --force
+else
+  PLATFORM_TOOLS_DEST="$pt" scripts/fetch-platform-tools.sh
 fi
 scripts/fetch-scrcpy-server.sh
 
@@ -47,7 +50,9 @@ desktop-file-validate "$share/applications/za.co.hbit.droiddeck.desktop"
 install -Dm644 mac/DroidDeck/Assets.xcassets/AppIcon.appiconset/icon_256x256.png \
   "$share/icons/hicolor/256x256/apps/za.co.hbit.droiddeck.png"
 mkdir -p "$share/droiddeck"
-cp -r "$pt" "$share/droiddeck/platform-tools"
+# D3: only adb (it needs no libc++.so: `ldd` lists system libraries only); its
+# NOTICE.txt goes to the licence folder below.
+install -Dm755 "$pt/adb" "$share/droiddeck/platform-tools/adb"
 install -m644 vendor/scrcpy-server "$share/droiddeck/scrcpy-server"
 install -m755 linux/data/send-to-phone.sh "$share/droiddeck/send-to-phone.sh"
 # GNOME Shell extension for background clipboard sync on Wayland (CB5).
