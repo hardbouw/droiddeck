@@ -452,6 +452,14 @@ class LinkService : Service() {
     private fun dispatch(s: Session, env: Envelope) {
         when (env.bodyCase) {
             Envelope.BodyCase.PING -> reply(s, env, Envelope.newBuilder().setPong(Pong.newBuilder().setTs(env.ping.ts)))
+            // L14: the desktop unpaired this phone; forget it here too and end the session.
+            Envelope.BodyCase.UNPAIR -> {
+                val fp = peers[s.socket]
+                val app = applicationContext as DroidDeckApp
+                if (fp != null) app.store.desktops().filter { it.fingerprint.equals(fp, ignoreCase = true) }.forEach { app.store.removeDesktop(it.id) }
+                Log.i(TAG, "desktop ${s.name} unpaired this phone")
+                if (fp != null) dropDesktop(fp)
+            }
             Envelope.BodyCase.CLIPBOARD -> setClipboard(env.clipboard.text)
             Envelope.BodyCase.CLIPBOARD_REQUEST -> clipboardRequest(s, env)
             Envelope.BodyCase.VOLUME -> volume(env.volume)

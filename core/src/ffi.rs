@@ -606,7 +606,7 @@ impl Inner {
                     continue;
                 }
                 next.insert(phone_id.clone(), Instant::now() + Duration::from_secs(10));
-                if let Some(addr) = self.probe_wifi(&addrs) {
+                if let Some(addr) = self.probe_wifi(&addrs, &phone_id) {
                     log::info!("switched {phone_id} to Wi-Fi ({addr})");
                 }
             }
@@ -615,13 +615,22 @@ impl Inner {
 
     /// Connects Wi-Fi adb to the first known address that answers: LAN addresses
     /// first, then Tailscale (100.64.0.0/10). Returns adb's answer.
-    fn probe_wifi(&self, addrs: &str) -> Option<String> {
+    fn probe_wifi(&self, addrs: &str, phone_id: &str) -> Option<String> {
         let mut ips: Vec<&str> = addrs.split(',').filter(|s| !s.is_empty()).collect();
         ips.sort_by_key(|ip| is_tailscale(ip));
         for ip in ips {
             let Ok(addr) = format!("{ip}:5555").parse::<std::net::SocketAddr>() else { continue };
             if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
                 if let Ok(r) = phone::connect_wireless(&self.srv(), &addr.to_string()) {
+                    // C6: legacy TCP adb can't prove which phone answered; check its serial
+                    // and drop the connection when it's another device on this network.
+                    let serial = addr.to_string();
+                    let got = self.adb.shell_ok(&serial, "getprop ro.serialno").map(|s| s.trim().to_string()).unwrap_or_default();
+                    if !phone_id.is_empty() && !got.is_empty() && got != phone_id {
+                        log::warn!("{serial} is another phone ({got}, expected {phone_id}); disconnecting");
+                        let _ = self.srv().run(&["disconnect", &serial]);
+                        continue;
+                    }
                     return Some(r);
                 }
             }
@@ -1968,7 +1977,7 @@ impl DroidDeck {
             if present.iter().any(|p| key.ends_with(p.as_str()) && !p.is_empty()) {
                 continue;
             }
-            if let Some(r) = self.inner.probe_wifi(&addrs) {
+            if let Some(r) = self.inner.probe_wifi(&addrs, key.trim_start_matches("wifi_addrs.")) {
                 out.push(r);
             }
         }
@@ -2044,6 +2053,10 @@ impl DroidDeck {
 
     pub fn unpair(&self, device_id: String) -> std::result::Result<(), CoreError> {
         if let Some(l) = self.inner.link() {
+            // L14: tell the phone first so it forgets this desktop too (best effort).
+            if l.send(&device_id, Body::Unpair(pb::Unpair {})).is_ok() {
+                std::thread::sleep(Duration::from_millis(300));
+            }
             l.disconnect(&device_id);
         }
         self.inner.db.delete_pairing(&device_id)

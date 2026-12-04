@@ -34,6 +34,7 @@ message Envelope {
     FileOffer file_offer = 32;
     PhoneCommand phone_command = 33;
     ClipboardRequest clipboard_request = 34;  // protocol 2
+    Unpair unpair = 35;  // the desktop forgot this phone (L14)
 
     FileRequest file_request = 40;
     FileReply file_reply = 41;
@@ -58,6 +59,7 @@ message Hello {
 }
 
 message Ping { int64 ts = 1; }
+message Unpair {}
 message Pong { int64 ts = 1; }
 message ErrorReply { string message = 1; }
 
