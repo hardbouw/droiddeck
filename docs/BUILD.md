@@ -52,7 +52,7 @@ Other commands: `ls <serial> <path>`, `pull`, `push`, `clip`, `install`, `serve`
 cargo run -p droiddeck-core --example e2e -- <serial> android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, notifications, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **34/34 passed**, including app names and icons, Wi-Fi mirroring through screen capture, and remote control through the Accessibility service. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
+This uses a throwaway data folder. It checks device info, push/pull, WebDAV, edit in place, both clipboard directions, mirroring, APK install, USB pairing, the TLS link, Wi-Fi files and contacts, and that port 5038 is released afterwards. Result on 17 Nov 2026 (Pixel 9 emulator, Android 15): **34/34 passed**, including app names and icons, Wi-Fi mirroring through screen capture, and remote control through the Accessibility service. On a real phone, approve the pairing prompt yourself if the automatic tap misses it.
 
 ## 2. Mac app (MacBook Air M5)
 

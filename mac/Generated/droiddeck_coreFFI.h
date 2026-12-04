@@ -274,56 +274,28 @@ typedef void (*UniffiCallbackInterfaceEventListenerMethod2)(uint64_t, RustBuffer
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD3
-typedef void (*UniffiCallbackInterfaceEventListenerMethod3)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEventListenerMethod3)(uint64_t, RustBuffer, int8_t, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD4
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD4
-typedef void (*UniffiCallbackInterfaceEventListenerMethod4)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEventListenerMethod4)(uint64_t, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD5
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD5
-typedef void (*UniffiCallbackInterfaceEventListenerMethod5)(uint64_t, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEventListenerMethod5)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD6
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD6
-typedef void (*UniffiCallbackInterfaceEventListenerMethod6)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD7
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD7
-typedef void (*UniffiCallbackInterfaceEventListenerMethod7)(uint64_t, RustBuffer, int8_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD8
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD8
-typedef void (*UniffiCallbackInterfaceEventListenerMethod8)(uint64_t, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD9
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD9
-typedef void (*UniffiCallbackInterfaceEventListenerMethod9)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
-        RustCallStatus *_Nonnull uniffiCallStatus
-    );
-
-#endif
-#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD10
-#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_EVENT_LISTENER_METHOD10
-typedef void (*UniffiCallbackInterfaceEventListenerMethod10)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceEventListenerMethod6)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -369,14 +341,10 @@ typedef struct UniffiVTableCallbackInterfaceEventListener {
     UniffiCallbackInterfaceEventListenerMethod0 _Nonnull devicesChanged;
     UniffiCallbackInterfaceEventListenerMethod1 _Nonnull transferUpdated;
     UniffiCallbackInterfaceEventListenerMethod2 _Nonnull clipboardReceived;
-    UniffiCallbackInterfaceEventListenerMethod3 _Nonnull notificationPosted;
-    UniffiCallbackInterfaceEventListenerMethod4 _Nonnull notificationRemoved;
-    UniffiCallbackInterfaceEventListenerMethod5 _Nonnull callEvent;
-    UniffiCallbackInterfaceEventListenerMethod6 _Nonnull mediaChanged;
-    UniffiCallbackInterfaceEventListenerMethod7 _Nonnull linkChanged;
-    UniffiCallbackInterfaceEventListenerMethod8 _Nonnull paired;
-    UniffiCallbackInterfaceEventListenerMethod9 _Nonnull fileReceived;
-    UniffiCallbackInterfaceEventListenerMethod10 _Nonnull log;
+    UniffiCallbackInterfaceEventListenerMethod3 _Nonnull linkChanged;
+    UniffiCallbackInterfaceEventListenerMethod4 _Nonnull paired;
+    UniffiCallbackInterfaceEventListenerMethod5 _Nonnull fileReceived;
+    UniffiCallbackInterfaceEventListenerMethod6 _Nonnull log;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceEventListener;
 
@@ -440,11 +408,6 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_backup_app(void*_Nonnull pt
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_best_route(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CALL_ACTION
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CALL_ACTION
-void uniffi_droiddeck_core_fn_method_droiddeck_call_action(void*_Nonnull ptr, RustBuffer device, RustBuffer key, RustBuffer kind, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CANCEL_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CANCEL_TRANSFER
 void uniffi_droiddeck_core_fn_method_droiddeck_cancel_transfer(void*_Nonnull ptr, uint64_t id, RustCallStatus *_Nonnull out_status
@@ -453,11 +416,6 @@ void uniffi_droiddeck_core_fn_method_droiddeck_cancel_transfer(void*_Nonnull ptr
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_FINISHED_TRANSFERS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_FINISHED_TRANSFERS
 void uniffi_droiddeck_core_fn_method_droiddeck_clear_finished_transfers(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_NOTIFICATION_HISTORY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_NOTIFICATION_HISTORY
-void uniffi_droiddeck_core_fn_method_droiddeck_clear_notification_history(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_AUTO_SYNC
@@ -640,31 +598,6 @@ void uniffi_droiddeck_core_fn_method_droiddeck_mtp_close(void*_Nonnull ptr, Rust
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_ACTION
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_ACTION
-void uniffi_droiddeck_core_fn_method_droiddeck_notification_action(void*_Nonnull ptr, RustBuffer device, RustBuffer key, int32_t action_index, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_DISMISS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_DISMISS
-void uniffi_droiddeck_core_fn_method_droiddeck_notification_dismiss(void*_Nonnull ptr, RustBuffer device, RustBuffer key, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_FILTERS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_FILTERS
-RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_notification_filters(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_HISTORY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_HISTORY
-RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_notification_history(void*_Nonnull ptr, uint32_t limit, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_REPLY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_NOTIFICATION_REPLY
-void uniffi_droiddeck_core_fn_method_droiddeck_notification_reply(void*_Nonnull ptr, RustBuffer device, RustBuffer key, int32_t action_index, RustBuffer text, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
 void*_Nonnull uniffi_droiddeck_core_fn_method_droiddeck_open_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustBuffer quality, void*_Nonnull sink, RustCallStatus *_Nonnull out_status
@@ -778,11 +711,6 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_serve_webdav(void*_Nonnull 
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SET_CLIP_AUTO_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SET_CLIP_AUTO_SYNC
 void uniffi_droiddeck_core_fn_method_droiddeck_set_clip_auto_sync(void*_Nonnull ptr, int8_t on, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SET_NOTIFICATION_ALLOWED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SET_NOTIFICATION_ALLOWED
-void uniffi_droiddeck_core_fn_method_droiddeck_set_notification_allowed(void*_Nonnull ptr, RustBuffer package, int8_t allowed, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_SET_SETTING
@@ -948,26 +876,6 @@ void uniffi_droiddeck_core_fn_method_eventlistener_transfer_updated(void*_Nonnul
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
 void uniffi_droiddeck_core_fn_method_eventlistener_clipboard_received(void*_Nonnull ptr, RustBuffer entry, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_NOTIFICATION_POSTED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_NOTIFICATION_POSTED
-void uniffi_droiddeck_core_fn_method_eventlistener_notification_posted(void*_Nonnull ptr, RustBuffer notification, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_NOTIFICATION_REMOVED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_NOTIFICATION_REMOVED
-void uniffi_droiddeck_core_fn_method_eventlistener_notification_removed(void*_Nonnull ptr, RustBuffer device, RustBuffer key, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CALL_EVENT
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_CALL_EVENT
-void uniffi_droiddeck_core_fn_method_eventlistener_call_event(void*_Nonnull ptr, RustBuffer call, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_MEDIA_CHANGED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_MEDIA_CHANGED
-void uniffi_droiddeck_core_fn_method_eventlistener_media_changed(void*_Nonnull ptr, RustBuffer media, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_EVENTLISTENER_LINK_CHANGED
@@ -1446,12 +1354,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_best_route(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CALL_ACTION
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CALL_ACTION
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_call_action(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CANCEL_TRANSFER
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CANCEL_TRANSFER
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_cancel_transfer(void
@@ -1461,12 +1363,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_cancel_transfer(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_FINISHED_TRANSFERS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_FINISHED_TRANSFERS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clear_finished_transfers(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_NOTIFICATION_HISTORY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_NOTIFICATION_HISTORY
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clear_notification_history(void
     
 );
 #endif
@@ -1686,36 +1582,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_ACTION
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_ACTION
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_action(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_DISMISS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_DISMISS
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_dismiss(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_FILTERS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_FILTERS
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_filters(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_HISTORY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_HISTORY
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_history(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_REPLY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_NOTIFICATION_REPLY
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_notification_reply(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_open_app(void
@@ -1851,12 +1717,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_serve_webdav(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SET_CLIP_AUTO_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SET_CLIP_AUTO_SYNC
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_set_clip_auto_sync(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SET_NOTIFICATION_ALLOWED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_SET_NOTIFICATION_ALLOWED
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_set_notification_allowed(void
     
 );
 #endif
@@ -2037,30 +1897,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_transfer_updated(vo
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_CLIPBOARD_RECEIVED
 uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_clipboard_received(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_NOTIFICATION_POSTED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_NOTIFICATION_POSTED
-uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_notification_posted(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_NOTIFICATION_REMOVED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_NOTIFICATION_REMOVED
-uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_notification_removed(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_CALL_EVENT
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_CALL_EVENT
-uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_call_event(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_MEDIA_CHANGED
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_EVENTLISTENER_MEDIA_CHANGED
-uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_media_changed(void
     
 );
 #endif

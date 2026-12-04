@@ -16,7 +16,6 @@ mod webcam;
 
 use adw::prelude::*;
 use droiddeck_core::db::{ClipEntry, Pairing};
-use droiddeck_core::ffi::{CallInfo, CallState, MediaInfo, PhoneNotification};
 use droiddeck_core::i18n::tr;
 use droiddeck_core::tracker::DeviceInfo;
 use droiddeck_core::transfers::TransferInfo;
@@ -33,10 +32,6 @@ pub enum Ev {
     Devices(Vec<DeviceInfo>),
     Transfer(TransferInfo),
     Clip(ClipEntry),
-    Notification(PhoneNotification),
-    NotificationRemoved(String, String),
-    Call(CallInfo),
-    Media(MediaInfo),
     Link(String, bool, String),
     Paired(Pairing),
     FileReceived(String, String),
@@ -54,18 +49,6 @@ impl EventListener for Listener {
     }
     fn clipboard_received(&self, e: ClipEntry) {
         let _ = self.0.send_blocking(Ev::Clip(e));
-    }
-    fn notification_posted(&self, n: PhoneNotification) {
-        let _ = self.0.send_blocking(Ev::Notification(n));
-    }
-    fn notification_removed(&self, d: String, k: String) {
-        let _ = self.0.send_blocking(Ev::NotificationRemoved(d, k));
-    }
-    fn call_event(&self, c: CallInfo) {
-        let _ = self.0.send_blocking(Ev::Call(c));
-    }
-    fn media_changed(&self, m: MediaInfo) {
-        let _ = self.0.send_blocking(Ev::Media(m));
     }
     fn link_changed(&self, d: String, c: bool, detail: String) {
         let _ = self.0.send_blocking(Ev::Link(d, c, detail));
@@ -263,50 +246,6 @@ impl App {
                     p.reload_clips(self);
                 }
             }
-            Ev::Notification(n) => {
-                if !n.ongoing {
-                    let gn = gio::Notification::new(if n.title.is_empty() { &n.app_name } else { &n.title });
-                    gn.set_body(Some(&format!("{}{}", n.text, if n.title.is_empty() { String::new() } else { format!("\n— {} · {}", n.app_name, n.device_name) })));
-                    let target = format!("{}\u{1f}{}", n.device, n.key).to_variant();
-                    gn.set_default_action_and_target_value("app.show-notifications", None);
-                    for a in n.actions.iter().filter(|a| !a.is_reply).take(2) {
-                        gn.add_button_with_target_value(&a.title, "app.notif-action", Some(&format!("{}\u{1f}{}\u{1f}{}", n.device, n.key, a.index).to_variant()));
-                    }
-                    if n.actions.iter().any(|a| a.is_reply) {
-                        gn.add_button_with_target_value(&tr("action.reply"), "app.show-notifications", None);
-                    }
-                    gn.add_button_with_target_value(&tr("action.dismiss"), "app.notif-dismiss", Some(&target));
-                    self.gapp.send_notification(Some(&format!("n-{}", n.key)), &gn);
-                }
-                if let Some(p) = self.pages.borrow().as_ref() {
-                    p.notification(self, n);
-                }
-            }
-            Ev::NotificationRemoved(d, k) => {
-                self.gapp.withdraw_notification(&format!("n-{k}"));
-                if let Some(p) = self.pages.borrow().as_ref() {
-                    p.notification_removed(&d, &k);
-                }
-            }
-            Ev::Call(c) => {
-                if c.state == CallState::Ringing {
-                    let gn = gio::Notification::new(if c.caller.is_empty() { "Incoming call" } else { &c.caller });
-                    gn.set_body(Some(&c.number));
-                    gn.set_priority(gio::NotificationPriority::Urgent);
-                    let t = format!("{}\u{1f}{}", c.device, c.key);
-                    gn.add_button_with_target_value(&tr("action.answer"), "app.call-answer", Some(&t.to_variant()));
-                    gn.add_button_with_target_value(&tr("action.decline"), "app.call-decline", Some(&t.to_variant()));
-                    gn.add_button_with_target_value(&tr("action.silence"), "app.call-silence", Some(&t.to_variant()));
-                    self.gapp.send_notification(Some("call"), &gn);
-                } else if c.state == CallState::Ended {
-                    self.gapp.withdraw_notification("call");
-                }
-            }
-            Ev::Media(m) => {
-                if let Some(p) = self.pages.borrow().as_ref() {
-                    p.media(self, m);
-                }
-            }
             Ev::Link(d, c, detail) => log::info!("link {d}: {c} {detail}"),
             Ev::Paired(p) => {
                 self.toast(&format!("{}: {}", tr("msg.paired"), p.name));
@@ -330,10 +269,6 @@ impl App {
     }
 }
 
-fn split_target(v: Option<&glib::Variant>) -> Vec<String> {
-    v.and_then(|v| v.get::<String>()).map(|s| s.split('\u{1f}').map(|x| x.to_string()).collect()).unwrap_or_default()
-}
-
 fn install_actions(app: &Rc<App>) {
     let g = &app.gapp;
     let simple = |name: &str, f: Box<dyn Fn(&Rc<App>, Option<&glib::Variant>)>, with_param: bool| {
@@ -346,54 +281,6 @@ fn install_actions(app: &Rc<App>) {
     simple("pull-clipboard", Box::new(|a, _| a.pull_clipboard()), false);
     simple("send-file", Box::new(|a, _| a.pick_and_send()), false);
     simple("open-files", Box::new(|a, _| a.open_in_files()), false);
-    simple(
-        "show-notifications",
-        Box::new(|a, _| {
-            if let Some(w) = a.window.borrow().as_ref() {
-                w.present();
-            }
-            if let Some(p) = a.pages.borrow().as_ref() {
-                p.show("notifications");
-            }
-        }),
-        false,
-    );
-    simple(
-        "notif-action",
-        Box::new(|a, v| {
-            let p = split_target(v);
-            if p.len() == 3 {
-                let (d, k, i) = (p[0].clone(), p[1].clone(), p[2].parse().unwrap_or(0));
-                a.run("Action", move |c| c.notification_action(d, k, i), |_, _| {});
-            }
-        }),
-        true,
-    );
-    simple(
-        "notif-dismiss",
-        Box::new(|a, v| {
-            let p = split_target(v);
-            if p.len() == 2 {
-                let (d, k) = (p[0].clone(), p[1].clone());
-                a.run("Dismiss", move |c| c.notification_dismiss(d, k), |_, _| {});
-            }
-        }),
-        true,
-    );
-    use droiddeck_core::ffi::CallActionKind;
-    for (name, kind) in [("call-answer", CallActionKind::Answer), ("call-decline", CallActionKind::Decline), ("call-silence", CallActionKind::Silence)] {
-        simple(
-            name,
-            Box::new(move |a, v| {
-                let p = split_target(v);
-                if p.len() == 2 {
-                    let (d, k) = (p[0].clone(), p[1].clone());
-                    a.run("Call", move |c| c.call_action(d, k, kind), |_, _| {});
-                }
-            }),
-            true,
-        );
-    }
     let quit = gio::SimpleAction::new("quit", None);
     let me = app.clone();
     quit.connect_activate(move |_, _| {
@@ -471,7 +358,7 @@ fn build_window(app: &Rc<App>) {
     navigation.set_margin_end(10);
     let groups: &[(&str, &[&str])] = &[
         ("Workspace", &["devices", "files", "photos", "clipboard"]),
-        ("Phone", &["notifications", "apps", "phone_apps"]),
+        ("Phone", &["apps", "phone_apps"]),
         ("Tools", &["mirror", "webcam", "transfers", "sync", "speed"]),
         ("Preferences", &["settings"]),
     ];
@@ -573,7 +460,7 @@ fn build_window(app: &Rc<App>) {
             me.sync_clipboard_on_focus();
         }
     });
-    // Closing the window keeps DroidDeck running (notifications, clipboard); quit from the menu.
+    // Closing the window keeps DroidDeck running (clipboard, link); quit from the menu.
     win.set_hide_on_close(true);
     *app.window.borrow_mut() = Some(win.clone());
     win.present();
@@ -629,7 +516,7 @@ fn main() -> glib::ExitCode {
                 let _ = tx2.send_blocking(Ev::Toast(format!("adb: {e}")));
             }
         });
-        // Keep running without a window (notifications, clipboard).
+        // Keep running without a window (clipboard, link).
         let hold = gapp.hold();
         std::mem::forget(hold);
         *st.borrow_mut() = Some(app);

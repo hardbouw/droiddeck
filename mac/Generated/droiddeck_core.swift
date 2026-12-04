@@ -635,13 +635,9 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      */
     func bestRoute(serial: String)  -> String
     
-    func callAction(device: String, key: String, kind: CallActionKind) throws 
-    
     func cancelTransfer(id: UInt64) 
     
     func clearFinishedTransfers() 
-    
-    func clearNotificationHistory() throws 
     
     func clipAutoSync()  -> Bool
     
@@ -733,7 +729,7 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func listDir(serial: String, path: String) throws  -> [FileEntry]
     
     /**
-     * Media key: via the companion (targets the active media session) or adb key events.
+     * Media and volume keys: volume via the companion when linked, otherwise adb key events.
      */
     func mediaKey(serial: String, key: MediaKey) throws 
     
@@ -756,16 +752,6 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * Scan for MTP devices and open them; they appear in the device list as `mtp:<bus>:<dev>`.
      */
     func mtpScan() throws  -> [DeviceInfo]
-    
-    func notificationAction(device: String, key: String, actionIndex: Int32) throws 
-    
-    func notificationDismiss(device: String, key: String) throws 
-    
-    func notificationFilters()  -> [NotifFilter]
-    
-    func notificationHistory(limit: UInt32)  -> [StoredNotification]
-    
-    func notificationReply(device: String, key: String, actionIndex: Int32, text: String) throws 
     
     /**
      * Open one phone app in its own desktop window: scrcpy-server creates a
@@ -856,8 +842,6 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func serveWebdav(serial: String) throws  -> String
     
     func setClipAutoSync(on: Bool) 
-    
-    func setNotificationAllowed(package: String, allowed: Bool) throws 
     
     func setSetting(key: String, value: String) throws 
     
@@ -1060,15 +1044,6 @@ open func bestRoute(serial: String) -> String  {
 })
 }
     
-open func callAction(device: String, key: String, kind: CallActionKind)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_call_action(self.uniffiClonePointer(),
-        FfiConverterString.lower(device),
-        FfiConverterString.lower(key),
-        FfiConverterTypeCallActionKind_lower(kind),$0
-    )
-}
-}
-    
 open func cancelTransfer(id: UInt64)  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_cancel_transfer(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(id),$0
@@ -1078,12 +1053,6 @@ open func cancelTransfer(id: UInt64)  {try! rustCall() {
     
 open func clearFinishedTransfers()  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_clear_finished_transfers(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func clearNotificationHistory()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_clear_notification_history(self.uniffiClonePointer(),$0
     )
 }
 }
@@ -1348,7 +1317,7 @@ open func listDir(serial: String, path: String)throws  -> [FileEntry]  {
 }
     
     /**
-     * Media key: via the companion (targets the active media session) or adb key events.
+     * Media and volume keys: volume via the companion when linked, otherwise adb key events.
      */
 open func mediaKey(serial: String, key: MediaKey)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_media_key(self.uniffiClonePointer(),
@@ -1408,48 +1377,6 @@ open func mtpScan()throws  -> [DeviceInfo]  {
     uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(self.uniffiClonePointer(),$0
     )
 })
-}
-    
-open func notificationAction(device: String, key: String, actionIndex: Int32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_notification_action(self.uniffiClonePointer(),
-        FfiConverterString.lower(device),
-        FfiConverterString.lower(key),
-        FfiConverterInt32.lower(actionIndex),$0
-    )
-}
-}
-    
-open func notificationDismiss(device: String, key: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_notification_dismiss(self.uniffiClonePointer(),
-        FfiConverterString.lower(device),
-        FfiConverterString.lower(key),$0
-    )
-}
-}
-    
-open func notificationFilters() -> [NotifFilter]  {
-    return try!  FfiConverterSequenceTypeNotifFilter.lift(try! rustCall() {
-    uniffi_droiddeck_core_fn_method_droiddeck_notification_filters(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-open func notificationHistory(limit: UInt32) -> [StoredNotification]  {
-    return try!  FfiConverterSequenceTypeStoredNotification.lift(try! rustCall() {
-    uniffi_droiddeck_core_fn_method_droiddeck_notification_history(self.uniffiClonePointer(),
-        FfiConverterUInt32.lower(limit),$0
-    )
-})
-}
-    
-open func notificationReply(device: String, key: String, actionIndex: Int32, text: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_notification_reply(self.uniffiClonePointer(),
-        FfiConverterString.lower(device),
-        FfiConverterString.lower(key),
-        FfiConverterInt32.lower(actionIndex),
-        FfiConverterString.lower(text),$0
-    )
-}
 }
     
     /**
@@ -1685,14 +1612,6 @@ open func serveWebdav(serial: String)throws  -> String  {
 open func setClipAutoSync(on: Bool)  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_set_clip_auto_sync(self.uniffiClonePointer(),
         FfiConverterBool.lower(on),$0
-    )
-}
-}
-    
-open func setNotificationAllowed(package: String, allowed: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_set_notification_allowed(self.uniffiClonePointer(),
-        FfiConverterString.lower(package),
-        FfiConverterBool.lower(allowed),$0
     )
 }
 }
@@ -2006,14 +1925,6 @@ public protocol EventListener: AnyObject, Sendable {
      */
     func clipboardReceived(entry: ClipEntry) 
     
-    func notificationPosted(notification: PhoneNotification) 
-    
-    func notificationRemoved(device: String, key: String) 
-    
-    func callEvent(call: CallInfo) 
-    
-    func mediaChanged(media: MediaInfo) 
-    
     func linkChanged(device: String, connected: Bool, detail: String) 
     
     func paired(pairing: Pairing) 
@@ -2098,35 +2009,6 @@ open func transferUpdated(transfer: TransferInfo)  {try! rustCall() {
 open func clipboardReceived(entry: ClipEntry)  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_eventlistener_clipboard_received(self.uniffiClonePointer(),
         FfiConverterTypeClipEntry_lower(entry),$0
-    )
-}
-}
-    
-open func notificationPosted(notification: PhoneNotification)  {try! rustCall() {
-    uniffi_droiddeck_core_fn_method_eventlistener_notification_posted(self.uniffiClonePointer(),
-        FfiConverterTypePhoneNotification_lower(notification),$0
-    )
-}
-}
-    
-open func notificationRemoved(device: String, key: String)  {try! rustCall() {
-    uniffi_droiddeck_core_fn_method_eventlistener_notification_removed(self.uniffiClonePointer(),
-        FfiConverterString.lower(device),
-        FfiConverterString.lower(key),$0
-    )
-}
-}
-    
-open func callEvent(call: CallInfo)  {try! rustCall() {
-    uniffi_droiddeck_core_fn_method_eventlistener_call_event(self.uniffiClonePointer(),
-        FfiConverterTypeCallInfo_lower(call),$0
-    )
-}
-}
-    
-open func mediaChanged(media: MediaInfo)  {try! rustCall() {
-    uniffi_droiddeck_core_fn_method_eventlistener_media_changed(self.uniffiClonePointer(),
-        FfiConverterTypeMediaInfo_lower(media),$0
     )
 }
 }
@@ -2237,104 +2119,6 @@ fileprivate struct UniffiCallbackInterfaceEventListener {
                 }
                 return uniffiObj.clipboardReceived(
                      entry: try FfiConverterTypeClipEntry_lift(entry)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        notificationPosted: { (
-            uniffiHandle: UInt64,
-            notification: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.notificationPosted(
-                     notification: try FfiConverterTypePhoneNotification_lift(notification)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        notificationRemoved: { (
-            uniffiHandle: UInt64,
-            device: RustBuffer,
-            key: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.notificationRemoved(
-                     device: try FfiConverterString.lift(device),
-                     key: try FfiConverterString.lift(key)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        callEvent: { (
-            uniffiHandle: UInt64,
-            call: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.callEvent(
-                     call: try FfiConverterTypeCallInfo_lift(call)
-                )
-            }
-
-            
-            let writeReturn = { () }
-            uniffiTraitInterfaceCall(
-                callStatus: uniffiCallStatus,
-                makeCall: makeCall,
-                writeReturn: writeReturn
-            )
-        },
-        mediaChanged: { (
-            uniffiHandle: UInt64,
-            media: RustBuffer,
-            uniffiOutReturn: UnsafeMutableRawPointer,
-            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
-        ) in
-            let makeCall = {
-                () throws -> () in
-                guard let uniffiObj = try? FfiConverterTypeEventListener.handleMap.get(handle: uniffiHandle) else {
-                    throw UniffiInternalError.unexpectedStaleHandle
-                }
-                return uniffiObj.mediaChanged(
-                     media: try FfiConverterTypeMediaInfo_lift(media)
                 )
             }
 
@@ -3509,100 +3293,6 @@ public func FfiConverterTypeBatteryInfo_lower(_ value: BatteryInfo) -> RustBuffe
 }
 
 
-public struct CallInfo {
-    public var device: String
-    public var key: String
-    public var state: CallState
-    public var caller: String
-    public var number: String
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(device: String, key: String, state: CallState, caller: String, number: String) {
-        self.device = device
-        self.key = key
-        self.state = state
-        self.caller = caller
-        self.number = number
-    }
-}
-
-#if compiler(>=6)
-extension CallInfo: Sendable {}
-#endif
-
-
-extension CallInfo: Equatable, Hashable {
-    public static func ==(lhs: CallInfo, rhs: CallInfo) -> Bool {
-        if lhs.device != rhs.device {
-            return false
-        }
-        if lhs.key != rhs.key {
-            return false
-        }
-        if lhs.state != rhs.state {
-            return false
-        }
-        if lhs.caller != rhs.caller {
-            return false
-        }
-        if lhs.number != rhs.number {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(device)
-        hasher.combine(key)
-        hasher.combine(state)
-        hasher.combine(caller)
-        hasher.combine(number)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeCallInfo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallInfo {
-        return
-            try CallInfo(
-                device: FfiConverterString.read(from: &buf), 
-                key: FfiConverterString.read(from: &buf), 
-                state: FfiConverterTypeCallState.read(from: &buf), 
-                caller: FfiConverterString.read(from: &buf), 
-                number: FfiConverterString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: CallInfo, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.device, into: &buf)
-        FfiConverterString.write(value.key, into: &buf)
-        FfiConverterTypeCallState.write(value.state, into: &buf)
-        FfiConverterString.write(value.caller, into: &buf)
-        FfiConverterString.write(value.number, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallInfo_lift(_ buf: RustBuffer) throws -> CallInfo {
-    return try FfiConverterTypeCallInfo.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallInfo_lower(_ value: CallInfo) -> RustBuffer {
-    return FfiConverterTypeCallInfo.lower(value)
-}
-
-
 public struct ClipEntry {
     public var id: Int64
     public var ts: Int64
@@ -4529,156 +4219,6 @@ public func FfiConverterTypeLinkStatus_lower(_ value: LinkStatus) -> RustBuffer 
 }
 
 
-public struct MediaInfo {
-    public var device: String
-    public var package: String
-    public var appName: String
-    public var title: String
-    public var artist: String
-    public var album: String
-    public var playing: Bool
-    public var durationMs: Int64
-    public var positionMs: Int64
-    public var artPng: Data
-    public var volume: Int32
-    public var volumeMax: Int32
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(device: String, package: String, appName: String, title: String, artist: String, album: String, playing: Bool, durationMs: Int64, positionMs: Int64, artPng: Data, volume: Int32, volumeMax: Int32) {
-        self.device = device
-        self.package = package
-        self.appName = appName
-        self.title = title
-        self.artist = artist
-        self.album = album
-        self.playing = playing
-        self.durationMs = durationMs
-        self.positionMs = positionMs
-        self.artPng = artPng
-        self.volume = volume
-        self.volumeMax = volumeMax
-    }
-}
-
-#if compiler(>=6)
-extension MediaInfo: Sendable {}
-#endif
-
-
-extension MediaInfo: Equatable, Hashable {
-    public static func ==(lhs: MediaInfo, rhs: MediaInfo) -> Bool {
-        if lhs.device != rhs.device {
-            return false
-        }
-        if lhs.package != rhs.package {
-            return false
-        }
-        if lhs.appName != rhs.appName {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        if lhs.artist != rhs.artist {
-            return false
-        }
-        if lhs.album != rhs.album {
-            return false
-        }
-        if lhs.playing != rhs.playing {
-            return false
-        }
-        if lhs.durationMs != rhs.durationMs {
-            return false
-        }
-        if lhs.positionMs != rhs.positionMs {
-            return false
-        }
-        if lhs.artPng != rhs.artPng {
-            return false
-        }
-        if lhs.volume != rhs.volume {
-            return false
-        }
-        if lhs.volumeMax != rhs.volumeMax {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(device)
-        hasher.combine(package)
-        hasher.combine(appName)
-        hasher.combine(title)
-        hasher.combine(artist)
-        hasher.combine(album)
-        hasher.combine(playing)
-        hasher.combine(durationMs)
-        hasher.combine(positionMs)
-        hasher.combine(artPng)
-        hasher.combine(volume)
-        hasher.combine(volumeMax)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeMediaInfo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaInfo {
-        return
-            try MediaInfo(
-                device: FfiConverterString.read(from: &buf), 
-                package: FfiConverterString.read(from: &buf), 
-                appName: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                artist: FfiConverterString.read(from: &buf), 
-                album: FfiConverterString.read(from: &buf), 
-                playing: FfiConverterBool.read(from: &buf), 
-                durationMs: FfiConverterInt64.read(from: &buf), 
-                positionMs: FfiConverterInt64.read(from: &buf), 
-                artPng: FfiConverterData.read(from: &buf), 
-                volume: FfiConverterInt32.read(from: &buf), 
-                volumeMax: FfiConverterInt32.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: MediaInfo, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.device, into: &buf)
-        FfiConverterString.write(value.package, into: &buf)
-        FfiConverterString.write(value.appName, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.artist, into: &buf)
-        FfiConverterString.write(value.album, into: &buf)
-        FfiConverterBool.write(value.playing, into: &buf)
-        FfiConverterInt64.write(value.durationMs, into: &buf)
-        FfiConverterInt64.write(value.positionMs, into: &buf)
-        FfiConverterData.write(value.artPng, into: &buf)
-        FfiConverterInt32.write(value.volume, into: &buf)
-        FfiConverterInt32.write(value.volumeMax, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMediaInfo_lift(_ buf: RustBuffer) throws -> MediaInfo {
-    return try FfiConverterTypeMediaInfo.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeMediaInfo_lower(_ value: MediaInfo) -> RustBuffer {
-    return FfiConverterTypeMediaInfo.lower(value)
-}
-
-
 public struct MirrorOptions {
     /**
      * Longest side in pixels (0 = native)
@@ -5033,162 +4573,6 @@ public func FfiConverterTypeMtpDeviceInfo_lower(_ value: MtpDeviceInfo) -> RustB
 }
 
 
-public struct NotifFilter {
-    public var package: String
-    public var appName: String
-    public var allowed: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(package: String, appName: String, allowed: Bool) {
-        self.package = package
-        self.appName = appName
-        self.allowed = allowed
-    }
-}
-
-#if compiler(>=6)
-extension NotifFilter: Sendable {}
-#endif
-
-
-extension NotifFilter: Equatable, Hashable {
-    public static func ==(lhs: NotifFilter, rhs: NotifFilter) -> Bool {
-        if lhs.package != rhs.package {
-            return false
-        }
-        if lhs.appName != rhs.appName {
-            return false
-        }
-        if lhs.allowed != rhs.allowed {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(package)
-        hasher.combine(appName)
-        hasher.combine(allowed)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeNotifFilter: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotifFilter {
-        return
-            try NotifFilter(
-                package: FfiConverterString.read(from: &buf), 
-                appName: FfiConverterString.read(from: &buf), 
-                allowed: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: NotifFilter, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.package, into: &buf)
-        FfiConverterString.write(value.appName, into: &buf)
-        FfiConverterBool.write(value.allowed, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeNotifFilter_lift(_ buf: RustBuffer) throws -> NotifFilter {
-    return try FfiConverterTypeNotifFilter.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeNotifFilter_lower(_ value: NotifFilter) -> RustBuffer {
-    return FfiConverterTypeNotifFilter.lower(value)
-}
-
-
-public struct NotificationActionInfo {
-    public var index: UInt32
-    public var title: String
-    public var isReply: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(index: UInt32, title: String, isReply: Bool) {
-        self.index = index
-        self.title = title
-        self.isReply = isReply
-    }
-}
-
-#if compiler(>=6)
-extension NotificationActionInfo: Sendable {}
-#endif
-
-
-extension NotificationActionInfo: Equatable, Hashable {
-    public static func ==(lhs: NotificationActionInfo, rhs: NotificationActionInfo) -> Bool {
-        if lhs.index != rhs.index {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        if lhs.isReply != rhs.isReply {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(index)
-        hasher.combine(title)
-        hasher.combine(isReply)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeNotificationActionInfo: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotificationActionInfo {
-        return
-            try NotificationActionInfo(
-                index: FfiConverterUInt32.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                isReply: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: NotificationActionInfo, into buf: inout [UInt8]) {
-        FfiConverterUInt32.write(value.index, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterBool.write(value.isReply, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeNotificationActionInfo_lift(_ buf: RustBuffer) throws -> NotificationActionInfo {
-    return try FfiConverterTypeNotificationActionInfo.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeNotificationActionInfo_lower(_ value: NotificationActionInfo) -> RustBuffer {
-    return FfiConverterTypeNotificationActionInfo.lower(value)
-}
-
-
 public struct Pairing {
     public var deviceId: String
     public var name: String
@@ -5388,170 +4772,6 @@ public func FfiConverterTypePairingTicket_lift(_ buf: RustBuffer) throws -> Pair
 #endif
 public func FfiConverterTypePairingTicket_lower(_ value: PairingTicket) -> RustBuffer {
     return FfiConverterTypePairingTicket.lower(value)
-}
-
-
-public struct PhoneNotification {
-    /**
-     * adb serial, or `link:<id>` for Wi-Fi-only devices
-     */
-    public var device: String
-    public var deviceName: String
-    public var key: String
-    public var package: String
-    public var appName: String
-    public var title: String
-    public var text: String
-    public var subText: String
-    public var postedAt: Int64
-    public var iconPng: Data
-    public var actions: [NotificationActionInfo]
-    public var category: String
-    public var ongoing: Bool
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * adb serial, or `link:<id>` for Wi-Fi-only devices
-         */device: String, deviceName: String, key: String, package: String, appName: String, title: String, text: String, subText: String, postedAt: Int64, iconPng: Data, actions: [NotificationActionInfo], category: String, ongoing: Bool) {
-        self.device = device
-        self.deviceName = deviceName
-        self.key = key
-        self.package = package
-        self.appName = appName
-        self.title = title
-        self.text = text
-        self.subText = subText
-        self.postedAt = postedAt
-        self.iconPng = iconPng
-        self.actions = actions
-        self.category = category
-        self.ongoing = ongoing
-    }
-}
-
-#if compiler(>=6)
-extension PhoneNotification: Sendable {}
-#endif
-
-
-extension PhoneNotification: Equatable, Hashable {
-    public static func ==(lhs: PhoneNotification, rhs: PhoneNotification) -> Bool {
-        if lhs.device != rhs.device {
-            return false
-        }
-        if lhs.deviceName != rhs.deviceName {
-            return false
-        }
-        if lhs.key != rhs.key {
-            return false
-        }
-        if lhs.package != rhs.package {
-            return false
-        }
-        if lhs.appName != rhs.appName {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        if lhs.text != rhs.text {
-            return false
-        }
-        if lhs.subText != rhs.subText {
-            return false
-        }
-        if lhs.postedAt != rhs.postedAt {
-            return false
-        }
-        if lhs.iconPng != rhs.iconPng {
-            return false
-        }
-        if lhs.actions != rhs.actions {
-            return false
-        }
-        if lhs.category != rhs.category {
-            return false
-        }
-        if lhs.ongoing != rhs.ongoing {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(device)
-        hasher.combine(deviceName)
-        hasher.combine(key)
-        hasher.combine(package)
-        hasher.combine(appName)
-        hasher.combine(title)
-        hasher.combine(text)
-        hasher.combine(subText)
-        hasher.combine(postedAt)
-        hasher.combine(iconPng)
-        hasher.combine(actions)
-        hasher.combine(category)
-        hasher.combine(ongoing)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypePhoneNotification: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PhoneNotification {
-        return
-            try PhoneNotification(
-                device: FfiConverterString.read(from: &buf), 
-                deviceName: FfiConverterString.read(from: &buf), 
-                key: FfiConverterString.read(from: &buf), 
-                package: FfiConverterString.read(from: &buf), 
-                appName: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                text: FfiConverterString.read(from: &buf), 
-                subText: FfiConverterString.read(from: &buf), 
-                postedAt: FfiConverterInt64.read(from: &buf), 
-                iconPng: FfiConverterData.read(from: &buf), 
-                actions: FfiConverterSequenceTypeNotificationActionInfo.read(from: &buf), 
-                category: FfiConverterString.read(from: &buf), 
-                ongoing: FfiConverterBool.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: PhoneNotification, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.device, into: &buf)
-        FfiConverterString.write(value.deviceName, into: &buf)
-        FfiConverterString.write(value.key, into: &buf)
-        FfiConverterString.write(value.package, into: &buf)
-        FfiConverterString.write(value.appName, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.text, into: &buf)
-        FfiConverterString.write(value.subText, into: &buf)
-        FfiConverterInt64.write(value.postedAt, into: &buf)
-        FfiConverterData.write(value.iconPng, into: &buf)
-        FfiConverterSequenceTypeNotificationActionInfo.write(value.actions, into: &buf)
-        FfiConverterString.write(value.category, into: &buf)
-        FfiConverterBool.write(value.ongoing, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypePhoneNotification_lift(_ buf: RustBuffer) throws -> PhoneNotification {
-    return try FfiConverterTypePhoneNotification.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypePhoneNotification_lower(_ value: PhoneNotification) -> RustBuffer {
-    return FfiConverterTypePhoneNotification.lower(value)
 }
 
 
@@ -6618,174 +5838,6 @@ public func FfiConverterTypeTransferLogEntry_lift(_ buf: RustBuffer) throws -> T
 public func FfiConverterTypeTransferLogEntry_lower(_ value: TransferLogEntry) -> RustBuffer {
     return FfiConverterTypeTransferLogEntry.lower(value)
 }
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum CallActionKind {
-    
-    case answer
-    case decline
-    case silence
-    case hangUp
-}
-
-
-#if compiler(>=6)
-extension CallActionKind: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeCallActionKind: FfiConverterRustBuffer {
-    typealias SwiftType = CallActionKind
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallActionKind {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .answer
-        
-        case 2: return .decline
-        
-        case 3: return .silence
-        
-        case 4: return .hangUp
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: CallActionKind, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .answer:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .decline:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .silence:
-            writeInt(&buf, Int32(3))
-        
-        
-        case .hangUp:
-            writeInt(&buf, Int32(4))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallActionKind_lift(_ buf: RustBuffer) throws -> CallActionKind {
-    return try FfiConverterTypeCallActionKind.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallActionKind_lower(_ value: CallActionKind) -> RustBuffer {
-    return FfiConverterTypeCallActionKind.lower(value)
-}
-
-
-extension CallActionKind: Equatable, Hashable {}
-
-
-
-
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
-public enum CallState {
-    
-    case ringing
-    case active
-    case ended
-    case unknown
-}
-
-
-#if compiler(>=6)
-extension CallState: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeCallState: FfiConverterRustBuffer {
-    typealias SwiftType = CallState
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallState {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .ringing
-        
-        case 2: return .active
-        
-        case 3: return .ended
-        
-        case 4: return .unknown
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: CallState, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .ringing:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .active:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .ended:
-            writeInt(&buf, Int32(3))
-        
-        
-        case .unknown:
-            writeInt(&buf, Int32(4))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallState_lift(_ buf: RustBuffer) throws -> CallState {
-    return try FfiConverterTypeCallState.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCallState_lower(_ value: CallState) -> RustBuffer {
-    return FfiConverterTypeCallState.lower(value)
-}
-
-
-extension CallState: Equatable, Hashable {}
-
-
-
-
-
 
 
 /**
@@ -8137,56 +7189,6 @@ fileprivate struct FfiConverterSequenceTypeMountInfo: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeNotifFilter: FfiConverterRustBuffer {
-    typealias SwiftType = [NotifFilter]
-
-    public static func write(_ value: [NotifFilter], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeNotifFilter.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NotifFilter] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [NotifFilter]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeNotifFilter.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeNotificationActionInfo: FfiConverterRustBuffer {
-    typealias SwiftType = [NotificationActionInfo]
-
-    public static func write(_ value: [NotificationActionInfo], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeNotificationActionInfo.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NotificationActionInfo] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [NotificationActionInfo]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeNotificationActionInfo.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypePairing: FfiConverterRustBuffer {
     typealias SwiftType = [Pairing]
 
@@ -8304,31 +7306,6 @@ fileprivate struct FfiConverterSequenceTypeStorageVolume: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeStorageVolume.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeStoredNotification: FfiConverterRustBuffer {
-    typealias SwiftType = [StoredNotification]
-
-    public static func write(_ value: [StoredNotification], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeStoredNotification.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [StoredNotification] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [StoredNotification]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeStoredNotification.read(from: &buf))
         }
         return seq
     }
@@ -8477,16 +7454,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_best_route() != 33841) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_call_action() != 21580) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_cancel_transfer() != 61936) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clear_finished_transfers() != 56205) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_clear_notification_history() != 64420) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clip_auto_sync() != 32146) {
@@ -8576,7 +7547,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_list_dir() != 34360) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_media_key() != 30993) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_media_key() != 5813) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mkdir() != 54244) {
@@ -8595,21 +7566,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan() != 47929) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_action() != 12927) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_dismiss() != 6589) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_filters() != 21860) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_history() != 55980) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_notification_reply() != 35291) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_open_app() != 57845) {
@@ -8679,9 +7635,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_set_clip_auto_sync() != 32774) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_set_notification_allowed() != 376) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_set_setting() != 28970) {
@@ -8774,28 +7727,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_eventlistener_clipboard_received() != 22828) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_notification_posted() != 60744) {
+    if (uniffi_droiddeck_core_checksum_method_eventlistener_link_changed() != 63990) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_notification_removed() != 49425) {
+    if (uniffi_droiddeck_core_checksum_method_eventlistener_paired() != 34159) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_call_event() != 19763) {
+    if (uniffi_droiddeck_core_checksum_method_eventlistener_file_received() != 11458) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_media_changed() != 34561) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_link_changed() != 13364) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_paired() != 10070) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_file_received() != 15720) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_eventlistener_log() != 5104) {
+    if (uniffi_droiddeck_core_checksum_method_eventlistener_log() != 28082) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_display_power() != 63999) {

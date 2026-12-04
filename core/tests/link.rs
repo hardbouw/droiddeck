@@ -69,9 +69,9 @@ fn fake_phone(phone: Identity, trusted_desktop_fp: String, fs: Arc<MemFs>) -> So
                     Some(Body::Hello(_)) => {
                         let hello = pb::Hello { device_id: "phone-1".into(), name: "Fake S25".into(), model: "SM-S938B".into(), android_version: "16".into(), protocol: 1, ..Default::default() };
                         write_frame(&mut s, &pb::Envelope { id: 0, reply_to: first.id, body: Some(Body::Hello(hello)) }).unwrap();
-                        // Send one notification event, then serve requests.
-                        let n = pb::Notification { key: "k1".into(), package: "com.whatsapp".into(), app_name: "WhatsApp".into(), title: "Mom".into(), text: "Hi".into(), ..Default::default() };
-                        write_frame(&mut s, &pb::Envelope { id: 0, reply_to: 0, body: Some(Body::Notification(n)) }).unwrap();
+                        // Send one battery event, then serve requests.
+                        let b = pb::Battery { level: 81, charging: true, temperature_c: 30.0 };
+                        write_frame(&mut s, &pb::Envelope { id: 0, reply_to: 0, body: Some(Body::Battery(b)) }).unwrap();
                         while let Ok(req) = read_frame(&mut s) {
                             let reply = match req.body {
                                 Some(Body::FileRequest(fr)) => {
@@ -153,7 +153,7 @@ fn link_control_and_bulk() {
     .unwrap();
     assert_eq!(conn.hello.name, "Fake S25");
     let ev = erx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(matches!(ev.body, Some(Body::Notification(ref n)) if n.title == "Mom"));
+    assert!(matches!(ev.body, Some(Body::Battery(ref b)) if b.level == 81));
 
     let fs = LinkFs { device_id: "phone-1".into(), conn: conn.clone(), identity: desktop.clone() };
     let list = fs.list("/storage/emulated/0/Download").unwrap();

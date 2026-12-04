@@ -1,13 +1,11 @@
 //! The window's pages: Devices (Gtk.ColumnView + Adw.Dialog details), Files,
-//! Clipboard, Photos, Notifications, Apps, Transfers, Folder sync, Settings.
+//! Clipboard, Photos, Apps, Transfers, Folder sync, Settings.
 
 use crate::App;
 use adw::prelude::*;
 use droiddeck_core::device::{DeviceState, Transport};
-use droiddeck_core::ffi::{MediaInfo, PhoneNotification};
 use droiddeck_core::files::FileEntry;
 use droiddeck_core::i18n::tr;
-use droiddeck_core::phone::MediaKey;
 use droiddeck_core::sync::{SyncAction, SyncDirection};
 use droiddeck_core::tracker::DeviceInfo;
 use droiddeck_core::transfers::{TransferInfo, TransferState};
@@ -79,9 +77,6 @@ pub struct Pages {
     files: Rc<FilesPage>,
     clip_list: gtk::ListBox,
     clip_search: gtk::SearchEntry,
-    notif_list: gtk::ListBox,
-    notifs: RefCell<Vec<PhoneNotification>>,
-    now_playing: gtk::Box,
     transfers_list: gtk::ListBox,
     transfers: RefCell<BTreeMap<u64, TransferInfo>>,
     pairing_dialog: RefCell<Option<adw::Dialog>>,
@@ -102,10 +97,6 @@ impl Pages {
 
         stack.add_titled_with_icon(&photos_page(app), Some("photos"), &tr("tab.photos"), "image-x-generic-symbolic");
 
-        let notif_list = gtk::ListBox::new();
-        notif_list.add_css_class("boxed-list");
-        let now_playing = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        stack.add_titled_with_icon(&notifications_page(app, &notif_list, &now_playing), Some("notifications"), &tr("tab.notifications"), "preferences-system-notifications-symbolic");
 
         stack.add_titled_with_icon(&apps_page(app), Some("apps"), &tr("tab.apps"), "view-app-grid-symbolic");
 
@@ -129,9 +120,6 @@ impl Pages {
             files,
             clip_list,
             clip_search,
-            notif_list,
-            notifs: RefCell::new(vec![]),
-            now_playing,
             transfers_list,
             transfers: RefCell::new(BTreeMap::new()),
             pairing_dialog: RefCell::new(None),
@@ -239,122 +227,6 @@ impl Pages {
                 row.add_suffix(&b);
             }
             self.clip_list.append(&row);
-        }
-    }
-
-    pub fn notification(&self, app: &Rc<App>, n: PhoneNotification) {
-        {
-            let mut v = self.notifs.borrow_mut();
-            v.retain(|x| !(x.key == n.key && x.device == n.device));
-            v.insert(0, n);
-            v.truncate(200);
-        }
-        self.render_notifs(app);
-    }
-
-    pub fn notification_removed(&self, device: &str, key: &str) {
-        self.notifs.borrow_mut().retain(|x| !(x.key == key && x.device == device));
-        // re-render lazily on next event; remove visible row by name
-        let mut child = self.notif_list.first_child();
-        let name = format!("{device}\u{1f}{key}");
-        while let Some(c) = child {
-            child = c.next_sibling();
-            if c.widget_name() == name {
-                self.notif_list.remove(&c);
-            }
-        }
-    }
-
-    fn render_notifs(&self, app: &Rc<App>) {
-        clear_listbox(&self.notif_list);
-        for n in self.notifs.borrow().iter() {
-            let row = adw::ExpanderRow::builder()
-                .title(glib::markup_escape_text(if n.title.is_empty() { &n.app_name } else { &n.title }).as_str())
-                .subtitle(glib::markup_escape_text(&format!("{} · {} — {}", n.app_name, n.device_name, n.text.chars().take(120).collect::<String>())).as_str())
-                .build();
-            row.set_widget_name(&format!("{}\u{1f}{}", n.device, n.key));
-            let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-            body.set_margin_start(12);
-            body.set_margin_end(12);
-            body.set_margin_top(6);
-            body.set_margin_bottom(6);
-            let text = gtk::Label::new(Some(&n.text));
-            text.set_wrap(true);
-            text.set_xalign(0.0);
-            text.set_selectable(true);
-            body.append(&text);
-            let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            for a in &n.actions {
-                let (dev, key, idx) = (n.device.clone(), n.key.clone(), a.index as i32);
-                if a.is_reply {
-                    let entry = gtk::Entry::builder().placeholder_text(&a.title).hexpand(true).build();
-                    let me = app.clone();
-                    entry.connect_activate(move |e| {
-                        let t = e.text().to_string();
-                        if t.is_empty() {
-                            return;
-                        }
-                        e.set_text("");
-                        let (d, k) = (dev.clone(), key.clone());
-                        me.run("Reply", move |c| c.notification_reply(d, k, idx, t), |me, _| me.toast(&tr("msg.sent")));
-                    });
-                    actions.append(&entry);
-                } else {
-                    let b = button(&a.title);
-                    let me = app.clone();
-                    b.connect_clicked(move |_| {
-                        let (d, k) = (dev.clone(), key.clone());
-                        me.run("Action", move |c| c.notification_action(d, k, idx), |_, _| {});
-                    });
-                    actions.append(&b);
-                }
-            }
-            let dismiss = button(&tr("action.dismiss"));
-            let me = app.clone();
-            let (dev, key) = (n.device.clone(), n.key.clone());
-            dismiss.connect_clicked(move |_| {
-                let (d, k) = (dev.clone(), key.clone());
-                me.run("Dismiss", move |c| c.notification_dismiss(d, k), |_, _| {});
-            });
-            actions.append(&dismiss);
-            body.append(&actions);
-            row.add_row(&body);
-            self.notif_list.append(&row);
-        }
-    }
-
-    pub fn media(&self, app: &Rc<App>, m: MediaInfo) {
-        while let Some(c) = self.now_playing.first_child() {
-            self.now_playing.remove(&c);
-        }
-        if m.title.is_empty() {
-            return;
-        }
-        let l = gtk::Label::new(Some(&format!("{} {} — {} ({})", if m.playing { "▶" } else { "⏸" }, m.title, m.artist, m.app_name)));
-        l.set_hexpand(true);
-        l.set_xalign(0.0);
-        self.now_playing.append(&l);
-        for (icon, key) in [("media-skip-backward-symbolic", MediaKey::Previous), (if m.playing { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" }, MediaKey::PlayPause), ("media-skip-forward-symbolic", MediaKey::Next)] {
-            let b = gtk::Button::from_icon_name(icon);
-            let me = app.clone();
-            let dev = m.device.clone();
-            b.connect_clicked(move |_| {
-                let d = dev.clone();
-                me.run("Media", move |c| c.media_key(d, key), |_, _| {});
-            });
-            self.now_playing.append(&b);
-        }
-        if m.volume_max > 0 {
-            let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, m.volume_max as f64, 1.0);
-            s.set_value(m.volume as f64);
-            s.set_width_request(150);
-            let me = app.clone();
-            let dev = m.device.clone();
-            s.connect_value_changed(move |s| {
-                let (d, v) = (dev.clone(), s.value() as i32);
-                me.run("Volume", move |c| c.set_volume(d, v), |_, _| {});
-            });
-            self.now_playing.append(&s);
         }
     }
 
@@ -1200,50 +1072,6 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
     win.present();
 }
 
-// ---------------- Notifications ----------------
-
-fn notifications_page(app: &Rc<App>, list: &gtk::ListBox, now_playing: &gtk::Box) -> gtk::Widget {
-    let b = page_box();
-    b.append(now_playing);
-    let hint = gtk::Label::new(Some("Live notifications need the DroidDeck companion app on the phone with notification access."));
-    hint.add_css_class("dim-label");
-    hint.set_xalign(0.0);
-    b.append(&hint);
-    b.append(&scrolled(list));
-    let bar = toolbar();
-    let hist = button("History…");
-    let me = app.clone();
-    hist.connect_clicked(move |_| {
-        let l = gtk::ListBox::new();
-        l.add_css_class("boxed-list");
-        for n in me.core.notification_history(500) {
-            l.append(&adw::ActionRow::builder().title(glib::markup_escape_text(&format!("{} — {}", n.app_name, n.title)).as_str()).subtitle(glib::markup_escape_text(&format!("{} · {}", fmt_time(n.ts), n.text)).as_str()).build());
-        }
-        let d = adw::Dialog::builder().title("History").child(&scrolled(&l)).content_width(560).content_height(600).build();
-        d.present(me.window.borrow().as_ref());
-    });
-    let filters = button("Filters…");
-    let me = app.clone();
-    filters.connect_clicked(move |_| {
-        let l = gtk::ListBox::new();
-        l.add_css_class("boxed-list");
-        for f in me.core.notification_filters() {
-            let row = adw::SwitchRow::builder().title(glib::markup_escape_text(if f.app_name.is_empty() { &f.package } else { &f.app_name }).as_str()).subtitle(&f.package).active(f.allowed).build();
-            let (core, pkg) = (me.core.clone(), f.package.clone());
-            row.connect_active_notify(move |r| {
-                let _ = core.set_notification_allowed(pkg.clone(), r.is_active());
-            });
-            l.append(&row);
-        }
-        let d = adw::Dialog::builder().title("Filters").child(&scrolled(&l)).content_width(480).content_height(600).build();
-        d.present(me.window.borrow().as_ref());
-    });
-    bar.append(&hist);
-    bar.append(&filters);
-    b.append(&bar);
-    b.upcast()
-}
-
 // ---------------- Apps ----------------
 
 fn apps_page(app: &Rc<App>) -> gtk::Widget {
@@ -1310,9 +1138,14 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
                 let un = gtk::Button::with_label(&tr("action.uninstall"));
                 un.add_css_class("destructive-action");
                 un.set_valign(gtk::Align::Center);
-                let (me2, s3, pkg) = (me.clone(), s.clone(), a.package.clone());
+                // DroidDeck itself can't be removed from here: that would wipe every pairing.
+                un.set_visible(a.package != droiddeck_core::link::manager::COMPANION_PACKAGE);
+                let (me2, s3, pkg, label) = (me.clone(), s.clone(), a.package.clone(), if a.label.is_empty() { a.package.clone() } else { a.label.clone() });
                 un.connect_clicked(move |_| {
-                    let d = adw::AlertDialog::builder().heading(format!("{} {pkg}?", tr("action.uninstall"))).build();
+                    let d = adw::AlertDialog::builder()
+                        .heading(format!("{} {label}?", tr("action.uninstall")))
+                        .body(format!("{pkg} is removed for the phone's main user only, together with its data."))
+                        .build();
                     d.add_responses(&[("cancel", &tr("action.cancel")), ("un", &tr("action.uninstall"))]);
                     d.set_response_appearance("un", adw::ResponseAppearance::Destructive);
                     let (me3, s, p) = (me2.clone(), s3.clone(), pkg.clone());
@@ -1697,12 +1530,6 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     let me = app.clone();
     clip.connect_active_notify(move |r| me.core.set_clip_auto_sync(r.is_active()));
     general.add(&clip);
-    let hist = adw::SwitchRow::builder().title(tr("label.notif_history")).active(app.core.get_setting("notif_history".into()).as_deref() != Some("0")).build();
-    let me = app.clone();
-    hist.connect_active_notify(move |r| {
-        let _ = me.core.set_setting("notif_history".into(), if r.is_active() { "1".into() } else { "0".into() });
-    });
-    general.add(&hist);
     page.add(&general);
 
     let link = adw::PreferencesGroup::builder().title(tr("label.link")).description(format!("This computer: {}", app.core.desktop_fingerprint())).build();
@@ -1800,7 +1627,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
             .application_icon("za.co.hbit.droiddeck")
             .version(env!("CARGO_PKG_VERSION"))
             .developer_name("Hardus")
-            .comments("Your Android phone on this computer: files, clipboard, notifications, calls, media, mirroring, remote control and webcam. Everything stays on your network.")
+            .comments("Your Android phone on this computer: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network.")
             .license("Personal use. Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).")
             .debug_info(me.core.diagnostics_report())
             .build();

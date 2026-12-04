@@ -2,14 +2,14 @@
 
 Personal Android ↔ desktop link app for Hardus's own devices: MacBook Air M5, Fedora desktop (GNOME on Wayland) and Galaxy S25 Ultra.
 
-It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, notifications, mirroring and more). There are no app stores, accounts, cloud services, update servers or auto-updates. Everything stays on USB or the local network.
+It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, mirroring, photos, apps and more). There are no app stores, accounts, cloud services, update servers or auto-updates. Everything stays on USB or the local network.
 
 ## Status
 
 Phases 0–5 are built. Verification status:
 - Rust core: 59 tests pass.
 - Mac app: builds and runs.
-- Companion APK: builds. An end-to-end suite of 34 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, notifications, Wi-Fi files, contacts, app names and icons, Wi-Fi mirroring and remote control).
+- Companion APK: builds. An end-to-end suite of 34 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, Wi-Fi files, contacts, app names and icons, Wi-Fi mirroring and remote control).
 - Fedora app: compiles; not yet run on Fedora.
 - Not yet tested on the physical S25 Ultra.
 

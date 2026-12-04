@@ -4,7 +4,6 @@
 "tab.files" = "Lêers";
 "tab.clipboard" = "Knipbord";
 "tab.photos" = "Foto's";
-"tab.notifications" = "Kennisgewings";
 "tab.apps" = "Programme";
 "tab.transfers" = "Oordragte";
 "tab.sync" = "Vouer-sinkronisering";
@@ -50,11 +49,6 @@
 "action.resend" = "Stuur na foon";
 "action.copy" = "Kopieer";
 "action.clear" = "Maak skoon";
-"action.reply" = "Antwoord";
-"action.dismiss" = "Verwerp";
-"action.answer" = "Antwoord";
-"action.decline" = "Weier";
-"action.silence" = "Stilmaak";
 "action.export" = "Voer uit…";
 "action.uninstall" = "Deïnstalleer";
 "action.backup" = "Rugsteun APK";
@@ -72,8 +66,6 @@
 "label.disconnected" = "nie gekoppel nie";
 "label.language" = "Taal";
 "label.clip_auto" = "Sinkroniseer knipbord outomaties";
-"label.notif_history" = "Hou kennisgewinggeskiedenis";
-"label.now_playing" = "Speel tans";
 "label.volume" = "Volume";
 "label.review_deletes" = "Skrappings het jou goedkeuring nodig";
 "label.drop_apk" = "Sleep 'n APK hierheen om dit te installeer of op te dateer";

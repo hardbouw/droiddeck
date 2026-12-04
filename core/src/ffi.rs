@@ -5,7 +5,7 @@
 use crate::adb::{AdbClient, AdbServer, DROIDDECK_ADB_PORT};
 use crate::apps::{self, AppInfo};
 use crate::clipboard::{ClipboardService, PhoneClip};
-use crate::db::{self, ClipEntry, Db, Pairing, StoredNotification, TransferLogEntry};
+use crate::db::{self, ClipEntry, Db, Pairing, TransferLogEntry};
 use crate::device::{self, DeviceState, StorageVolume, Transport};
 use crate::error::{CoreError, Result};
 use crate::files::{basename, AdbFs, FileEntry, PhoneFs};
@@ -28,72 +28,6 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 // ---------------- exported records ----------------
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct NotificationActionInfo {
-    pub index: u32,
-    pub title: String,
-    pub is_reply: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct PhoneNotification {
-    /// adb serial, or `link:<id>` for Wi-Fi-only devices
-    pub device: String,
-    pub device_name: String,
-    pub key: String,
-    pub package: String,
-    pub app_name: String,
-    pub title: String,
-    pub text: String,
-    pub sub_text: String,
-    pub posted_at: i64,
-    pub icon_png: Vec<u8>,
-    pub actions: Vec<NotificationActionInfo>,
-    pub category: String,
-    pub ongoing: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum CallState {
-    Ringing,
-    Active,
-    Ended,
-    Unknown,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum CallActionKind {
-    Answer,
-    Decline,
-    Silence,
-    HangUp,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct CallInfo {
-    pub device: String,
-    pub key: String,
-    pub state: CallState,
-    pub caller: String,
-    pub number: String,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct MediaInfo {
-    pub device: String,
-    pub package: String,
-    pub app_name: String,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub playing: bool,
-    pub duration_ms: i64,
-    pub position_ms: i64,
-    pub art_png: Vec<u8>,
-    pub volume: i32,
-    pub volume_max: i32,
-}
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ContactInfo {
@@ -137,13 +71,6 @@ pub struct SyncPairInfo {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct NotifFilter {
-    pub package: String,
-    pub app_name: String,
-    pub allowed: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
 pub struct EditSession {
     pub device: String,
     pub remote_path: String,
@@ -166,10 +93,6 @@ pub trait EventListener: Send + Sync {
     fn transfer_updated(&self, transfer: TransferInfo);
     /// A clip arrived from a phone. If auto-sync is on the UI should put it on the desktop clipboard.
     fn clipboard_received(&self, entry: ClipEntry);
-    fn notification_posted(&self, notification: PhoneNotification);
-    fn notification_removed(&self, device: String, key: String);
-    fn call_event(&self, call: CallInfo);
-    fn media_changed(&self, media: MediaInfo);
     fn link_changed(&self, device: String, connected: bool, detail: String);
     fn paired(&self, pairing: Pairing);
     fn file_received(&self, path: String, from_device: String);
@@ -611,62 +534,6 @@ impl Inner {
                     }
                 }
             }
-            Body::Notification(n) => {
-                if !self.db.notif_allowed(&n.package, &n.app_name) {
-                    return;
-                }
-                if self.setting_bool("notif_history", true) && !n.ongoing {
-                    let _ = self.db.add_notification(&StoredNotification {
-                        id: 0,
-                        ts: db::now(),
-                        device: self.device_name(&serial),
-                        key: n.key.clone(),
-                        package: n.package.clone(),
-                        app_name: n.app_name.clone(),
-                        title: n.title.clone(),
-                        text: n.text.clone(),
-                    });
-                }
-                self.listener.notification_posted(PhoneNotification {
-                    device: serial.clone(),
-                    device_name: self.device_name(&serial),
-                    key: n.key,
-                    package: n.package,
-                    app_name: n.app_name,
-                    title: n.title,
-                    text: n.text,
-                    sub_text: n.sub_text,
-                    posted_at: n.posted_at,
-                    icon_png: n.icon_png,
-                    actions: n.actions.into_iter().map(|a| NotificationActionInfo { index: a.index, title: a.title, is_reply: a.is_reply }).collect(),
-                    category: n.category,
-                    ongoing: n.ongoing,
-                });
-            }
-            Body::NotificationRemoved(r) => self.listener.notification_removed(serial, r.key),
-            Body::Call(c) => {
-                let state = match pb::call_event::State::try_from(c.state).unwrap_or(pb::call_event::State::Unknown) {
-                    pb::call_event::State::Ringing => CallState::Ringing,
-                    pb::call_event::State::Active => CallState::Active,
-                    pb::call_event::State::Ended => CallState::Ended,
-                    pb::call_event::State::Unknown => CallState::Unknown,
-                };
-                self.listener.call_event(CallInfo { device: serial, key: c.key, state, caller: c.caller, number: c.number });
-            }
-            Body::Media(m) => self.listener.media_changed(MediaInfo {
-                device: serial,
-                package: m.package,
-                app_name: m.app_name,
-                title: m.title,
-                artist: m.artist,
-                album: m.album,
-                playing: m.playing,
-                duration_ms: m.duration_ms,
-                position_ms: m.position_ms,
-                art_png: m.art_png,
-                volume: m.volume,
-                volume_max: m.volume_max,
-            }),
             Body::Battery(b) => {
                 if let Some(t) = self.tracker() {
                     t.update(&serial, |d| {
@@ -1398,6 +1265,9 @@ impl DroidDeck {
     }
 
     pub fn uninstall_app(&self, serial: String, package: String) -> std::result::Result<(), CoreError> {
+        if package == crate::link::manager::COMPANION_PACKAGE {
+            return Err(CoreError::unsupported("DroidDeck can't uninstall its own phone app: that would delete the phone's key and every pairing"));
+        }
         let serial = self.inner.best(&serial);
         apps::uninstall(&self.inner.adb, &serial, &package)
     }
@@ -1441,21 +1311,9 @@ impl DroidDeck {
 
     // ---------- quick controls ----------
 
-    /// Media key: via the companion (targets the active media session) or adb key events.
+    /// Media and volume keys: volume via the companion when linked, otherwise adb key events.
     pub fn media_key(&self, serial: String, key: MediaKey) -> std::result::Result<(), CoreError> {
         let serial = self.inner.best(&serial);
-        let kind = match key {
-            MediaKey::PlayPause => Some(pb::media_command::Kind::PlayPause),
-            MediaKey::Next => Some(pb::media_command::Kind::Next),
-            MediaKey::Previous => Some(pb::media_command::Kind::Previous),
-            MediaKey::Stop => Some(pb::media_command::Kind::Stop),
-            _ => None,
-        };
-        if let Some(k) = kind {
-            if self.inner.link_send(&serial, Body::MediaCommand(pb::MediaCommand { kind: k as i32, package: String::new() })).is_ok() {
-                return Ok(());
-            }
-        }
         if matches!(key, MediaKey::VolumeUp | MediaKey::VolumeDown | MediaKey::Mute) {
             let (delta, mute) = match key {
                 MediaKey::VolumeUp => (1, false),
@@ -1651,45 +1509,7 @@ impl DroidDeck {
         tls::short_fingerprint(&self.inner.identity.fingerprint())
     }
 
-    // ---------- notifications, calls, media, contacts ----------
-
-    pub fn notification_reply(&self, device: String, key: String, action_index: i32, text: String) -> std::result::Result<(), CoreError> {
-        self.inner.link_send(&device, Body::NotificationAction(pb::NotificationAction { key, action_index, reply_text: text, dismiss: false }))
-    }
-
-    pub fn notification_action(&self, device: String, key: String, action_index: i32) -> std::result::Result<(), CoreError> {
-        self.inner.link_send(&device, Body::NotificationAction(pb::NotificationAction { key, action_index, reply_text: String::new(), dismiss: false }))
-    }
-
-    pub fn notification_dismiss(&self, device: String, key: String) -> std::result::Result<(), CoreError> {
-        self.inner.link_send(&device, Body::NotificationAction(pb::NotificationAction { key, action_index: -1, reply_text: String::new(), dismiss: true }))
-    }
-
-    pub fn call_action(&self, device: String, key: String, kind: CallActionKind) -> std::result::Result<(), CoreError> {
-        let k = match kind {
-            CallActionKind::Answer => pb::call_action::Kind::Answer,
-            CallActionKind::Decline => pb::call_action::Kind::Decline,
-            CallActionKind::Silence => pb::call_action::Kind::Silence,
-            CallActionKind::HangUp => pb::call_action::Kind::HangUp,
-        };
-        self.inner.link_send(&device, Body::CallAction(pb::CallAction { key, kind: k as i32 }))
-    }
-
-    pub fn notification_history(&self, limit: u32) -> Vec<StoredNotification> {
-        self.inner.db.notifications(limit).unwrap_or_default()
-    }
-
-    pub fn clear_notification_history(&self) -> std::result::Result<(), CoreError> {
-        self.inner.db.clear_notifications()
-    }
-
-    pub fn notification_filters(&self) -> Vec<NotifFilter> {
-        self.inner.db.notif_filters().unwrap_or_default().into_iter().map(|(package, app_name, allowed)| NotifFilter { package, app_name, allowed }).collect()
-    }
-
-    pub fn set_notification_allowed(&self, package: String, allowed: bool) -> std::result::Result<(), CoreError> {
-        self.inner.db.set_notif_allowed(&package, allowed)
-    }
+    // ---------- contacts ----------
 
     pub fn contacts(&self, serial: String) -> std::result::Result<Vec<ContactInfo>, CoreError> {
         let r = self.inner.link_request(&serial, Body::ContactsRequest(pb::ContactsRequest {}), Duration::from_secs(60))?;

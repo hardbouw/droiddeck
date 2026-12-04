@@ -18,10 +18,6 @@ final class CoreListener: EventListener, @unchecked Sendable {
     func devicesChanged(devices: [DeviceInfo]) { main { $0.setDevices(devices) } }
     func transferUpdated(transfer: TransferInfo) { main { $0.updateTransfer(transfer) } }
     func clipboardReceived(entry: ClipEntry) { main { $0.receivedClip(entry) } }
-    func notificationPosted(notification: PhoneNotification) { main { $0.posted(notification) } }
-    func notificationRemoved(device: String, key: String) { main { $0.removed(device: device, key: key) } }
-    func callEvent(call: CallInfo) { main { $0.call(call) } }
-    func mediaChanged(media: MediaInfo) { main { $0.media[media.device] = media } }
     func linkChanged(device: String, connected: Bool, detail: String) {
         main { $0.linkChanged(device: device, connected: connected, detail: detail) }
     }
@@ -31,7 +27,7 @@ final class CoreListener: EventListener, @unchecked Sendable {
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
-    case devices, files, clipboard, photos, notifications, apps, phoneApps, transfers, sync, contacts, mirror, webcam, speedTest, settings
+    case devices, files, clipboard, photos, apps, phoneApps, transfers, sync, contacts, mirror, webcam, speedTest, settings
     var id: String { rawValue }
     var titleKey: LocalizedStringKey {
         switch self {
@@ -39,7 +35,6 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .files: return "tab.files"
         case .clipboard: return "tab.clipboard"
         case .photos: return "tab.photos"
-        case .notifications: return "tab.notifications"
         case .apps: return "tab.apps"
         case .transfers: return "tab.transfers"
         case .sync: return "tab.sync"
@@ -57,7 +52,6 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .clipboard: return "doc.on.clipboard"
         case .photos: return "photo.on.rectangle"
-        case .notifications: return "bell"
         case .apps: return "square.grid.2x2"
         case .transfers: return "arrow.up.arrow.down"
         case .sync: return "arrow.triangle.2.circlepath"
@@ -83,9 +77,6 @@ final class AppModel: ObservableObject {
     @Published var selectedSerial: String? = nil
     @Published var transfers: [UInt64: TransferInfo] = [:]
     @Published var clips: [ClipEntry] = []
-    @Published var notifications: [PhoneNotification] = []
-    @Published var calls: [String: CallInfo] = [:]
-    @Published var media: [String: MediaInfo] = [:]
     @Published var log: [String] = []
     @Published var toast: String? = nil
     @Published var section: NavSection = .devices
@@ -117,7 +108,7 @@ final class AppModel: ObservableObject {
         }
         clips = core.clipboardHistory(query: "", limit: 200)
         startPasteboardWatcher()
-        notifier.setUp(model: self)
+        notifier.setUp()
         HotKeys.shared.register(model: self)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -209,28 +200,6 @@ final class AppModel: ObservableObject {
             pb.setString(e.text, forType: .string)
         }
         pasteboardCount = pb.changeCount
-    }
-
-    func posted(_ n: PhoneNotification) {
-        notifications.removeAll { $0.key == n.key && $0.device == n.device }
-        notifications.insert(n, at: 0)
-        if notifications.count > 300 { notifications.removeLast() }
-        if !n.ongoing { notifier.show(n) }
-    }
-
-    func removed(device: String, key: String) {
-        notifications.removeAll { $0.key == key && $0.device == device }
-        notifier.remove(device: device, key: key)
-    }
-
-    func call(_ c: CallInfo) {
-        if c.state == .ended {
-            calls[c.device] = nil
-            notifier.removeCall(c)
-        } else {
-            calls[c.device] = c
-            if c.state == .ringing { notifier.showCall(c) }
-        }
     }
 
     func linkChanged(device: String, connected: Bool, detail: String) {
@@ -369,11 +338,7 @@ extension AppInfo: Identifiable {
 extension PhotoItem: Identifiable {
     public var id: String { path }
 }
-extension PhoneNotification: Identifiable {
-    public var id: String { device + "|" + key }
-}
 extension SyncPairInfo: Identifiable {}
-extension StoredNotification: Identifiable {}
 extension Pairing: Identifiable {
     public var id: String { deviceId }
 }

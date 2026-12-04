@@ -2,8 +2,7 @@
 
 A Kotlin app for the phone. It adds live features on top of plain adb:
 - a TLS 1.3 link server on port 47100, advertised as `_droiddeck._tcp`, that only accepts paired (certificate-pinned) desktops
-- notification mirroring with replies, actions and dismiss, plus call alerts (answer, decline, silence)
-- now playing and media controls, volume
+- volume (phone notifications, call alerts and now playing were removed on 2026-12-04)
 - contacts list and vCard export
 - Wi-Fi file access (needs *All files access*)
 - clipboard both ways: share sheet and Quick Settings tile (background reading needs adb, through the desktop's clipboard helper)
@@ -15,7 +14,7 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | Path | What |
 | --- | --- |
 | `app/src/main/java/za/co/hbit/droiddeck/LinkService.kt` | Foreground service: TLS server, NSD, request dispatch, file ops, contacts, bulk transfers |
-| `…/NotificationService.kt` | NotificationListenerService: notifications, calls, media sessions |
+| `…/Icons.kt` | App icons as PNGs for the app list |
 | `…/Activities.kt` | Setup screen (Compose), pairing, QR scanner (CameraX + ML Kit), share target, clipboard reader, QS tile |
 | `…/DroidDeckApp.kt` | App class, find-my-phone |
 | `…/RemoteControl.kt` | Accessibility service (remote taps, typing, buttons) and Wi-Fi screen mirroring (MediaProjection → H.264) |

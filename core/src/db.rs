@@ -1,4 +1,4 @@
-//! Local SQLite store: pairings, clipboard + notification history, transfer log, settings.
+//! Local SQLite store: pairings, clipboard history, transfer log, settings.
 //! One database per desktop, under the OS data dir. Nothing leaves the machine.
 
 use crate::error::Result;
@@ -106,21 +106,9 @@ CREATE TABLE IF NOT EXISTS transfers (
   error TEXT NOT NULL DEFAULT '',
   duration_ms INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,
-  device TEXT NOT NULL,
-  key TEXT NOT NULL,
-  package TEXT NOT NULL,
-  app_name TEXT NOT NULL,
-  title TEXT NOT NULL,
-  text TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS notif_filters (
-  package TEXT PRIMARY KEY,
-  app_name TEXT NOT NULL DEFAULT '',
-  allowed INTEGER NOT NULL DEFAULT 1
-);
+-- Notification mirroring was removed on 2026-12-04; drop its stored history.
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS notif_filters;
 CREATE TABLE IF NOT EXISTS pairings (
   device_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -154,6 +142,7 @@ CREATE TABLE IF NOT EXISTS sync_pairs (
   direction TEXT NOT NULL,
   auto INTEGER NOT NULL DEFAULT 0
 );
+DELETE FROM settings WHERE key='notif_history';
 "#;
 
 impl Db {
@@ -298,70 +287,6 @@ impl Db {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    // ---- notifications ----
-    pub fn add_notification(&self, n: &StoredNotification) -> Result<()> {
-        let c = self.conn.lock().unwrap();
-        c.execute(
-            "INSERT INTO notifications(ts,device,key,package,app_name,title,text) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            params![n.ts, n.device, n.key, n.package, n.app_name, n.title, n.text],
-        )?;
-        c.execute("DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT 2000)", [])?;
-        Ok(())
-    }
-
-    pub fn notifications(&self, limit: u32) -> Result<Vec<StoredNotification>> {
-        let c = self.conn.lock().unwrap();
-        let mut st = c.prepare("SELECT id,ts,device,key,package,app_name,title,text FROM notifications ORDER BY id DESC LIMIT ?1")?;
-        let rows = st.query_map([limit], |r| {
-            Ok(StoredNotification {
-                id: r.get(0)?,
-                ts: r.get(1)?,
-                device: r.get(2)?,
-                key: r.get(3)?,
-                package: r.get(4)?,
-                app_name: r.get(5)?,
-                title: r.get(6)?,
-                text: r.get(7)?,
-            })
-        })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
-    }
-
-    pub fn clear_notifications(&self) -> Result<()> {
-        self.conn.lock().unwrap().execute("DELETE FROM notifications", [])?;
-        Ok(())
-    }
-
-    /// Returns whether notifications from `package` should be shown. Unknown
-    /// packages are recorded (allowed) so they appear in the filter list.
-    pub fn notif_allowed(&self, package: &str, app_name: &str) -> bool {
-        let c = self.conn.lock().unwrap();
-        let r: Option<i64> = c.query_row("SELECT allowed FROM notif_filters WHERE package=?1", [package], |r| r.get(0)).optional().ok().flatten();
-        match r {
-            Some(a) => a != 0,
-            None => {
-                let _ = c.execute("INSERT OR IGNORE INTO notif_filters(package,app_name,allowed) VALUES(?1,?2,1)", params![package, app_name]);
-                true
-            }
-        }
-    }
-
-    pub fn set_notif_allowed(&self, package: &str, allowed: bool) -> Result<()> {
-        let c = self.conn.lock().unwrap();
-        c.execute(
-            "INSERT INTO notif_filters(package,allowed) VALUES(?1,?2) ON CONFLICT(package) DO UPDATE SET allowed=excluded.allowed",
-            params![package, allowed as i64],
-        )?;
-        Ok(())
-    }
-
-    pub fn notif_filters(&self) -> Result<Vec<(String, String, bool)>> {
-        let c = self.conn.lock().unwrap();
-        let mut st = c.prepare("SELECT package,app_name,allowed FROM notif_filters ORDER BY app_name, package")?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
-    }
-
     // ---- pairings ----
     pub fn save_pairing(&self, p: &Pairing) -> Result<()> {
         let c = self.conn.lock().unwrap();
@@ -477,15 +402,12 @@ mod tests {
     }
 
     #[test]
-    fn settings_and_filters() {
+    fn settings() {
         let db = Db::open_in_memory().unwrap();
         assert_eq!(db.get_setting("a"), None);
         db.set_setting("a", "1").unwrap();
         db.set_setting("a", "2").unwrap();
         assert_eq!(db.get_setting("a").as_deref(), Some("2"));
-        assert!(db.notif_allowed("com.x", "X"));
-        db.set_notif_allowed("com.x", false).unwrap();
-        assert!(!db.notif_allowed("com.x", "X"));
     }
 
     #[test]

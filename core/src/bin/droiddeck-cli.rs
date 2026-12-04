@@ -11,7 +11,6 @@
 //!   droiddeck-cli smoke              start + stop, check port 5038 is released
 
 use droiddeck_core::db::{ClipEntry, Pairing};
-use droiddeck_core::ffi::{CallInfo, MediaInfo, PhoneNotification};
 use droiddeck_core::tracker::DeviceInfo;
 use droiddeck_core::transfers::{TransferInfo, TransferState};
 use droiddeck_core::{DroidDeck, EventListener};
@@ -43,16 +42,6 @@ impl EventListener for Printer {
     }
     fn clipboard_received(&self, e: ClipEntry) {
         println!("clipboard from {}: {:?}", e.device, e.text);
-    }
-    fn notification_posted(&self, n: PhoneNotification) {
-        println!("notification [{}] {}: {}", n.app_name, n.title, n.text);
-    }
-    fn notification_removed(&self, _d: String, _k: String) {}
-    fn call_event(&self, c: CallInfo) {
-        println!("call {:?} {}", c.state, c.caller);
-    }
-    fn media_changed(&self, m: MediaInfo) {
-        println!("media {} – {} playing={}", m.artist, m.title, m.playing);
     }
     fn link_changed(&self, d: String, c: bool, detail: String) {
         println!("link {d} connected={c} {detail}");

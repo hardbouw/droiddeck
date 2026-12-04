@@ -7,8 +7,6 @@
     <string name="channel_events">Messages from desktop</string>
     <string name="service_running">Ready for your desktop</string>
     <string name="service_connected">Connected to %1$s</string>
-    <string name="perm_notifications">Notification access</string>
-    <string name="perm_notifications_desc">Mirror notifications, replies and call alerts on the desktop.</string>
     <string name="perm_files">All files access</string>
     <string name="perm_files_desc">Browse and copy files over Wi-Fi.</string>
     <string name="perm_contacts">Contacts</string>
@@ -17,8 +15,6 @@
     <string name="perm_post_desc">Status and “found my phone” alerts.</string>
     <string name="perm_battery">Never sleep</string>
     <string name="perm_battery_desc">Stop Samsung battery optimisation from killing the link.</string>
-    <string name="perm_restricted">Allow restricted settings</string>
-    <string name="perm_restricted_desc">If notification access is greyed out: App info › ⋮ › Allow restricted settings.</string>
     <string name="grant">Grant</string>
     <string name="granted">Granted</string>
     <string name="scan_qr">Scan desktop QR code</string>
@@ -60,7 +56,7 @@
     <string name="about_device_id">Device ID</string>
     <string name="about_certificate">Phone certificate (SHA-256)</string>
     <string name="about_link">Link</string>
-    <string name="about_text">DroidDeck connects this phone to your Mac and Fedora desktop: files, clipboard, notifications, calls, media, mirroring and remote control. Everything stays on your network; there are no accounts, cloud services or update servers.</string>
+    <string name="about_text">DroidDeck connects this phone to your Mac and Fedora desktop: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network; there are no accounts, cloud services or update servers.</string>
     <string name="about_licences">Personal use. Uses AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) and ML Kit barcode scanning (ML Kit Terms).</string>
     <string name="perm_installs">Install updates</string>
     <string name="perm_installs_desc">Lets DroidDeck install updates sent from the desktop.</string>

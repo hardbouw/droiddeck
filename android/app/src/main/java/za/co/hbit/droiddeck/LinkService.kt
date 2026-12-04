@@ -200,8 +200,6 @@ class LinkService : Service() {
         refreshNotification()
         // Initial state for the new desktop.
         batteryEnvelope()?.let { session.send(it) }
-        NotificationService.instance?.resendAll(session)
-        NotificationService.instance?.resendMedia(session)
         try {
             while (running) {
                 val env = Frames.read(input)
@@ -216,7 +214,6 @@ class LinkService : Service() {
 
     private fun myHello(): Hello {
         val perms = mutableListOf<String>()
-        if (NotificationService.instance != null) perms += "notifications"
         if (android.os.Environment.isExternalStorageManager()) perms += "files"
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) perms += "contacts"
         perms += "mirror"
@@ -261,9 +258,6 @@ class LinkService : Service() {
         when (env.bodyCase) {
             Envelope.BodyCase.PING -> reply(s, env, Envelope.newBuilder().setPong(Pong.newBuilder().setTs(env.ping.ts)))
             Envelope.BodyCase.CLIPBOARD -> setClipboard(env.clipboard.text)
-            Envelope.BodyCase.NOTIFICATION_ACTION -> NotificationService.instance?.performAction(env.notificationAction)
-            Envelope.BodyCase.CALL_ACTION -> NotificationService.instance?.callAction(env.callAction)
-            Envelope.BodyCase.MEDIA_COMMAND -> NotificationService.instance?.mediaCommand(env.mediaCommand)
             Envelope.BodyCase.VOLUME -> volume(env.volume)
             Envelope.BodyCase.CONTACTS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setContactsReply(Contacts.read(this)))
@@ -335,7 +329,6 @@ class LinkService : Service() {
             v.level >= 0 -> am.setStreamVolume(stream, v.level.coerceAtMost(am.getStreamMaxVolume(stream)), AudioManager.FLAG_SHOW_UI)
             else -> am.adjustStreamVolume(stream, if (v.delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
         }
-        NotificationService.instance?.pushMediaState()
     }
 
     private fun phoneCommand(c: PhoneCommand) {

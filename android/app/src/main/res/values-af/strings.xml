@@ -6,8 +6,6 @@
     <string name="channel_events">Boodskappe van rekenaar</string>
     <string name="service_running">Gereed vir jou rekenaar</string>
     <string name="service_connected">Gekoppel aan %1$s</string>
-    <string name="perm_notifications">Kennisgewingtoegang</string>
-    <string name="perm_notifications_desc">Wys kennisgewings, antwoorde en oproepe op die rekenaar.</string>
     <string name="perm_files">Toegang tot alle lêers</string>
     <string name="perm_files_desc">Blaai en kopieer lêers oor Wi-Fi.</string>
     <string name="perm_contacts">Kontakte</string>
@@ -16,8 +14,6 @@
     <string name="perm_post_desc">Status- en “kry my foon”-waarskuwings.</string>
     <string name="perm_battery">Moet nooit slaap nie</string>
     <string name="perm_battery_desc">Keer dat Samsung se batterybesparing die skakel stop.</string>
-    <string name="perm_restricted">Laat beperkte instellings toe</string>
-    <string name="perm_restricted_desc">As kennisgewingtoegang grys is: Toepinligting › ⋮ › Laat beperkte instellings toe.</string>
     <string name="grant">Gee toegang</string>
     <string name="granted">Toegestaan</string>
     <string name="scan_qr">Skandeer rekenaar se QR-kode</string>
@@ -59,7 +55,7 @@
     <string name="about_device_id">Toestel-ID</string>
     <string name="about_certificate">Foonsertifikaat (SHA-256)</string>
     <string name="about_link">Skakel</string>
-    <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, kennisgewings, oproepe, media, spieëling en afstandbeheer. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie.</string>
+    <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, foto\'s, toepassings, spieëling en webkamera. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie.</string>
     <string name="about_licences">Persoonlike gebruik. Gebruik AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) en ML Kit-strepieskodeskandering (ML Kit-bepalings).</string>
     <string name="perm_installs">Installeer opdaterings</string>
     <string name="perm_installs_desc">Laat DroidDeck opdaterings installeer wat van die rekenaar gestuur word.</string>

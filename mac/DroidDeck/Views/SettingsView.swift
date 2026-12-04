@@ -4,7 +4,6 @@ struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var language = "system"
     @State private var clipAuto = true
-    @State private var notifHistory = true
     @State private var pairings: [LinkStatus] = []
     @State private var wifiHost = ""
     @State private var wifiCode = ""
@@ -28,7 +27,6 @@ struct SettingsView: View {
                     model.flash("Restart DroidDeck to apply the language")
                 }
                 Toggle("label.clip_auto", isOn: $clipAuto).onChange(of: clipAuto) { _, v in model.core?.setClipAutoSync(on: v) }
-                Toggle("label.notif_history", isOn: $notifHistory).onChange(of: notifHistory) { _, v in try? model.core?.setSetting(key: "notif_history", value: v ? "1" : "0") }
             }
 
             Section("label.link") {
@@ -116,7 +114,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("DroidDeck").font(.title2.bold())
                         Text("Version \(appVersion)").font(.headline)
-                        Text("Your Android phone on this Mac: files, clipboard, notifications, calls, media, mirroring and remote control. Everything stays on your network.")
+                        Text("Your Android phone on this Mac: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }
@@ -131,7 +129,6 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             clipAuto = model.core?.clipAutoSync() ?? true
-            notifHistory = model.core?.getSetting(key: "notif_history") != "0"
             let l = model.core?.getSetting(key: "language") ?? ""
             language = l.isEmpty ? "system" : l
             reload()

@@ -86,7 +86,9 @@ pub fn install(server: &AdbServer, serial: &str, apk: &Path) -> Result<String> {
 }
 
 pub fn uninstall(adb: &AdbClient, serial: &str, package: &str) -> Result<()> {
-    let out = adb.shell(serial, &format!("pm uninstall {}", shell_quote(package)))?;
+    // `--user current`: without it `pm uninstall` removes the app for every user,
+    // which on Samsung includes the Dual Messenger copy and its data.
+    let out = adb.shell(serial, &format!("pm uninstall --user current {}", shell_quote(package)))?;
     let s = out.stdout_str();
     if s.contains("Success") {
         Ok(())

@@ -261,12 +261,6 @@ struct MenuBarContent: View {
                 Text("\(d.name) — \(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.state.label)")
             }
         }
-        if let m = model.media.values.first, !m.title.isEmpty {
-            Divider()
-            Text("\(m.playing ? "▶︎" : "❚❚") \(m.title) — \(m.artist)")
-            Button(m.playing ? "Pause" : "Play") { model.run("Media", { try $0.mediaKey(serial: m.device, key: .playPause) }) }
-            Button("Next") { model.run("Media", { try $0.mediaKey(serial: m.device, key: .next) }) }
-        }
         Divider()
         Button("action.send_file") { model.sendFilesToPhone() }
         Button("action.clip_push") { model.pushClipboard() }

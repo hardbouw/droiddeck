@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		0512FAAE77CBBD8C02935EC4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 08AC20722BCB910CA03C71A3 /* Assets.xcassets */; };
-		27BE95D9650D7BE62AEE4DEC /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */; };
 		2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */; };
 		3240E17BF0555D969106F54B /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3661F59AF8F4234D31757C11 /* FilesView.swift */; };
 		61BDFB96443AC90EA9B7FB84 /* SpeedTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */; };
@@ -35,7 +34,6 @@
 		35698B6B223866C77A9385DC /* ManageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageViews.swift; sourceTree = "<group>"; };
 		3661F59AF8F4234D31757C11 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
 		388DFB90170676CC42AAD7EE /* DroidDeck.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DroidDeck.entitlements; sourceTree = "<group>"; };
-		39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
 		3EA4003681CFD61747001164 /* DevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesView.swift; sourceTree = "<group>"; };
 		42BFA8B1A24238E410D6241B /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
 		6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidDeckApp.swift; sourceTree = "<group>"; };
@@ -60,7 +58,6 @@
 				3661F59AF8F4234D31757C11 /* FilesView.swift */,
 				35698B6B223866C77A9385DC /* ManageViews.swift */,
 				1F3647B0DA070AC94162F7F3 /* MirrorView.swift */,
-				39FEB9F8FBD3D250F355C674 /* NotificationsView.swift */,
 				7172F88E617B747F5120AD27 /* PhotosView.swift */,
 				D45E75FBB150566D773C5CB9 /* SettingsView.swift */,
 				A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */,
@@ -235,7 +232,6 @@
 				DDBD7B5F2015F9BCDD1937C3 /* HotKeys.swift in Sources */,
 				C2131F656949EF8FCFCF22C1 /* ManageViews.swift in Sources */,
 				68B87B4158E1F195529900FB /* MirrorView.swift in Sources */,
-				27BE95D9650D7BE62AEE4DEC /* NotificationsView.swift in Sources */,
 				834505A15AA5E06D59500B3A /* Notifier.swift in Sources */,
 				894586217E94E390D60C3653 /* PhotosView.swift in Sources */,
 				EA71C672CAFA9EBCF2C21FBD /* SettingsView.swift in Sources */,

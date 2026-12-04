@@ -19,7 +19,7 @@ struct ContentView: View {
                 .padding(20)
                 List(selection: $model.section) {
                     navGroup("Workspace", [.devices, .files, .photos, .clipboard])
-                    navGroup("Phone", [.notifications, .contacts, .apps, .phoneApps])
+                    navGroup("Phone", [.contacts, .apps, .phoneApps])
                     navGroup("Tools", [.mirror, .webcam, .transfers, .sync, .speedTest])
                     navGroup("Preferences", [.settings])
                 }
@@ -35,9 +35,6 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 if let err = model.startError {
                     Text("DroidDeck core failed to start: \(err)").foregroundStyle(.red).padding()
-                }
-                if let call = model.calls.values.first {
-                    CallBanner(call: call)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(model.section.titleKey).font(.system(size: 28, weight: .bold, design: .rounded))
@@ -122,7 +119,6 @@ struct ContentView: View {
         case .files: FilesView()
         case .clipboard: ClipboardView()
         case .photos: PhotosView()
-        case .notifications: NotificationsView()
         case .apps: AppsView()
         case .transfers: TransfersView()
         case .sync: SyncView()
@@ -174,28 +170,6 @@ struct DevicePicker: View {
     }
 }
 
-struct CallBanner: View {
-    @EnvironmentObject var model: AppModel
-    let call: CallInfo
-    var body: some View {
-        HStack {
-            Image(systemName: "phone.fill").foregroundStyle(.green)
-            VStack(alignment: .leading) {
-                Text(call.caller.isEmpty ? "Incoming call" : call.caller).bold()
-                Text(call.number).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("action.answer") { model.run("Answer", { try $0.callAction(device: call.device, key: call.key, kind: .answer) }) }
-                .tint(.green)
-            Button("action.silence") { model.run("Silence", { try $0.callAction(device: call.device, key: call.key, kind: .silence) }) }
-            Button("action.decline", role: .destructive) { model.run("Decline", { try $0.callAction(device: call.device, key: call.key, kind: .decline) }) }
-        }
-        .buttonStyle(.borderedProminent)
-        .padding(10)
-        .background(.green.opacity(0.12))
-    }
-}
-
 struct PairingSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) var dismiss
@@ -228,7 +202,6 @@ extension NavSection {
         case .files: return "Browse, send, and open files across your devices."
         case .photos: return "Your latest moments, on a bigger screen."
         case .clipboard: return "Pick up a thought where you left it."
-        case .notifications: return "Stay in the loop while your phone stays put."
         case .contacts: return "Your people, within reach."
         case .apps: return "Manage the apps installed on your phone."
         case .phoneApps: return "Bring your phone’s apps to your desktop."

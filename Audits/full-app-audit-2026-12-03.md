@@ -336,7 +336,7 @@ and Tailscale adb, text only).
 
 ### NT — Notifications
 
-**NT1 · Request · Remove notification mirroring**
+**NT1 · Request · Remove notification mirroring** — **Fixed** (2026-12-04, D6 b: call alerts and Now Playing went too)
 - Problem: every phone notification pops up on the Mac and Fedora. There is no master switch, only
   per-app filters (`core/src/db.rs:335-365`); the only setting is `notif_history`.
 - What it touches:
@@ -415,7 +415,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 | ID | Sev | Where | Problem | Fix |
 | --- | --- | --- | --- | --- |
 | DV6 | Low | `core/src/ffi.rs:1535-1549` | "Reconnect now" ignores `wifi_addrs.*` and says "No wireless phones found" while the background loop would connect | Share the loop's probing; reset its timer |
-| DV7 | Low (NV) | `NotificationService.kt:209-219` | Now Playing never clears after the music app closes; Play/Next stay in the menu bar | Send an empty `MediaState` when no session is left (matters if D6 keeps media) |
+| DV7 | Low (NV) | `NotificationService.kt:209-219` | Now Playing never clears after the music app closes; Play/Next stay in the menu bar | Send an empty `MediaState` when no session is left (matters if D6 keeps media) **Won't fix (2026-12-04): Now Playing was removed (D6 b)** |
 | DV8 | Low | `core/src/tracker.rs:103-121`; `core/src/ffi.rs:494-503` | A Tailscale adb route ties with LAN, wins on sort order and is never upgraded back to LAN at home | Rank LAN above 100.64.0.0/10; probe LAN while on Tailscale |
 | DV9 | Low | `core/src/tracker.rs:48` | A Wi-Fi row that goes offline says "unplug and plug in again" | Hint per transport |
 | DV10 | Low | `core/src/ffi.rs:581` vs `:593` | Link Connected and Disconnected events use different serials, so a link badge (WP2 item 9) would stick | Remember and reuse the Connected serial |
@@ -424,7 +424,7 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 | DV13 | Low | `Activities.kt:176-181` | Phone Home's "connected" status is a snapshot; it doesn't update while open | Refresh while visible |
 | DV14 | Low | `Activities.kt:205` | Removing a desktop on the phone is one tap, no confirmation | Confirm with the desktop's name |
 | DV15 | Low | `Activities.kt:145-169`, `:182-191` | The missing-permissions count double-counts and includes optional grants; after WP11 the red card stays for ever | Count required permissions only |
-| DV16 | Low (NV) | `NotificationsView.swift:120`, `:152`; `LinkService.kt:324-339` | The volume slider goes stale; the phone never reports hardware volume key changes | `.onChange` on the Mac; a volume receiver on the phone |
+| DV16 | Low (NV) | `NotificationsView.swift:120`, `:152`; `LinkService.kt:324-339` | The volume slider goes stale; the phone never reports hardware volume key changes | `.onChange` on the Mac; a volume receiver on the phone **Won't fix (2026-12-04): Now Playing was removed (D6 b)** |
 | DV17 | Low | `linux/src/pages.rs:474-558` | The Fedora device dialog is a frozen snapshot and lacks Mirror and Volume | Update on `devices_changed`; add both |
 | DV18 | Low | `core/src/ffi.rs:429`, `:491-493` | Turning off "Switch to Wi-Fi automatically" leaves existing Wi-Fi adb routes up | Disconnect the routes DroidDeck opened; say port 5555 stays open until reboot |
 
@@ -454,14 +454,14 @@ shows "disconnected" after a USB → Wi-Fi switch, even after its own Wireless a
 
 ### AP — Apps manager
 
-**AP1 · High · Uninstall removes the app for every user on the phone, including Dual Messenger (NV on Samsung)**
+**AP1 · High · Uninstall removes the app for every user on the phone, including Dual Messenger (NV on Samsung)** — **Fixed** (2026-12-04)
 - Where: `core/src/apps.rs:88-89` (`pm uninstall <pkg>`, no `--user`); install at `:78-80` already uses `--user current` for this reason; dialogs `mac/DroidDeck/Views/ManageViews.swift:59-62`, `linux/src/pages.rs:1314-1323`.
 - Problem: without `--user`, `pm uninstall` removes the app for all users. Uninstalling WhatsApp
   from DroidDeck would also delete the Dual Messenger WhatsApp and its chats. The dialog shows
   only the package name.
 - Fix: `pm uninstall --user current <pkg>`; show the app name in the dialog.
 
-**AP2 · Medium · DroidDeck itself can be uninstalled from the Apps list**
+**AP2 · Medium · DroidDeck itself can be uninstalled from the Apps list** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:1370-1398` (`list_apps` has no filter; `launchable_apps` at `:1742` already hides `COMPANION_PACKAGE`).
 - Problem: uninstalling it wipes the phone's key and every pairing, behind the same one-line
   confirmation.
@@ -599,7 +599,7 @@ stopped, `core/src/speedtest.rs:174-192`) and history doesn't show which phone.
 
 | # | Question | Options |
 | --- | --- | --- |
-| D6 | How much of "notifications" goes? | **(a) Recommended:** remove phone-notification mirroring (pop-ups, tab, history, filters, replies) but keep call alerts and Now Playing; the phone keeps notification access only for those. **(b)** Remove everything that comes from the phone's notification listener, including call alerts and media controls; the phone app no longer asks for notification access. Either way: should DroidDeck's own "Received file" pop-ups also go (shown in the app instead)? |
+| D6 | How much of "notifications" goes? **Decided 2026-12-04: (b) remove all three** (mirroring, call alerts, Now Playing). DroidDeck's own "Received file" pop-ups stay. | **(a) Recommended:** remove phone-notification mirroring (pop-ups, tab, history, filters, replies) but keep call alerts and Now Playing; the phone keeps notification access only for those. **(b)** Remove everything that comes from the phone's notification listener, including call alerts and media controls; the phone app no longer asks for notification access. Either way: should DroidDeck's own "Received file" pop-ups also go (shown in the app instead)? |
 
 Decisions D1–D5 from 2026-11-22 still apply (text-only clipboard, Wi-Fi adb stays on, trim the
 RPM, remove remote control, sign the Mac app).
@@ -665,3 +665,4 @@ uninstall it; verify NV items on the device first). In addition:
 
 | Date | Agent / session | Findings | What was done | How verified | Commit | Still open |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-04 | Claude (fix session) | NT1, AP1, AP2; DV7, DV16, DV28 won't fix | P1. Removed phone-notification mirroring, call alerts and Now Playing everywhere: phone `NotificationService` and its Notification access / restricted-settings rows; proto messages (Envelope tags 21–27 reserved); core exports, callbacks and the `notifications` / `notif_filters` tables (dropped on start, `notif_history` setting deleted); Mac Notifications tab, call banner, menu-bar media block, notification categories; Fedora Notifications page, gio phone notifications and actions; strings and docs. DroidDeck's own pop-ups stay. AP1: `pm uninstall --user current`, dialog names the app and says only the main user's copy goes. AP2: no Uninstall for `za.co.hbit.droiddeck` (UI hidden, core refuses). | `cargo test -p droiddeck-core --locked` (66 passed); Mac `xcodebuild` Release succeeded; `scripts/build-apk.sh` succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not yet tried on the phone. | Remove phone notifications, call alerts and now playing; uninstall for the current user only | Volume control now only via media keys (DV22, P6). |

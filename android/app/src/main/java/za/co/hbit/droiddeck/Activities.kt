@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -142,12 +141,6 @@ private fun MainScreen() {
 }
 
 private fun permissions(ctx: ComponentActivity, ask: (String) -> Unit): List<Perm> = listOf(
-    Perm(R.string.perm_notifications, R.string.perm_notifications_desc, notificationAccess(ctx)) {
-        ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-    },
-    Perm(R.string.perm_restricted, R.string.perm_restricted_desc, notificationAccess(ctx)) {
-        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
-    },
     Perm(R.string.perm_files, R.string.perm_files_desc, Environment.isExternalStorageManager()) {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
     },
@@ -281,12 +274,6 @@ private fun AboutContent() {
 }
 
 private fun granted(ctx: android.content.Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
-
-private fun notificationAccess(ctx: android.content.Context): Boolean {
-    val flat = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
-    val me = ComponentName(ctx, NotificationService::class.java).flattenToString()
-    return flat.split(":").any { it == me }
-}
 
 // ---------------------------------------------------------------- Pairing
 

@@ -40,16 +40,16 @@ Later phases add notifications, message replies, mirroring and remote control, c
 - MTP devices (Kindle, GoPro, Garmin, Quest).
 
 **Phone on the desktop (from LinkMyMac)**
-- Notifications with per-app filters and optional history.
-- Replies from notifications.
+- ~~Notifications with per-app filters and optional history.~~ Removed 2026-12-04 (Hardus: "just bothering me").
+- ~~Replies from notifications.~~ Removed 2026-12-04.
 - Clipboard sync and history.
 - Photos browser and contacts viewer/export.
 - Screen mirroring with remote control.
 
 **New in DroidDeck**
-- Call alerts with answer, decline or silence (audio stays on the phone).
+- ~~Call alerts with answer, decline or silence.~~ Removed 2026-12-04.
 - App manager: install, uninstall, list and back up APKs.
-- Battery, volume and now-playing controls.
+- Battery and volume controls (now playing removed 2026-12-04).
 - Folder sync and auto-import, with a review step before deletes.
 - "Send to phone" from the share sheet or file manager.
 - English and Afrikaans UI.
@@ -72,9 +72,8 @@ All phone logic lives in one Rust core. The Mac UI is SwiftUI calling the core t
 | Webcam | Parked: the Mac camera extension needs a paid Apple account | Free Apple ID chosen |
 | Link protocol | Protobuf over TLS 1.3, certificate pinned at QR pairing; a control stream plus bulk streams | Private; big transfers don't block notifications |
 | Discovery | Bonjour (Mac), Avahi (Fedora), NSD (Android) | No IP addresses to type |
-| Companion | Kotlin foreground service, NotificationListenerService, optional AccessibilityService, MediaStore and Contacts providers | Fewest restricted permissions |
-| Replies and calls | Notification RemoteInput and answer/decline actions | No SMS or call-log permissions needed |
-| Local data | SQLite per desktop: pairings, clipboard and notification history, transfer log | Stays on the device |
+| Companion | Kotlin foreground service (no NotificationListenerService or AccessibilityService since 2026-12), MediaStore and Contacts providers | Fewest restricted permissions |
+| Local data | SQLite per desktop: pairings, clipboard history, transfer log | Stays on the device |
 
 ## Roadmap
 

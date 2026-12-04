@@ -4,11 +4,10 @@
 //!
 //! Uses a throwaway data dir. Exercises: device info, files (push/pull/rename/
 //! duplicate/delete), WebDAV, clipboard helper both ways, APK install, the
-//! companion app (USB pairing, pinned TLS link, notifications, Wi-Fi file API,
+//! companion app (USB pairing, pinned TLS link, Wi-Fi file API,
 //! contacts) and screen mirroring. Prints PASS/FAIL per step.
 
 use droiddeck_core::db::{ClipEntry, Pairing};
-use droiddeck_core::ffi::{CallInfo, MediaInfo, PhoneNotification};
 use droiddeck_core::files::PhoneFs;
 use droiddeck_core::mirror::{MirrorOptions, MirrorSink};
 use droiddeck_core::tracker::DeviceInfo;
@@ -24,7 +23,6 @@ use std::time::{Duration, Instant};
 enum Ev {
     Devices(Vec<DeviceInfo>),
     Clip(ClipEntry),
-    Notif(PhoneNotification),
     Link(String, bool, String),
     Paired(Pairing),
 }
@@ -38,12 +36,6 @@ impl EventListener for L {
     fn clipboard_received(&self, e: ClipEntry) {
         let _ = self.0.lock().unwrap().send(Ev::Clip(e));
     }
-    fn notification_posted(&self, n: PhoneNotification) {
-        let _ = self.0.lock().unwrap().send(Ev::Notif(n));
-    }
-    fn notification_removed(&self, _d: String, _k: String) {}
-    fn call_event(&self, _c: CallInfo) {}
-    fn media_changed(&self, _m: MediaInfo) {}
     fn link_changed(&self, d: String, c: bool, detail: String) {
         let _ = self.0.lock().unwrap().send(Ev::Link(d, c, detail));
     }
@@ -331,7 +323,6 @@ fn main() {
         let pkg = "za.co.hbit.droiddeck";
         let apps = dd.list_apps(serial.clone(), false).unwrap_or_default();
         check("app-list", apps.iter().any(|a| a.package == pkg), format!("{} apps", apps.len()));
-        adb(&serial, &["shell", "cmd", "notification", "allow_listener", &format!("{pkg}/{pkg}.NotificationService")]);
         adb(&serial, &["shell", "appops", "set", "--uid", pkg, "MANAGE_EXTERNAL_STORAGE", "allow"]);
         adb(&serial, &["shell", "pm", "grant", pkg, "android.permission.READ_CONTACTS"]);
         adb(&serial, &["shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"]);
@@ -356,18 +347,6 @@ fn main() {
         let status = dd.link_status();
         check("link-status", status.iter().any(|s| s.connected), format!("{status:?}"));
 
-        adb(&serial, &["shell", "cmd notification post -t 'E2E title' e2etag 'Hello from the phone'"]);
-        let n = wait_for(&rx, 15, |e| match e {
-            Ev::Notif(n) if n.title == "E2E title" => Some(n.clone()),
-            _ => None,
-        });
-        check("notification-forwarded", n.is_some(), n.as_ref().map(|n| format!("{} · {}", n.app_name, n.text)).unwrap_or_default());
-        if let Some(n) = n {
-            let r = dd.notification_dismiss(n.device.clone(), n.key.clone());
-            std::thread::sleep(Duration::from_secs(2));
-            let still = adb(&serial, &["shell", "dumpsys notification --noredact | sed -n '/Notification List:/,/Snoozed/p'"]).contains("Hello from the phone");
-            check("notification-dismiss", r.is_ok() && !still, format!("{r:?}"));
-        }
         while let Ok(ev) = rx.try_recv() {
             if let Ev::Link(d, c, why) = ev {
                 println!("  link event: {d} connected={c} {why}");
@@ -472,7 +451,7 @@ fn main() {
         }
         // Clipboard desktop → phone over the link (the phone sets its clipboard).
         let r = dd.link_status();
-        check("link-permissions", r.iter().any(|s| s.permissions.iter().any(|p| p == "notifications")), format!("{:?}", r.first().map(|s| s.permissions.clone())));
+        check("link-permissions", r.iter().any(|s| s.permissions.iter().any(|p| p == "contacts")), format!("{:?}", r.first().map(|s| s.permissions.clone())));
     }
 
     let _ = dd.delete(serial.clone(), base.into());

@@ -48,7 +48,8 @@ struct AppsView: View {
                     HStack {
                         Button("action.open") { run { try $0.launchApp(serial: $1, package: a.package) } }
                         Button("action.backup") { backup(a) }
-                        if !a.system { Button("action.uninstall", role: .destructive) { confirm = a } }
+                        // DroidDeck itself can't be removed from here: that would wipe every pairing.
+                        if !a.system && a.package != "za.co.hbit.droiddeck" { Button("action.uninstall", role: .destructive) { confirm = a } }
                     }
                     .buttonStyle(.borderless)
                 }
@@ -56,10 +57,12 @@ struct AppsView: View {
             }
         }
         .task(id: model.selectedDevice?.serial) { load() }
-        .confirmationDialog("Uninstall \(confirm?.package ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
+        .confirmationDialog("Uninstall \(confirm.map { $0.label.isEmpty ? $0.package : $0.label } ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button("action.uninstall", role: .destructive) {
                 if let a = confirm { run({ try $0.uninstallApp(serial: $1, package: a.package) }) { load() } }
             }
+        } message: {
+            Text("\(confirm?.package ?? "") is removed for the phone's main user only, together with its data.")
         }
     }
 

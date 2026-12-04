@@ -4,7 +4,6 @@
 "tab.files" = "Files";
 "tab.clipboard" = "Clipboard";
 "tab.photos" = "Photos";
-"tab.notifications" = "Notifications";
 "tab.apps" = "Apps";
 "tab.transfers" = "Transfers";
 "tab.sync" = "Folder sync";
@@ -50,11 +49,6 @@
 "action.resend" = "Send to phone";
 "action.copy" = "Copy";
 "action.clear" = "Clear";
-"action.reply" = "Reply";
-"action.dismiss" = "Dismiss";
-"action.answer" = "Answer";
-"action.decline" = "Decline";
-"action.silence" = "Silence";
 "action.export" = "Export…";
 "action.uninstall" = "Uninstall";
 "action.backup" = "Back up APK";
@@ -72,8 +66,6 @@
 "label.disconnected" = "not connected";
 "label.language" = "Language";
 "label.clip_auto" = "Sync clipboard automatically";
-"label.notif_history" = "Keep notification history";
-"label.now_playing" = "Now playing";
 "label.volume" = "Volume";
 "label.review_deletes" = "Deletions need your approval";
 "label.drop_apk" = "Drop an APK here to install or update it";

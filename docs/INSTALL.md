@@ -9,7 +9,7 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
 3. **USB ⇄ Wi-Fi switching (automatic).** DroidDeck always uses the fastest connection to the phone: USB, then Wi-Fi adb, then the companion link. Each phone appears once in the device list, with "Wi-Fi ready" when a second connection is standing by. While the phone is on USB, DroidDeck turns on adb over Wi-Fi (port 5555) and remembers its Wi-Fi and Tailscale addresses. Unplugging then continues over Wi-Fi within about 10 seconds, and plugging back in moves to USB straight away. Open mirror windows follow the switch: Sharp on USB, Fast on Wi-Fi. The Wi-Fi port stays open until the phone restarts; after a restart, plug it in once. You can turn this off under Settings › Wireless adb.
 4. **Optional: wireless adb.** In DroidDeck, open the device details › *Wireless adb*. Or on the phone, open Developer options › Wireless debugging › *Pair device with pairing code*, then enter the address and code in DroidDeck › Settings › Wireless adb. DroidDeck reconnects after sleep, using the last address and mDNS.
 
-### Companion app (for Wi-Fi, notifications, calls, media, contacts)
+### Companion app (for Wi-Fi, contacts, mirroring without adb)
 
 1. Install the release build: `scripts/build-apk.sh --install`, or drag the APK onto the DroidDeck window. It's signed with the Toolify key. A debug build can't be replaced by a release build (or the other way round): uninstall first, then pair again.
 2. Open **DroidDeck** on the phone once. This starts the link service.
@@ -18,10 +18,9 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
    - **By QR:** desktop › Settings › *Pair companion app…*, then phone › **Scan desktop QR code**.
    - Check that the certificate code shown on the phone matches the desktop's.
 4. Work through the phone's **Setup** list:
-   - **Notification access.** If it's greyed out because the app was sideloaded: App info › ⋮ › **Allow restricted settings**, then try again.
    - **All files access**, for browsing files over Wi-Fi.
    - **Contacts**.
-   - **Show notifications**.
+   - **Show notifications** (DroidDeck's own: received files, find my phone, mirroring prompts).
    - **Never sleep.** Allow the battery optimisation exemption. Also add DroidDeck under Settings › Battery › Background usage limits › *Never sleeping apps*.
 5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. It's view-only. DroidDeck has no Accessibility service (banking apps and Play Protect flag sideloaded apps that have one), so to tap and type on the phone from the desktop, connect over USB or wireless debugging and the desktop uses scrcpy.
 6. Optional: add the **Send clipboard** Quick Settings tile. Phone › Share › **Send to desktop** sends text or files to the desktop. Files land in `~/Downloads/DroidDeck`.
@@ -32,7 +31,7 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 
 1. Build (see BUILD.md) and copy `DroidDeck.app` to `/Applications`. Open it. The icon appears in the menu bar and the main window opens.
 2. If macOS asks whether DroidDeck may access **USB accessories** or the **local network**, choose **Allow**.
-3. Allow notifications when asked. Phone notifications then show up with **Reply**, app actions and **Dismiss**. Calls show **Answer / Decline / Silence**.
+3. Allow notifications when asked. DroidDeck only uses them for its own messages (a file arrived from the phone, errors). Phone notifications, call alerts and now playing were removed on 2026-12-04.
 4. Finder: menu bar › **Open phone in file manager** mounts the phone under Finder › Locations (WebDAV). Drag files both ways, or open a file and save it back. You can also drag files and folders straight out of DroidDeck's Files list onto Finder or the desktop; each is copied from the phone when you drop it.
 5. Clipboard: copying on either side syncs automatically (Settings › *Sync clipboard automatically*). Hotkeys: ⌃⌥⌘C pushes the Mac clipboard to the phone, ⌃⌥⌘V pulls the phone's, ⌃⌥⌘S sends a file.
 6. Send to phone from Finder: right-click a file › Services › **Send to Phone (DroidDeck)**, or › Open With › DroidDeck. APKs are installed; other files go to the phone's `Download/DroidDeck`.
@@ -61,7 +60,7 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
    Then pick the DroidDeck camera device and the front or back camera, and click **Start webcam**. Rotate turns both the preview and what video apps see. The camera and Record buttons save photos to `~/Pictures/DroidDeck` and MP4 videos to `~/Videos/DroidDeck`. Without a loopback device the page still previews, takes photos and records. Double-click a photo in the Photos tab for a full-size gallery. Sound still comes from the computer's microphone. The webcam isn't available on the Mac: it would need a camera extension that the free Apple ID can't sign.
 6. **MTP devices** (Kindle, GoPro, Garmin, Quest) need `libmtp`. Use Settings › *Scan USB for MTP devices*. Android phones should stay in USB debugging mode, because ADB and MTP can't share the USB connection.
 7. **Speed Test** works as on the Mac. The USB link speed comes from `/sys/bus/usb`.
-8. Closing the window keeps DroidDeck running for notifications and clipboard. Quit from the ☰ menu (Ctrl+Q).
+8. Closing the window keeps DroidDeck running for clipboard sync and transfers. Quit from the ☰ menu (Ctrl+Q).
 
 ## Language
 
