@@ -158,6 +158,23 @@ fn logger() -> &'static RingLogger {
 struct EditWatch {
     info: EditSession,
     stop: Arc<AtomicBool>,
+    state: Arc<Mutex<EditState>>,
+}
+
+/// What an edit session last agreed on with the phone (FM8).
+#[derive(Default)]
+struct EditState {
+    /// The phone file's (size, mtime) after the last pull or save.
+    phone: (u64, i64),
+    /// The local copy's (size, mtime) at that moment.
+    local: Option<(u64, i64)>,
+}
+
+/// A read-only copy being fetched for opening (FM7).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct OpenCopy {
+    pub transfer_id: u64,
+    pub local_path: String,
 }
 
 struct Mount {
@@ -279,6 +296,56 @@ impl Inner {
             }
         }
         Err(CoreError::device(format!("{serial} is not connected")))
+    }
+
+    /// Copy or move phone items into `dest` on the phone, with a conflict policy (FM5).
+    fn phone_copy_move(&self, serial: &str, paths: &[String], dest: &str, policy: ConflictPolicy, is_move: bool) -> Result<u32> {
+        use crate::files::{check_move, copy_name, join, normalize, parent, part_name};
+        let fs = self.fs(serial)?;
+        let mut names: std::collections::HashSet<String> = fs.list(dest)?.into_iter().map(|e| e.name.to_lowercase()).collect();
+        let mut n = 0;
+        for p in paths {
+            let name = basename(p);
+            let same_dir = normalize(&parent(p)) == normalize(dest);
+            if is_move && same_dir {
+                continue;
+            }
+            let mut to = join(dest, &name);
+            let exists = names.contains(&name.to_lowercase());
+            let mut replace = false;
+            if exists {
+                match policy {
+                    // A copy into its own folder is a duplicate.
+                    _ if same_dir => to = join(dest, &copy_name(&name, &|c| names.contains(&c.to_lowercase()))),
+                    ConflictPolicy::Skip => continue,
+                    ConflictPolicy::KeepBoth | ConflictPolicy::SkipIdentical => to = join(dest, &copy_name(&name, &|c| names.contains(&c.to_lowercase()))),
+                    ConflictPolicy::Replace => replace = true,
+                }
+            }
+            check_move(p, &to)?;
+            if is_move {
+                if replace {
+                    fs.move_replace(p, &to)?;
+                } else {
+                    fs.rename(p, &to)?;
+                }
+                let _ = fs.media_scan(p);
+            } else if replace {
+                // Copy next to it first; the old item goes only once the copy is complete.
+                let tmp = part_name(&to);
+                fs.copy(p, &tmp)?;
+                if let Err(e) = fs.move_replace(&tmp, &to) {
+                    let _ = fs.delete(&tmp);
+                    return Err(e);
+                }
+            } else {
+                fs.copy(p, &to)?;
+            }
+            let _ = fs.media_scan(&to);
+            names.insert(basename(&to).to_lowercase());
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// Finds the phone's filesystem over its best route each time it is called,
@@ -1010,6 +1077,40 @@ impl DroidDeck {
         self.inner.fs(&serial)?.duplicate(&path)
     }
 
+    /// Copy phone items into another phone folder (FM5). Returns how many were copied.
+    pub fn copy_items(&self, serial: String, paths: Vec<String>, dest_dir: String, policy: ConflictPolicy) -> std::result::Result<u32, CoreError> {
+        self.inner.phone_copy_move(&serial, &paths, &dest_dir, policy, false)
+    }
+
+    /// Move phone items into another phone folder (FM5). Returns how many were moved.
+    pub fn move_items(&self, serial: String, paths: Vec<String>, dest_dir: String, policy: ConflictPolicy) -> std::result::Result<u32, CoreError> {
+        self.inner.phone_copy_move(&serial, &paths, &dest_dir, policy, true)
+    }
+
+    /// The names among `paths` that already exist in phone folder `dest_dir`.
+    pub fn phone_conflicts(&self, serial: String, paths: Vec<String>, dest_dir: String) -> std::result::Result<Vec<String>, CoreError> {
+        let fs = self.inner.fs(&serial)?;
+        let here: std::collections::HashSet<String> = fs.list(&dest_dir)?.into_iter().map(|e| e.name.to_lowercase()).collect();
+        Ok(paths
+            .iter()
+            .filter(|p| crate::files::normalize(&crate::files::parent(p)) != crate::files::normalize(&dest_dir))
+            .map(|p| basename(p))
+            .filter(|n| here.contains(&n.to_lowercase()))
+            .collect())
+    }
+
+    /// Fetch a read-only copy for opening, through the transfer queue (progress,
+    /// Cancel). Open `local_path` when the transfer is Done (FM7).
+    pub fn open_copy(&self, serial: String, remote_path: String) -> std::result::Result<OpenCopy, CoreError> {
+        let fs = self.inner.fs(&serial)?;
+        let key = format!("{serial}|{remote_path}");
+        let dir = self.inner.data_dir.join("open").join(hex::encode(sha2_short(&key)));
+        std::fs::create_dir_all(&dir)?;
+        let local = dir.join(basename(&remote_path));
+        let id = self.inner.transfers.pull_with(fs, Some(self.inner.resolver(&serial)), &remote_path, &dir.to_string_lossy(), ConflictPolicy::Replace);
+        Ok(OpenCopy { transfer_id: id, local_path: local.to_string_lossy().into_owned() })
+    }
+
     pub fn delete(&self, serial: String, path: String) -> std::result::Result<(), CoreError> {
         self.inner.fs(&serial)?.delete(&path)
     }
@@ -1121,8 +1222,33 @@ impl DroidDeck {
             return Err(CoreError::device("can't edit a folder"));
         }
         let key = format!("{serial}|{remote_path}");
-        if let Some(w) = self.inner.edits.lock().unwrap().get(&key) {
-            return Ok(w.info.local_path.clone());
+        let md = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok().map(unix).unwrap_or(0)));
+        let existing = self.inner.edits.lock().unwrap().get(&key).map(|w| (w.info.local_path.clone(), w.state.clone(), w.stop.clone()));
+        if let Some((local, state, stop)) = existing {
+            let st_now = (st.size, st.mtime);
+            let (phone, synced_local) = {
+                let g = state.lock().unwrap();
+                (g.phone, g.local)
+            };
+            if st_now == phone {
+                return Ok(local);
+            }
+            // The phone's file changed since we fetched it (FM8): start again
+            // from the phone's version; unsaved local changes are kept aside.
+            stop.store(true, Ordering::SeqCst);
+            self.inner.edits.lock().unwrap().remove(&key);
+            let local = PathBuf::from(local);
+            if md(&local) != synced_local && local.exists() {
+                let dir = local.parent().map(Path::to_path_buf).unwrap_or_default();
+                let name = basename(&remote_path);
+                let (stem, ext) = match name.rfind('.') {
+                    Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
+                    _ => (name.clone(), String::new()),
+                };
+                let kept = dir.join(format!("{stem} (my changes){ext}"));
+                let _ = std::fs::rename(&local, &kept);
+                log::warn!("{remote_path} changed on the phone; your unsaved copy is at {}", kept.display());
+            }
         }
         let dir = self.inner.data_dir.join("edit").join(hex::encode(sha2_short(&key)));
         std::fs::create_dir_all(&dir)?;
@@ -1131,8 +1257,9 @@ impl DroidDeck {
         fs.read_to(&remote_path, &mut f, &mut |_, _| true)?;
         drop(f);
         let stop = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(Mutex::new(EditState { phone: (st.size, st.mtime), local: md(&local) }));
         let info = EditSession { device: serial.clone(), remote_path: remote_path.clone(), local_path: local.to_string_lossy().into_owned(), uploads: 0, last_error: String::new() };
-        self.inner.edits.lock().unwrap().insert(key.clone(), EditWatch { info: info.clone(), stop: stop.clone() });
+        self.inner.edits.lock().unwrap().insert(key.clone(), EditWatch { info: info.clone(), stop: stop.clone(), state: state.clone() });
         let inner = Arc::clone(&self.inner);
         std::thread::Builder::new().name("dd-edit".into()).spawn(move || {
             let md = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok().map(unix).unwrap_or(0)));
@@ -1143,6 +1270,9 @@ impl DroidDeck {
             let mut next_try = Instant::now();
             while !stop.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(12 * 3600) {
                 std::thread::sleep(Duration::from_millis(800));
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
                 let now = md(&local);
                 if now.is_none() || now == last || Instant::now() < next_try {
                     continue;
@@ -1156,12 +1286,39 @@ impl DroidDeck {
                 let r = inner.fs(&serial).and_then(|fs| {
                     let mut f = std::fs::File::open(&local)?;
                     let size = f.metadata()?.len();
-                    fs.write_from(&remote_path, &mut f, Some(size), db::now(), &mut |_, _| true)?;
-                    let _ = fs.media_scan(&remote_path);
-                    Ok(())
+                    // Never replace a phone file that changed since we fetched it (FM8):
+                    // the save goes next to it instead.
+                    let phone_now = fs.stat(&remote_path)?.map(|e| (e.size, e.mtime));
+                    let expected = state.lock().unwrap().phone;
+                    let target = if phone_now.is_some() && phone_now != Some(expected) {
+                        let dir = crate::files::parent(&remote_path);
+                        let names: std::collections::HashSet<String> = fs.list(&dir).map(|v| v.into_iter().map(|e| e.name).collect()).unwrap_or_default();
+                        let t = crate::files::join(&dir, &crate::files::copy_name(&basename(&remote_path), &|n| names.contains(n)));
+                        log::warn!("{remote_path} changed on the phone; saved your version as {t}");
+                        t
+                    } else {
+                        remote_path.clone()
+                    };
+                    fs.write_from(&target, &mut f, Some(size), db::now(), &mut |_, _| true)?;
+                    let _ = fs.media_scan(&target);
+                    if target == remote_path {
+                        if let Ok(Some(e)) = fs.stat(&remote_path) {
+                            let mut g = state.lock().unwrap();
+                            g.phone = (e.size, e.mtime);
+                            g.local = settled;
+                        }
+                        Ok(())
+                    } else {
+                        Err(CoreError::device(format!("the phone's copy changed; your version was saved as {}", basename(&target))))
+                    }
                 });
                 // Only a save that reached the phone counts as saved (C14).
+                let saved_aside = matches!(&r, Err(e) if e.to_string().contains("was saved as"));
                 match &r {
+                    _ if saved_aside => {
+                        last = settled;
+                        backoff = Duration::ZERO;
+                    }
                     Ok(()) => {
                         last = settled;
                         backoff = Duration::ZERO;
@@ -1185,7 +1342,11 @@ impl DroidDeck {
                     }
                 }
             }
-            inner.edits.lock().unwrap().remove(&key);
+            // Remove our own entry only, not a newer session for the same file.
+            let mut edits = inner.edits.lock().unwrap();
+            if edits.get(&key).map(|w| Arc::ptr_eq(&w.stop, &stop)).unwrap_or(false) {
+                edits.remove(&key);
+            }
         })?;
         Ok(info.local_path)
     }

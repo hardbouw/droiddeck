@@ -411,7 +411,11 @@ object FileOps {
             return
         }
         if (to.exists()) throw java.io.IOException("${to.path} already exists")
-        if (!from.renameTo(to)) throw java.io.IOException("rename failed")
+        if (!from.renameTo(to)) {
+            // Another volume (SD card ↔ internal): copy, then delete the original (FM5).
+            copyKeepingDates(from, to)
+            if (!from.deleteRecursively()) throw java.io.IOException("moved, but could not remove ${from.path}")
+        }
     }
 
     /** Replace `to` with `from` without deleting it first: a file replaces a file

@@ -45,6 +45,11 @@
 "label.search_log" = "Search log";
 "action.clear_log" = "Clear log";
 "action.show_in_folder_local" = "Show in folder";
+"action.cut" = "Cut";
+"action.paste" = "Paste";
+"action.paste_into" = "Paste into folder";
+"action.move_to" = "Move to…";
+"action.copy_to" = "Copy to…";
 "hint.unauthorized" = "Accept the USB debugging prompt on the phone";
 "hint.no_devices" = "Plug in your phone with USB debugging on";
 "action.open" = "Open";

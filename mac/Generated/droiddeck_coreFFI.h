@@ -468,6 +468,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_companion_version(void*_Non
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_contacts(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_COPY_ITEMS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_COPY_ITEMS
+uint32_t uniffi_droiddeck_core_fn_method_droiddeck_copy_items(void*_Nonnull ptr, RustBuffer serial, RustBuffer paths, RustBuffer dest_dir, RustBuffer policy, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DATA_DIR
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_DATA_DIR
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_data_dir(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -593,6 +598,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_mount(void*_Nonnull ptr, Ru
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_mounts(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MOVE_ITEMS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MOVE_ITEMS
+uint32_t uniffi_droiddeck_core_fn_method_droiddeck_move_items(void*_Nonnull ptr, RustBuffer serial, RustBuffer paths, RustBuffer dest_dir, RustBuffer policy, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MTP_AVAILABLE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MTP_AVAILABLE
 int8_t uniffi_droiddeck_core_fn_method_droiddeck_mtp_available(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -608,6 +618,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_mtp_close(void*_Nonnull ptr, Rust
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_COPY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_COPY
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_open_copy(void*_Nonnull ptr, RustBuffer serial, RustBuffer remote_path, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
 void uniffi_droiddeck_core_fn_method_droiddeck_open_url_on_phone(void*_Nonnull ptr, RustBuffer serial, RustBuffer url, RustCallStatus *_Nonnull out_status
@@ -621,6 +636,11 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pair_over_usb(void*_Nonnull
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PAIRINGS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PAIRINGS
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pairings(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHONE_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHONE_CONFLICTS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_phone_conflicts(void*_Nonnull ptr, RustBuffer serial, RustBuffer paths, RustBuffer dest_dir, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PHOTO_ORIGINAL
@@ -1416,6 +1436,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_contacts(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_COPY_ITEMS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_COPY_ITEMS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_copy_items(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DATA_DIR
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_DATA_DIR
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_data_dir(void
@@ -1566,6 +1592,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mounts(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MOVE_ITEMS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MOVE_ITEMS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_move_items(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MTP_AVAILABLE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MTP_AVAILABLE
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mtp_available(void
@@ -1584,6 +1616,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_COPY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_COPY
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_open_copy(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_open_url_on_phone(void
@@ -1599,6 +1637,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pair_over_usb(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PAIRINGS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PAIRINGS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pairings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PHONE_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PHONE_CONFLICTS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_phone_conflicts(void
     
 );
 #endif

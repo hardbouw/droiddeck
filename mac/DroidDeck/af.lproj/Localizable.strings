@@ -45,6 +45,11 @@
 "label.search_log" = "Deursoek log";
 "action.clear_log" = "Maak log skoon";
 "action.show_in_folder_local" = "Wys in vouer";
+"action.cut" = "Knip";
+"action.paste" = "Plak";
+"action.paste_into" = "Plak in vouer";
+"action.move_to" = "Skuif na…";
+"action.copy_to" = "Kopieer na…";
 "hint.unauthorized" = "Aanvaar die USB-ontfoutingsversoek op die foon";
 "hint.no_devices" = "Prop jou foon in met USB-ontfouting aan";
 "action.open" = "Maak oop";

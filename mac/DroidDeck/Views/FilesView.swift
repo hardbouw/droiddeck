@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import QuickLook
 
 struct FilesView: View {
     @EnvironmentObject var model: AppModel
@@ -26,6 +27,19 @@ struct FilesView: View {
     @AppStorage("filesSortKey") private var sortKey = "name"
     @AppStorage("filesSortAscending") private var sortAscending = true
     @State private var sortOrder: [KeyPathComparator<FileEntry>] = []
+    /// Back / forward history (FM9).
+    @State private var back: [String] = []
+    @State private var forward: [String] = []
+    /// Typing a path into the path bar (FM9).
+    @State private var editingPath = false
+    @State private var pathText = ""
+    /// Cut or copied phone items, pasted into another phone folder (FM5).
+    @State private var phoneClip: (paths: [String], cut: Bool)?
+    /// Files being fetched to open, by transfer id (FM7).
+    @State private var pendingOpen: [UInt64: String] = [:]
+    /// Files being fetched for Quick Look, by transfer id.
+    @State private var pendingLook: [UInt64: String] = [:]
+    @State private var previewURL: URL?
 
     /// Rows shown: the folder (filtered, hidden files per the toggle) or the
     /// search results, in the chosen order (FM1).
@@ -81,44 +95,8 @@ struct FilesView: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(.quaternary.opacity(0.4))
             }
-            Table(of: FileEntry.self, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn("col.name", value: \FileEntry.name, comparator: .localizedStandard) { e in
-                    Label(e.name, systemImage: e.isDir ? "folder.fill" : icon(for: e.name))
-                        .foregroundStyle(e.isDir ? Color.accentColor : .primary)
-                }
-                TableColumn("col.size", value: \FileEntry.size) { e in Text(e.isDir ? "—" : formatBytes(e.size)).monospacedDigit() }
-                    .width(90)
-                TableColumn("col.modified", value: \FileEntry.mtime) { e in Text(formatDate(e.mtime)) }
-                    .width(160)
-                TableColumn("col.kind", value: \FileEntry.kind, comparator: .localizedStandard) { e in Text(e.isDir ? "Folder" : e.kind.uppercased()).foregroundStyle(.secondary) }
-                    .width(70)
-                if results != nil {
-                    TableColumn("col.folder", value: \FileEntry.folder, comparator: .localizedStandard) { e in
-                        Text(relative(e.folder)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                    }
-                    .width(min: 80, ideal: 220)
-                }
-            } rows: {
-                ForEach(shown) { e in
-                    // Drag a row to Finder or the desktop: the file is pulled from the phone on drop.
-                    TableRow(e).itemProvider { dragProvider(e) }
-                }
-            }
-            .contextMenu(forSelectionType: String.self) { ids in
-                contextMenu(ids)
-            } primaryAction: { ids in
-                open(ids)
-            }
-            .overlay { if loading { ProgressView() } }
-            .overlay {
-                if dropTargeted {
-                    RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2).padding(4).allowsHitTesting(false)
-                }
-            }
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-                upload(providers)
-                return true
-            }
+            table
+            statusLine
         }
         .task(id: model.selectedDevice?.serial) { await reloadVolumes() }
         .onAppear {
@@ -130,6 +108,17 @@ struct FilesView: View {
                 t.state == .done && old[t.id]?.state != .done && t.direction == .push && FilesView.parent(t.remotePath) == path
             }
             if finished { reload() }
+            // Open or Quick Look files whose copy just arrived (FM7).
+            for (id, local) in pendingOpen {
+                guard let t = new[id], t.state != .queued, t.state != .running else { continue }
+                pendingOpen[id] = nil
+                if t.state == .done { NSWorkspace.shared.open(URL(fileURLWithPath: local)) }
+            }
+            for (id, local) in pendingLook {
+                guard let t = new[id], t.state != .queued, t.state != .running else { continue }
+                pendingLook[id] = nil
+                if t.state == .done { previewURL = URL(fileURLWithPath: local) }
+            }
         }
         .onChange(of: sortOrder) { _, o in
             // Remember the order (FM1).
@@ -160,14 +149,74 @@ struct FilesView: View {
         }
     }
 
+    var table: some View {
+    Table(of: FileEntry.self, selection: $selection, sortOrder: $sortOrder) {
+        TableColumn("col.name", value: \FileEntry.name, comparator: .localizedStandard) { e in
+            Label(e.name, systemImage: e.isDir ? "folder.fill" : icon(for: e.name))
+                .foregroundStyle(e.isDir ? Color.accentColor : .primary)
+        }
+        TableColumn("col.size", value: \FileEntry.size) { e in Text(e.isDir ? "—" : formatBytes(e.size)).monospacedDigit() }
+            .width(90)
+        TableColumn("col.modified", value: \FileEntry.mtime) { e in Text(formatDate(e.mtime)) }
+            .width(160)
+        TableColumn("col.kind", value: \FileEntry.kind, comparator: .localizedStandard) { e in Text(e.isDir ? "Folder" : e.kind.uppercased()).foregroundStyle(.secondary) }
+            .width(70)
+        if results != nil {
+            TableColumn("col.folder", value: \FileEntry.folder, comparator: .localizedStandard) { e in
+                Text(relative(e.folder)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+            }
+            .width(min: 80, ideal: 220)
+        }
+    } rows: {
+        ForEach(shown) { e in
+            // Drag a row to Finder or the desktop: the file is pulled from the phone on drop.
+            if e.isDir {
+                // Drops on a folder row go into that folder (FM6).
+                TableRow(e).itemProvider { dragProvider(e) }
+                    .dropDestination(for: URL.self) { urls in dropOn(e.path, urls) }
+            } else {
+                TableRow(e).itemProvider { dragProvider(e) }
+            }
+        }
+    }
+    .contextMenu(forSelectionType: String.self) { ids in
+        contextMenu(ids)
+    } primaryAction: { ids in
+        open(ids)
+    }
+    .overlay { if loading { ProgressView() } }
+    .overlay {
+        if dropTargeted {
+            RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 2).padding(4).allowsHitTesting(false)
+        }
+    }
+    .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+        upload(providers)
+        return true
+    }
+    .onDeleteCommand { if !selection.isEmpty { confirmDelete = true } }
+    .onKeyPress(.space) {
+        // Quick Look the selected file (FM7).
+        guard selection.count == 1, let e = shown.first(where: { selection.contains($0.path) }), !e.isDir else { return .ignored }
+        quickLook(e)
+        return .handled
+    }
+    .quickLookPreview($previewURL)
+    }
+
     var toolbar: some View {
         HStack(spacing: 8) {
             Picker("", selection: Binding(get: { volumes.first(where: { path.hasPrefix($0.path) })?.path ?? path }, set: { path = $0; reload() })) {
                 ForEach(volumes, id: \.path) { v in Text(v.label).tag(v.path) }
             }
             .frame(width: 200)
-            Button { goUp() } label: { Image(systemName: "chevron.up") }.disabled(isRoot)
-            Text(displayPath).font(.callout.monospaced()).lineLimit(1).truncationMode(.head)
+            Button { goBack() } label: { Image(systemName: "chevron.left") }
+                .disabled(back.isEmpty).keyboardShortcut("[", modifiers: .command)
+            Button { goForward() } label: { Image(systemName: "chevron.right") }
+                .disabled(forward.isEmpty).keyboardShortcut("]", modifiers: .command)
+            Button { goUp() } label: { Image(systemName: "chevron.up") }
+                .disabled(isRoot).keyboardShortcut(.upArrow, modifiers: .command)
+            pathBar
             Spacer()
             TextField("label.filter", text: $filter)
                 .textFieldStyle(.roundedBorder)
@@ -185,6 +234,11 @@ struct FilesView: View {
                 .menuStyle(.borderlessButton).frame(width: 34)
             Button { reload() } label: { Image(systemName: "arrow.clockwise") }.help(Text("action.refresh"))
             Button { newFolder() } label: { Image(systemName: "folder.badge.plus") }.help(Text("action.new_folder"))
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            if let clip = phoneClip {
+                Button { paste(into: path) } label: { Image(systemName: "doc.on.clipboard") }
+                    .help("\(String(localized: "action.paste")) (\(clip.paths.count))")
+            }
             Button { pickUpload() } label: { Image(systemName: "square.and.arrow.up") }.help(Text("action.upload"))
             Button { download(Array(selection)) } label: { Image(systemName: "square.and.arrow.down") }
                 .help(Text("action.download")).disabled(selection.isEmpty)
@@ -231,10 +285,7 @@ struct FilesView: View {
     }
 
     func showInFolder(_ e: FileEntry) {
-        closeSearch()
-        filter = ""
-        path = e.folder
-        reload(select: e.path)
+        go(e.folder, select: e.path)
     }
 
     var displayPath: String {
@@ -291,9 +342,147 @@ struct FilesView: View {
 
     func goUp() {
         let from = path
-        path = (path as NSString).deletingLastPathComponent
+        go((path as NSString).deletingLastPathComponent, select: from)
+    }
+
+    /// Go to a folder, remembering where we were (FM9).
+    func go(_ to: String, select: String? = nil) {
+        guard to != path else { return }
+        back.append(path)
+        forward.removeAll()
+        closeSearch()
         filter = ""
-        reload(select: from)
+        path = to
+        reload(select: select)
+    }
+
+    func goBack() {
+        guard let p = back.popLast() else { return }
+        forward.append(path)
+        let from = path
+        path = p
+        closeSearch()
+        // Coming back up: select the folder we were in.
+        let child = from.hasPrefix(p + "/") ? from.dropFirst(p.count + 1).split(separator: "/").first.map { p + "/" + $0 } : nil
+        reload(select: child)
+    }
+
+    func goForward() {
+        guard let p = forward.popLast() else { return }
+        back.append(path)
+        path = p
+        closeSearch()
+        reload()
+    }
+
+    /// Clickable path segments; click the empty space (or ⌘L) to type a path (FM9).
+    @ViewBuilder var pathBar: some View {
+        if editingPath {
+            TextField("", text: $pathText)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout.monospaced())
+                .frame(minWidth: 220)
+                .onSubmit {
+                    editingPath = false
+                    let t = pathText.trimmingCharacters(in: .whitespaces)
+                    if t.hasPrefix("/") { go(t.count > 1 && t.hasSuffix("/") ? String(t.dropLast()) : t) }
+                }
+                .onExitCommand { editingPath = false }
+        } else {
+            HStack(spacing: 2) {
+                ForEach(Array(crumbs.enumerated()), id: \.offset) { i, c in
+                    if i > 0 { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
+                    Button(c.label) { go(c.path) }.buttonStyle(.borderless).lineLimit(1)
+                }
+                Button { pathText = path; editingPath = true } label: { Image(systemName: "pencil") }
+                    .help("Type a path").keyboardShortcut("l", modifiers: .command)
+            }
+            .font(.callout)
+        }
+    }
+
+    /// (label, path) for each folder from the volume root to here.
+    var crumbs: [(label: String, path: String)] {
+        guard let v = volumes.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }) else { return [(path, path)] }
+        var out = [(v.label, v.path)]
+        var cur = v.path
+        for part in path.dropFirst(v.path.count).split(separator: "/") {
+            cur += "/" + part
+            out.append((String(part), cur))
+        }
+        return out
+    }
+
+    func setClip(_ ids: Set<String>, cut: Bool) {
+        phoneClip = (Array(ids), cut)
+    }
+
+    /// Paste cut or copied phone items into `dir` (FM5).
+    func paste(into dir: String) {
+        guard let clip = phoneClip, let core = model.core, let s = serial else { return }
+        let clashes = (try? core.phoneConflicts(serial: s, paths: clip.paths, destDir: dir)) ?? []
+        guard let policy = FilesView.askConflict(clashes) else { return }
+        let paths = clip.paths, cut = clip.cut
+        model.run(cut ? "Move" : "Copy", { core in
+            cut ? try core.moveItems(serial: s, paths: paths, destDir: dir, policy: policy)
+                : try core.copyItems(serial: s, paths: paths, destDir: dir, policy: policy)
+        }) { _ in
+            if cut { phoneClip = nil }
+            reload()
+        }
+    }
+
+    /// Files dropped on a folder row: from Finder they are uploaded into it; rows
+    /// dragged from this table are moved into it (FM6).
+    func dropOn(_ dir: String, _ urls: [URL]) -> Bool {
+        var phone: [String] = []
+        var local: [URL] = []
+        for u in urls {
+            if let p = FilesView.dragged[u.deletingLastPathComponent().path] { phone.append(p) } else { local.append(u) }
+        }
+        if !phone.isEmpty {
+            phoneClip = (phone, true)
+            paste(into: dir)
+        }
+        if !local.isEmpty {
+            let saved = path
+            path = dir
+            pushURLs(local)
+            path = saved
+        }
+        return true
+    }
+
+    /// Temp folders of rows dragged out of the table → their phone paths.
+    nonisolated(unsafe) static var dragged: [String: String] = [:]
+
+    /// Open: fetch a read-only copy through the queue, then open it (FM7).
+    func openFile(_ e: FileEntry) {
+        guard let s = serial else { return }
+        model.run("Open", { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
+            pendingOpen[c.transferId] = c.localPath
+        }
+    }
+
+    func quickLook(_ e: FileEntry) {
+        guard let s = serial else { return }
+        model.run("Quick Look", { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
+            pendingLook[c.transferId] = c.localPath
+        }
+    }
+
+    /// "N items · X selected (size) · Y free" (FM10).
+    var statusLine: some View {
+        let sel = shown.filter { selection.contains($0.path) }
+        let selSize = sel.filter { !$0.isDir }.reduce(UInt64(0)) { $0 + $1.size }
+        let vol = volumes.first { path == $0.path || path.hasPrefix($0.path + "/") }
+        var parts = ["\(shown.count) items"]
+        if !sel.isEmpty { parts.append("\(sel.count) selected (\(formatBytes(selSize)))") }
+        if let vol, vol.totalBytes > 0 { parts.append("\(formatBytes(vol.freeBytes)) free") }
+        return Text(parts.joined(separator: " · "))
+            .font(.caption).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 4)
     }
 
     func act(_ what: String, _ f: @escaping @Sendable (DroidDeck, String) throws -> Void) {
@@ -304,12 +493,9 @@ struct FilesView: View {
     func open(_ ids: Set<String>) {
         guard let id = ids.first, let e = shown.first(where: { $0.path == id }) else { return }
         if e.isDir {
-            closeSearch()
-            filter = ""
-            path = e.path
-            reload()
+            go(e.path)
         } else {
-            edit(e)
+            openFile(e)
         }
     }
 
@@ -327,6 +513,8 @@ struct FilesView: View {
             Button("action.open") { open(ids) }
             if results != nil { Button("action.show_in_folder") { showInFolder(e) } }
             if !e.isDir { Button("action.edit") { edit(e) } }
+            if !e.isDir { Button("Quick Look") { quickLook(e) } }
+            if e.isDir, phoneClip != nil { Button("action.paste_into") { paste(into: e.path) } }
             Button("action.rename") { newName = e.name; renaming = e }
             Button("action.duplicate") { act("Duplicate") { _ = try $0.duplicate(serial: $1, path: e.path) } }
             if e.name.lowercased().hasSuffix(".apk") {
@@ -342,6 +530,10 @@ struct FilesView: View {
             }
         }
         if !ids.isEmpty {
+            Button("action.cut") { setClip(ids, cut: true) }
+            Button("action.copy") { setClip(ids, cut: false) }
+            if phoneClip != nil { Button("action.paste") { paste(into: path) } }
+            Divider()
             Button("action.download") { download(Array(ids)) }
             Divider()
             Button("action.delete", role: .destructive) { selection = ids; confirmDelete = true }
@@ -412,6 +604,7 @@ struct FilesView: View {
         p.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
             let progress = Progress(totalUnitCount: size)
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("DroidDeckDrag/\(UUID().uuidString)")
+            FilesView.dragged[dir.path] = path
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -670,6 +670,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func contacts(serial: String) throws  -> [ContactInfo]
     
+    /**
+     * Copy phone items into another phone folder (FM5). Returns how many were copied.
+     */
+    func copyItems(serial: String, paths: [String], destDir: String, policy: ConflictPolicy) throws  -> UInt32
+    
     func dataDir()  -> String
     
     func delete(serial: String, path: String) throws 
@@ -752,6 +757,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func mounts()  -> [MountInfo]
     
+    /**
+     * Move phone items into another phone folder (FM5). Returns how many were moved.
+     */
+    func moveItems(serial: String, paths: [String], destDir: String, policy: ConflictPolicy) throws  -> UInt32
+    
     func mtpAvailable()  -> Bool
     
     func mtpClose(id: String) 
@@ -760,6 +770,12 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * Scan for MTP devices and open them; they appear in the device list as `mtp:<bus>:<dev>`.
      */
     func mtpScan() throws  -> [DeviceInfo]
+    
+    /**
+     * Fetch a read-only copy for opening, through the transfer queue (progress,
+     * Cancel). Open `local_path` when the transfer is Done (FM7).
+     */
+    func openCopy(serial: String, remotePath: String) throws  -> OpenCopy
     
     func openUrlOnPhone(serial: String, url: String) throws 
     
@@ -770,6 +786,11 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func pairOverUsb(serial: String) throws  -> PairingTicket
     
     func pairings()  -> [Pairing]
+    
+    /**
+     * The names among `paths` that already exist in phone folder `dest_dir`.
+     */
+    func phoneConflicts(serial: String, paths: [String], destDir: String) throws  -> [String]
     
     /**
      * Full-size photo or video for the gallery viewer: copied from the phone
@@ -1190,6 +1211,20 @@ open func contacts(serial: String)throws  -> [ContactInfo]  {
 })
 }
     
+    /**
+     * Copy phone items into another phone folder (FM5). Returns how many were copied.
+     */
+open func copyItems(serial: String, paths: [String], destDir: String, policy: ConflictPolicy)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_copy_items(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterString.lower(destDir),
+        FfiConverterTypeConflictPolicy_lower(policy),$0
+    )
+})
+}
+    
 open func dataDir() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_data_dir(self.uniffiClonePointer(),$0
@@ -1420,6 +1455,20 @@ open func mounts() -> [MountInfo]  {
 })
 }
     
+    /**
+     * Move phone items into another phone folder (FM5). Returns how many were moved.
+     */
+open func moveItems(serial: String, paths: [String], destDir: String, policy: ConflictPolicy)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_move_items(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterString.lower(destDir),
+        FfiConverterTypeConflictPolicy_lower(policy),$0
+    )
+})
+}
+    
 open func mtpAvailable() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_mtp_available(self.uniffiClonePointer(),$0
@@ -1440,6 +1489,19 @@ open func mtpClose(id: String)  {try! rustCall() {
 open func mtpScan()throws  -> [DeviceInfo]  {
     return try  FfiConverterSequenceTypeDeviceInfo.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Fetch a read-only copy for opening, through the transfer queue (progress,
+     * Cancel). Open `local_path` when the transfer is Done (FM7).
+     */
+open func openCopy(serial: String, remotePath: String)throws  -> OpenCopy  {
+    return try  FfiConverterTypeOpenCopy_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_open_copy(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterString.lower(remotePath),$0
     )
 })
 }
@@ -1467,6 +1529,19 @@ open func pairOverUsb(serial: String)throws  -> PairingTicket  {
 open func pairings() -> [Pairing]  {
     return try!  FfiConverterSequenceTypePairing.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_pairings(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The names among `paths` that already exist in phone folder `dest_dir`.
+     */
+open func phoneConflicts(serial: String, paths: [String], destDir: String)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_phone_conflicts(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(paths),
+        FfiConverterString.lower(destDir),$0
     )
 })
 }
@@ -4632,6 +4707,79 @@ public func FfiConverterTypeMtpDeviceInfo_lower(_ value: MtpDeviceInfo) -> RustB
 }
 
 
+/**
+ * A read-only copy being fetched for opening (FM7).
+ */
+public struct OpenCopy {
+    public var transferId: UInt64
+    public var localPath: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(transferId: UInt64, localPath: String) {
+        self.transferId = transferId
+        self.localPath = localPath
+    }
+}
+
+#if compiler(>=6)
+extension OpenCopy: Sendable {}
+#endif
+
+
+extension OpenCopy: Equatable, Hashable {
+    public static func ==(lhs: OpenCopy, rhs: OpenCopy) -> Bool {
+        if lhs.transferId != rhs.transferId {
+            return false
+        }
+        if lhs.localPath != rhs.localPath {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(transferId)
+        hasher.combine(localPath)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenCopy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenCopy {
+        return
+            try OpenCopy(
+                transferId: FfiConverterUInt64.read(from: &buf), 
+                localPath: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenCopy, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.transferId, into: &buf)
+        FfiConverterString.write(value.localPath, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenCopy_lift(_ buf: RustBuffer) throws -> OpenCopy {
+    return try FfiConverterTypeOpenCopy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenCopy_lower(_ value: OpenCopy) -> RustBuffer {
+    return FfiConverterTypeOpenCopy.lower(value)
+}
+
+
 public struct Pairing {
     public var deviceId: String
     public var name: String
@@ -7715,6 +7863,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_contacts() != 24966) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_copy_items() != 48354) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_data_dir() != 9171) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7790,6 +7941,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mounts() != 49507) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_move_items() != 3313) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mtp_available() != 53430) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7799,6 +7953,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan() != 47929) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_open_copy() != 57117) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_open_url_on_phone() != 30813) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7806,6 +7963,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_pairings() != 51786) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_phone_conflicts() != 23260) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_photo_original() != 45844) {

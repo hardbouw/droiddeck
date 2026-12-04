@@ -446,7 +446,7 @@ pub struct FilesPage {
     root: gtk::Widget,
     list: gtk::ListBox,
     path: RefCell<String>,
-    path_label: gtk::Label,
+    path_label: gtk::Entry,
     volumes: gtk::DropDown,
     volume_paths: RefCell<Vec<String>>,
     volume_labels: RefCell<Vec<String>>,
@@ -473,6 +473,21 @@ pub struct FilesPage {
     sel_label: gtk::Label,
     banner: adw::Banner,
     spinner: gtk::Spinner,
+    /// Back / forward history (FM9).
+    back: RefCell<Vec<String>>,
+    forward: RefCell<Vec<String>>,
+    back_btn: gtk::Button,
+    fwd_btn: gtk::Button,
+    /// Cut or copied phone items (paths, cut) for Paste (FM5).
+    clip: RefCell<Option<(Vec<String>, bool)>>,
+    paste_btn: gtk::Button,
+    /// Open these local copies when their transfer is Done (FM7).
+    pending_open: RefCell<BTreeMap<u64, String>>,
+    status: gtk::Label,
+    volume_free: RefCell<Vec<u64>>,
+    scroller: gtk::ScrolledWindow,
+    /// After the next load, focus this row (the folder we came up from).
+    focus_after_load: RefCell<Option<String>>,
     app: RefCell<Option<Rc<App>>>,
 }
 
@@ -509,11 +524,17 @@ impl FilesPage {
         let b = page_box();
         let bar = toolbar();
         let volumes = gtk::DropDown::from_strings(&[]);
+        let back_btn = gtk::Button::from_icon_name("go-previous-symbolic");
+        back_btn.set_tooltip_text(Some("Back (Alt+Left)"));
+        let fwd_btn = gtk::Button::from_icon_name("go-next-symbolic");
+        fwd_btn.set_tooltip_text(Some("Forward (Alt+Right)"));
         let up = gtk::Button::from_icon_name("go-up-symbolic");
-        let path_label = gtk::Label::new(None);
+        up.set_tooltip_text(Some("Up (Alt+Up)"));
+        // The path: type one and press Enter (Ctrl+L), FM9.
+        let path_label = gtk::Entry::new();
         path_label.set_hexpand(true);
-        path_label.set_xalign(0.0);
-        path_label.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+        let paste_btn = gtk::Button::from_icon_name("edit-paste-symbolic");
+        paste_btn.set_visible(false);
         let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
         let newdir = gtk::Button::from_icon_name("folder-new-symbolic");
         newdir.set_tooltip_text(Some(&tr("action.new_folder")));
@@ -522,7 +543,7 @@ impl FilesPage {
         let mount = gtk::Button::from_icon_name("folder-remote-symbolic");
         mount.set_tooltip_text(Some(&tr("action.open_files")));
         mount.set_action_name(Some("app.open-files"));
-        for w in [volumes.upcast_ref::<gtk::Widget>(), up.upcast_ref(), path_label.upcast_ref(), refresh.upcast_ref(), newdir.upcast_ref(), upload.upcast_ref(), mount.upcast_ref()] {
+        for w in [volumes.upcast_ref::<gtk::Widget>(), back_btn.upcast_ref(), fwd_btn.upcast_ref(), up.upcast_ref(), path_label.upcast_ref(), refresh.upcast_ref(), newdir.upcast_ref(), paste_btn.upcast_ref(), upload.upcast_ref(), mount.upcast_ref()] {
             bar.append(w);
         }
         b.append(&bar);
@@ -553,7 +574,14 @@ impl FilesPage {
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
-        b.append(&scrolled(&list));
+        let scroller = scrolled(&list);
+        b.append(&scroller);
+        // "N items · X selected (size) · Y free" (FM10).
+        let status = gtk::Label::new(None);
+        status.set_xalign(0.0);
+        status.add_css_class("dim-label");
+        status.add_css_class("caption");
+        b.append(&status);
 
         let sel_bar = gtk::ActionBar::new();
         let sel_label = gtk::Label::new(None);
@@ -561,7 +589,11 @@ impl FilesPage {
         let sel_dl = button(&tr("action.download"));
         let sel_del = button(&tr("action.delete"));
         sel_del.add_css_class("destructive-action");
+        let sel_cut = button(&tr("action.cut"));
+        let sel_copy = button(&tr("action.copy"));
         sel_bar.pack_start(&sel_label);
+        sel_bar.pack_end(&sel_copy);
+        sel_bar.pack_end(&sel_cut);
         sel_bar.pack_end(&sel_del);
         sel_bar.pack_end(&sel_dl);
         sel_bar.pack_end(&sel_all);
@@ -601,23 +633,32 @@ impl FilesPage {
             sel_label,
             banner,
             spinner,
+            back: RefCell::new(vec![]),
+            forward: RefCell::new(vec![]),
+            back_btn,
+            fwd_btn,
+            clip: RefCell::new(None),
+            paste_btn,
+            pending_open: RefCell::new(BTreeMap::new()),
+            status,
+            volume_free: RefCell::new(vec![]),
+            scroller,
+            focus_after_load: RefCell::new(None),
             app: RefCell::new(Some(app.clone())),
         });
+        page.update_nav();
         page.update_desc_icon();
         let p = page.clone();
-        up.connect_clicked(move |_| {
-            let parent = droiddeck_core::files::parent(&p.path.borrow());
-            if p.volume_paths.borrow().iter().any(|v| p.path.borrow().as_str() == v) {
-                return;
-            }
-            p.open_dir(parent);
-        });
+        up.connect_clicked(move |_| p.go_up());
         let p = page.clone();
         refresh.connect_clicked(move |_| p.reload());
         let p = page.clone();
         page.volumes.connect_selected_notify(move |dd| {
-            if let Some(v) = p.volume_paths.borrow().get(dd.selected() as usize).cloned() {
-                p.open_dir(v);
+            let v = p.volume_paths.borrow().get(dd.selected() as usize).cloned();
+            if let Some(v) = v {
+                if !droiddeck_core::files::is_same_or_ancestor(&v, &p.path.borrow()) {
+                    p.go(v);
+                }
             }
         });
         // Filter as you type; Enter (or the magnifier) searches the whole phone below this folder.
@@ -668,6 +709,71 @@ impl FilesPage {
         sel_dl.connect_clicked(move |_| p.download_selected());
         let p = page.clone();
         sel_del.connect_clicked(move |_| p.delete_selected());
+        let p = page.clone();
+        sel_cut.connect_clicked(move |_| p.set_clip(p.selected_entries().into_iter().map(|e| e.path).collect(), true));
+        let p = page.clone();
+        sel_copy.connect_clicked(move |_| p.set_clip(p.selected_entries().into_iter().map(|e| e.path).collect(), false));
+        let p = page.clone();
+        page.paste_btn.connect_clicked(move |_| {
+            let dir = p.path.borrow().clone();
+            p.paste_into(dir);
+        });
+        let p = page.clone();
+        page.back_btn.connect_clicked(move |_| p.go_back());
+        let p = page.clone();
+        page.fwd_btn.connect_clicked(move |_| p.go_forward());
+        let p = page.clone();
+        page.path_label.connect_activate(move |e| {
+            let t = e.text().trim().trim_end_matches('/').to_string();
+            if t.starts_with('/') {
+                p.go(if t.is_empty() { "/".into() } else { t });
+            }
+        });
+        // Keyboard: Delete, F2, Alt+arrows, Ctrl+L, Ctrl+Shift+N, Ctrl+X/C/V (FM9).
+        let keys = gtk::ShortcutController::new();
+        let add_key = |trigger: &str, f: Box<dyn Fn()>| {
+            keys.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(trigger),
+                Some(gtk::CallbackAction::new(move |_, _| {
+                    f();
+                    glib::Propagation::Stop
+                })),
+            ));
+        };
+        let p = page.clone();
+        add_key("Delete", Box::new(move || {
+            if !p.selected.borrow().is_empty() {
+                p.delete_selected();
+            } else if let Some(e) = p.focused_entry() {
+                p.confirm_delete(&e);
+            }
+        }));
+        let p = page.clone();
+        add_key("F2", Box::new(move || {
+            if let Some(e) = p.focused_entry() {
+                p.rename(&e);
+            }
+        }));
+        let p = page.clone();
+        add_key("<Alt>Up", Box::new(move || p.go_up()));
+        let p = page.clone();
+        add_key("<Alt>Left", Box::new(move || p.go_back()));
+        let p = page.clone();
+        add_key("<Alt>Right", Box::new(move || p.go_forward()));
+        let p = page.clone();
+        add_key("<Control>l", Box::new(move || {
+            p.path_label.grab_focus();
+        }));
+        let p = page.clone();
+        add_key("<Control>x", Box::new(move || p.clip_from_keys(true)));
+        let p = page.clone();
+        add_key("<Control>c", Box::new(move || p.clip_from_keys(false)));
+        let p = page.clone();
+        add_key("<Control>v", Box::new(move || {
+            let dir = p.path.borrow().clone();
+            p.paste_into(dir);
+        }));
+        page.list.add_controller(keys);
         // Ctrl+A selects every row shown.
         let keys = gtk::ShortcutController::new();
         let p = page.clone();
@@ -680,6 +786,18 @@ impl FilesPage {
         ));
         page.list.add_controller(keys);
         let p = page.clone();
+        newdir.set_tooltip_text(Some(&format!("{} (Ctrl+Shift+N)", tr("action.new_folder"))));
+        let nd = newdir.clone();
+        let keys2 = gtk::ShortcutController::new();
+        keys2.set_scope(gtk::ShortcutScope::Managed);
+        keys2.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control><Shift>n"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                nd.emit_clicked();
+                glib::Propagation::Stop
+            })),
+        ));
+        page.root.add_controller(keys2);
         newdir.connect_clicked(move |_| {
             let names: Vec<String> = p.entries.borrow().iter().map(|e| e.name.clone()).collect();
             let mut name = tr("action.new_folder");
@@ -745,6 +863,10 @@ impl FilesPage {
 
     /// A transfer finished: reload if it copied into the folder on screen (FM11).
     pub fn transfer_done(self: &Rc<Self>, t: &TransferInfo) {
+        if let Some(local) = self.pending_open.borrow_mut().remove(&t.id) {
+            let _ = gio::AppInfo::launch_default_for_uri(&gio::File::for_path(&local).uri(), gio::AppLaunchContext::NONE);
+            return;
+        }
         if t.direction == droiddeck_core::transfers::TransferDirection::Push
             && self.results.borrow().is_none()
             && droiddeck_core::files::parent(&t.remote_path) == droiddeck_core::files::normalize(&self.path.borrow())
@@ -794,6 +916,10 @@ impl FilesPage {
             me.volumes.set_model(Some(&gtk::StringList::new(&labels)));
             *me.volume_paths.borrow_mut() = vols.iter().map(|v| v.path.clone()).collect();
             *me.volume_labels.borrow_mut() = vols.iter().map(|v| v.label.clone()).collect();
+            *me.volume_free.borrow_mut() = vols.iter().map(|v| v.free_bytes).collect();
+            me.back.borrow_mut().clear();
+            me.forward.borrow_mut().clear();
+            me.update_nav();
             if let Some(v) = vols.first() {
                 *me.path.borrow_mut() = v.path.clone();
             }
@@ -809,6 +935,180 @@ impl FilesPage {
     fn act_then(self: &Rc<Self>, what: &str, f: impl FnOnce(&droiddeck_core::DroidDeck, String) -> Result<(), droiddeck_core::CoreError> + Send + 'static, then: impl FnOnce() + 'static) {
         let Some(s) = self.serial.borrow().clone() else { return };
         self.app().run(what, move |c| f(c, s), move |_, _| then());
+    }
+
+    fn update_nav(&self) {
+        self.back_btn.set_sensitive(!self.back.borrow().is_empty());
+        self.fwd_btn.set_sensitive(!self.forward.borrow().is_empty());
+        let clip = self.clip.borrow();
+        self.paste_btn.set_visible(clip.is_some());
+        if let Some((paths, cut)) = &*clip {
+            self.paste_btn.set_tooltip_text(Some(&format!("{} {} {} (Ctrl+V)", tr("action.paste"), paths.len(), if *cut { "(cut)" } else { "" })));
+        }
+    }
+
+    /// Go to a folder, remembering where we were (FM9).
+    fn go(self: &Rc<Self>, to: String) {
+        let cur = self.path.borrow().clone();
+        if to == cur {
+            return;
+        }
+        self.back.borrow_mut().push(cur);
+        self.forward.borrow_mut().clear();
+        self.open_dir(to);
+        self.update_nav();
+    }
+
+    fn go_up(self: &Rc<Self>) {
+        let cur = self.path.borrow().clone();
+        if cur == "/" || self.volume_paths.borrow().iter().any(|v| cur == *v) {
+            return;
+        }
+        self.go(droiddeck_core::files::parent(&cur));
+        // Show where we came from.
+        self.focus_after_load.replace(Some(cur));
+    }
+
+    fn go_back(self: &Rc<Self>) {
+        let Some(p) = self.back.borrow_mut().pop() else { return };
+        let cur = self.path.borrow().clone();
+        self.forward.borrow_mut().push(cur);
+        self.open_dir(p);
+        self.update_nav();
+    }
+
+    fn go_forward(self: &Rc<Self>) {
+        let Some(p) = self.forward.borrow_mut().pop() else { return };
+        let cur = self.path.borrow().clone();
+        self.back.borrow_mut().push(cur);
+        self.open_dir(p);
+        self.update_nav();
+    }
+
+    /// The row with keyboard focus.
+    fn focused_entry(&self) -> Option<FileEntry> {
+        let row = self.list.focus_child()?.downcast::<gtk::ListBoxRow>().ok()?;
+        self.shown.borrow().get(row.index().max(0) as usize).cloned()
+    }
+
+    fn clip_from_keys(self: &Rc<Self>, cut: bool) {
+        let mut paths: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
+        if paths.is_empty() {
+            paths = self.focused_entry().map(|e| vec![e.path]).unwrap_or_default();
+        }
+        if !paths.is_empty() {
+            self.set_clip(paths, cut);
+        }
+    }
+
+    fn set_clip(self: &Rc<Self>, paths: Vec<String>, cut: bool) {
+        if paths.is_empty() {
+            return;
+        }
+        let n = paths.len();
+        *self.clip.borrow_mut() = Some((paths, cut));
+        self.update_nav();
+        self.app().toast(&format!("{n} {} — {} (Ctrl+V)", if cut { tr("action.cut") } else { tr("action.copy") }, tr("action.paste")));
+    }
+
+    /// Paste cut or copied phone items into `dir` (FM5).
+    fn paste_into(self: &Rc<Self>, dir: String) {
+        let Some((paths, cut)) = self.clip.borrow().clone() else { return };
+        let Some(serial) = self.serial.borrow().clone() else { return };
+        let me = self.clone();
+        let app = self.app();
+        let (p2, d2) = (paths.clone(), dir.clone());
+        app.run("Paste", move |c| c.phone_conflicts(serial, p2, d2), move |app, clashes| {
+            let (me, paths, dir) = (me.clone(), paths.clone(), dir.clone());
+            ask_conflict(app, clashes, move |policy| {
+                let (paths, dir, me2) = (paths.clone(), dir.clone(), me.clone());
+                me.act_then(
+                    if cut { "move" } else { "copy" },
+                    move |c, s| if cut { c.move_items(s, paths, dir, policy).map(|_| ()) } else { c.copy_items(s, paths, dir, policy).map(|_| ()) },
+                    move || {
+                        if cut {
+                            *me2.clip.borrow_mut() = None;
+                            me2.update_nav();
+                        }
+                        me2.reload();
+                    },
+                );
+            });
+        });
+    }
+
+    /// Files dropped on a folder row: from Nautilus they are uploaded into it;
+    /// files from the mounted phone are moved there (FM6).
+    fn drop_on(self: &Rc<Self>, dir: String, files: Vec<gio::File>) {
+        let mut phone = Vec::new();
+        let mut local = Vec::new();
+        for f in files {
+            match self.phone_path_of(&f) {
+                Some(p) => phone.push(p),
+                None => {
+                    if let Some(p) = f.path() {
+                        local.push(p.to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        if !phone.is_empty() {
+            *self.clip.borrow_mut() = Some((phone, true));
+            self.paste_into(dir.clone());
+        }
+        if !local.is_empty() {
+            let here = self.path.replace(dir);
+            self.push_paths(local);
+            *self.path.borrow_mut() = here;
+        }
+    }
+
+    /// The phone path of a file inside the mounted phone, if it is one.
+    fn phone_path_of(&self, f: &gio::File) -> Option<String> {
+        let mount = self.mount.borrow().clone()?;
+        let labels = self.volume_labels.borrow();
+        let paths = self.volume_paths.borrow();
+        let rel: String = if mount.url.starts_with("file://") {
+            let p = f.path()?;
+            p.strip_prefix(&mount.mount_point).ok()?.to_string_lossy().into_owned()
+        } else {
+            let base = mount.url.replacen("http://", "dav://", 1);
+            let uri = f.uri().to_string();
+            let rest = uri.strip_prefix(base.trim_end_matches('/'))?;
+            glib::Uri::unescape_string(rest, None::<&str>)?.to_string()
+        };
+        let rel = rel.trim_start_matches('/');
+        let (label, inner) = rel.split_once('/').unwrap_or((rel, ""));
+        let i = labels.iter().position(|l| l == label)?;
+        Some(if inner.is_empty() { paths[i].clone() } else { droiddeck_core::files::join(&paths[i], inner) })
+    }
+
+    /// Open: fetch a read-only copy through the queue, open it when it arrives (FM7).
+    fn open_file(self: &Rc<Self>, e: &FileEntry) {
+        let Some(s) = self.serial.borrow().clone() else { return };
+        let p = e.path.clone();
+        let me = self.clone();
+        self.app().run("Open", move |c| c.open_copy(s, p), move |_, oc| {
+            me.pending_open.borrow_mut().insert(oc.transfer_id, oc.local_path);
+        });
+    }
+
+    fn update_status(&self) {
+        let shown = self.shown.borrow();
+        let sel = self.selected.borrow();
+        let mut parts = vec![format!("{} items", shown.len())];
+        if !sel.is_empty() {
+            let size: u64 = shown.iter().filter(|e| sel.contains(&e.path) && !e.is_dir).map(|e| e.size).sum();
+            parts.push(format!("{} {} ({})", sel.len(), tr("label.selected"), fmt_bytes(size)));
+        }
+        let path = self.path.borrow();
+        let vols = self.volume_paths.borrow();
+        if let Some((i, _)) = vols.iter().enumerate().filter(|(_, v)| droiddeck_core::files::is_same_or_ancestor(v, &path)).max_by_key(|(_, v)| v.len()) {
+            if let Some(free) = self.volume_free.borrow().get(i).filter(|f| **f > 0) {
+                parts.push(format!("{} free", fmt_bytes(*free)));
+            }
+        }
+        self.status.set_text(&parts.join(" · "));
     }
 
     fn update_desc_icon(&self) {
@@ -859,12 +1159,27 @@ impl FilesPage {
             let keep: std::collections::HashSet<String> = v.iter().map(|e| e.path.clone()).collect();
             self.selected.borrow_mut().retain(|p| keep.contains(p));
         }
+        // Keep the scroll position on a refresh of the same folder (FM9).
+        let scroll = self.scroller.vadjustment().value();
+        let same = self.shown.borrow().first().map(|e| droiddeck_core::files::parent(&e.path)) == v.first().map(|e| droiddeck_core::files::parent(&e.path));
         clear_listbox(&self.list);
         self.checks.borrow_mut().clear();
         for e in &v {
             self.list.append(&self.row(e.clone(), searching));
         }
+        let focus = self.focus_after_load.take().and_then(|p| v.iter().position(|e| e.path == p));
         *self.shown.borrow_mut() = v;
+        if same {
+            let adj = self.scroller.vadjustment();
+            glib::idle_add_local_once(move || adj.set_value(scroll));
+        }
+        if let Some(i) = focus {
+            if let Some(r) = self.list.row_at_index(i as i32) {
+                glib::idle_add_local_once(move || {
+                    r.grab_focus();
+                });
+            }
+        }
         self.update_sel();
     }
 
@@ -926,6 +1241,7 @@ impl FilesPage {
         let n = self.selected.borrow().len();
         self.sel_label.set_text(&format!("{n} {}", tr("label.selected")));
         self.sel_bar.set_revealed(self.select.is_active());
+        self.update_status();
     }
 
     fn selected_entries(&self) -> Vec<FileEntry> {
@@ -1013,16 +1329,35 @@ impl FilesPage {
         } else {
             None
         };
-        row.add_prefix(&gtk::Image::from_icon_name(if e.is_dir { "folder-symbolic" } else { "text-x-generic-symbolic" }));
+        // Type icons (FM10).
+        let icon = if e.is_dir {
+            gio::ThemedIcon::new("folder-symbolic").upcast::<gio::Icon>()
+        } else {
+            let (ct, _) = gio::content_type_guess(Some(e.name.as_str()), &[]);
+            gio::content_type_get_symbolic_icon(&ct)
+        };
+        row.add_prefix(&gtk::Image::from_gicon(&icon));
+        if e.is_dir {
+            // Drops on a folder row go into that folder (FM6).
+            let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY | gtk::gdk::DragAction::MOVE);
+            let (me, dir) = (self.clone(), e.path.clone());
+            drop.connect_drop(move |_, v, _, _| {
+                if let Ok(list) = v.get::<gtk::gdk::FileList>() {
+                    me.drop_on(dir.clone(), list.files());
+                }
+                true
+            });
+            row.add_controller(drop);
+        }
         let me = self.clone();
         let e2 = e.clone();
         row.connect_activated(move |_| {
             if let Some(c) = &check {
                 c.set_active(!c.is_active());
             } else if e2.is_dir {
-                me.open_dir(e2.path.clone());
+                me.go(e2.path.clone());
             } else {
-                me.edit(&e2);
+                me.open_file(&e2);
             }
         });
         let menu = gio::Menu::new();
@@ -1039,7 +1374,19 @@ impl FilesPage {
         }
         if searching {
             let (me, dir) = (self.clone(), droiddeck_core::files::parent(&e.path));
-            add("reveal", &tr("action.show_in_folder"), Box::new(move || me.open_dir(dir.clone())));
+            add("reveal", &tr("action.show_in_folder"), Box::new(move || me.go(dir.clone())));
+        }
+        if !e.is_dir {
+            let (me, e2) = (self.clone(), e.clone());
+            add("open", &tr("action.open"), Box::new(move || me.open_file(&e2)));
+        }
+        let (me, p) = (self.clone(), e.path.clone());
+        add("cut", &tr("action.cut"), Box::new(move || me.set_clip(vec![p.clone()], true)));
+        let (me, p) = (self.clone(), e.path.clone());
+        add("copy", &tr("action.copy"), Box::new(move || me.set_clip(vec![p.clone()], false)));
+        if e.is_dir && self.clip.borrow().is_some() {
+            let (me, d) = (self.clone(), e.path.clone());
+            add("paste", &tr("action.paste_into"), Box::new(move || me.paste_into(d.clone())));
         }
         let (me, e2) = (self.clone(), e.clone());
         add("download", &tr("action.download"), Box::new(move || me.download(&e2)));
