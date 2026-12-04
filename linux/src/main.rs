@@ -83,6 +83,18 @@ pub struct App {
     /// The GNOME Shell clipboard extension said it's on (CB5).
     pub clip_relay: std::cell::Cell<bool>,
     pub battery_label: RefCell<Option<gtk::Label>>,
+    /// Called when the selected phone changes (F17): pages clear lists loaded for another phone.
+    pub device_hooks: RefCell<Vec<Rc<dyn Fn(&Rc<App>)>>>,
+    /// The phone the hooks last saw.
+    last_serial: RefCell<Option<String>>,
+    /// Device picker in the sidebar (F25): the drop-down and its (serial, name) items.
+    picker: RefCell<Option<gtk::DropDown>>,
+    picker_items: RefCell<Vec<(String, String)>>,
+    picker_busy: std::cell::Cell<bool>,
+    /// Last core error shown, and when, so a repeating error isn't a toast storm (F24).
+    last_log: RefCell<(String, i64)>,
+    /// The "still running in the background" notice was shown this session (F25).
+    bg_hint_shown: std::cell::Cell<bool>,
 }
 
 impl App {
@@ -124,7 +136,7 @@ impl App {
             then(self, s);
             return;
         }
-        self.run("Phone", |c| Ok(c.wait_for_phone(8)), move |me, s| match s {
+        self.run(&tr("tab.devices"), |c| Ok(c.wait_for_phone(8)), move |me, s| match s {
             Some(s) => then(me, s),
             None => me.toast(&tr("hint.no_devices")),
         });
@@ -159,18 +171,18 @@ impl App {
         let me = self.clone();
         cb.read_text_async(gio::Cancellable::NONE, move |r| {
             let Ok(Some(text)) = r else {
-                me.toast("Clipboard has no text");
+                me.toast(&tr("msg.clip_no_text"));
                 return;
             };
             let serial = me.serial().unwrap_or_default();
             let text = text.to_string();
-            me.run("Push clipboard", move |c| c.push_clipboard(serial, text), |me, _| me.toast(&tr("msg.sent")));
+            me.run(&tr("action.clip_push"), move |c| c.push_clipboard(serial, text), |me, _| me.toast(&tr("msg.sent")));
         });
     }
 
     pub fn pull_clipboard(self: &Rc<Self>) {
         let serial = self.serial().unwrap_or_default();
-        self.run("Pull clipboard", move |c| c.pull_clipboard(serial), |_, _| {});
+        self.run(&tr("action.clip_pull"), move |c| c.pull_clipboard(serial), |_, _| {});
     }
 
     /// GNOME on Wayland doesn't let background apps watch the clipboard. With
@@ -222,7 +234,7 @@ impl App {
     pub fn send_files(self: &Rc<Self>, paths: Vec<String>) {
         self.with_phone(move |me, serial| {
             let n = paths.len();
-            me.run("Send to phone", move |c| c.send_to_phone(serial, paths), move |me, _| me.toast(&format!("{} ({n})", tr("msg.sent"))));
+            me.run(&tr("action.send_file"), move |c| c.send_to_phone(serial, paths), move |me, _| me.toast(&format!("{} ({n})", tr("msg.sent"))));
         });
     }
 
@@ -243,8 +255,8 @@ impl App {
 
     pub fn install_apk(self: &Rc<Self>, path: String) {
         self.with_phone(move |me, serial| {
-            me.toast(&format!("Installing {}…", std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
-            me.run("Install", move |c| c.install_apk(serial, path), |me, _| me.toast(&tr("msg.installed")));
+            me.toast(&format!("{} {}…", tr("msg.installing_text"), file_name(&path)));
+            me.run(&tr("action.install_apk"), move |c| c.install_apk(serial, path), |me, _| me.toast(&tr("msg.installed")));
         });
     }
 
@@ -254,10 +266,121 @@ impl App {
             self.toast(&tr("hint.no_devices"));
             return;
         };
-        self.run("Mount", move |c| c.mount(serial), |me, info| {
-            let _ = gio::AppInfo::launch_default_for_uri(&info.mount_point, gio::AppLaunchContext::NONE);
-            me.toast(&format!("Mounted at {}", info.mount_point));
+        self.run(&tr("action.open_files"), move |c| c.mount(serial), |me, info| {
+            // FUSE gives a folder path, GVfs WebDAV a dav:// URI (F3).
+            let uri = if info.mount_point.starts_with('/') { gio::File::for_path(&info.mount_point).uri().to_string() } else { info.mount_point.clone() };
+            let me = me.clone();
+            gio::AppInfo::launch_default_for_uri_async(&uri, gio::AppLaunchContext::NONE, gio::Cancellable::NONE, move |r| match r {
+                Ok(()) => me.toast(&format!("{} {}", tr("msg.mounted_at"), info.mount_point)),
+                Err(e) => me.toast(&format!("{}: {e}", tr("msg.open_failed"))),
+            });
         });
+    }
+
+    /// "Open with DroidDeck" and drops with APKs: show the window and ask first (F4).
+    pub fn confirm_open(self: &Rc<Self>, files: Vec<String>) {
+        if files.is_empty() {
+            return;
+        }
+        self.gapp.activate();
+        let (apks, others): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| f.to_lowercase().ends_with(".apk"));
+        let mut lines: Vec<String> = apks.iter().map(|a| format!("{}: {}", tr("label.will_install"), file_name(a))).collect();
+        lines.extend(others.iter().take(8).map(|o| format!("{}: {}", tr("label.will_send"), file_name(o))));
+        if others.len() > 8 {
+            lines.push(format!("… +{}", others.len() - 8));
+        }
+        let d = adw::AlertDialog::builder().heading(tr("msg.confirm_open")).body(lines.join("\n")).build();
+        d.add_responses(&[("cancel", &tr("action.cancel")), ("go", &tr("action.continue"))]);
+        d.set_response_appearance("go", adw::ResponseAppearance::Suggested);
+        d.set_default_response(Some("go"));
+        let me = self.clone();
+        d.connect_response(None, move |_, r| {
+            if r != "go" {
+                return;
+            }
+            apks.iter().for_each(|a| me.install_apk(a.clone()));
+            if !others.is_empty() {
+                me.send_files(others.clone());
+            }
+        });
+        let win = self.window.borrow().clone();
+        d.present(win.as_ref());
+    }
+
+    /// Select a phone (device list or the sidebar picker).
+    pub fn select_device(self: &Rc<Self>, serial: String) {
+        *self.selected.borrow_mut() = Some(serial);
+        self.device_changed();
+    }
+
+    /// The device list or the selection changed: battery line, picker, header
+    /// actions (only enabled with a phone, F17), and the pages' hooks.
+    pub fn device_changed(self: &Rc<Self>) {
+        self.update_battery_label();
+        self.update_picker();
+        let ready = self.selected_device().map(|d| d.state == droiddeck_core::device::DeviceState::Device).unwrap_or(false);
+        for name in ["push-clipboard", "pull-clipboard", "send-file", "open-files"] {
+            if let Some(a) = self.gapp.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(ready);
+            }
+        }
+        let s = self.serial();
+        if *self.last_serial.borrow() != s {
+            *self.last_serial.borrow_mut() = s;
+            let hooks = self.device_hooks.borrow().clone();
+            for h in hooks {
+                h(self);
+            }
+        }
+    }
+
+    fn update_picker(&self) {
+        let Some(dd) = self.picker.borrow().clone() else { return };
+        let items: Vec<(String, String)> = self.devices.borrow().iter().filter(|d| d.state == droiddeck_core::device::DeviceState::Device).map(|d| (d.serial.clone(), d.name.clone())).collect();
+        self.picker_busy.set(true);
+        if *self.picker_items.borrow() != items {
+            let names: Vec<&str> = items.iter().map(|i| i.1.as_str()).collect();
+            dd.set_model(Some(&gtk::StringList::new(&names)));
+            *self.picker_items.borrow_mut() = items;
+        }
+        let cur = self.serial();
+        let items = self.picker_items.borrow();
+        if let Some(i) = items.iter().position(|i| Some(&i.0) == cur.as_ref()) {
+            dd.set_selected(i as u32);
+        }
+        dd.set_visible(items.len() > 1);
+        self.picker_busy.set(false);
+    }
+
+    /// Unmount phones that went away, after a grace period for route switches (F21).
+    fn unmount_gone(self: &Rc<Self>) {
+        let gone: Vec<String> = self.core.mounts().into_iter().map(|m| m.device).filter(|d| !self.phone_present(d)).collect();
+        if gone.is_empty() {
+            return;
+        }
+        let me = self.clone();
+        glib::timeout_add_seconds_local_once(15, move || {
+            for d in gone {
+                if me.phone_present(&d) {
+                    continue;
+                }
+                let Some(m) = me.core.mounts().into_iter().find(|m| m.device == d) else { continue };
+                log::info!("unmounting {d}: the phone went away");
+                let core = me.core.clone();
+                std::thread::spawn(move || core.unmount(d));
+                remove_bookmarks(|p| p == std::path::Path::new(&m.mount_point));
+            }
+        });
+    }
+
+    fn phone_present(&self, serial: &str) -> bool {
+        self.devices.borrow().iter().any(|d| d.serial == serial || d.other_routes.iter().any(|r| r == serial))
+    }
+
+    /// Stop everything: core, mounts and their Nautilus bookmarks (F9, F21).
+    pub fn shutdown(&self) {
+        self.core.shutdown();
+        remove_bookmarks(|_| true);
     }
 
     fn update_battery_label(&self) {
@@ -273,17 +396,18 @@ impl App {
         match ev {
             Ev::Devices(d) => {
                 *self.devices.borrow_mut() = d;
-                self.update_battery_label();
+                self.device_changed();
                 if let Some(p) = self.pages.borrow().as_ref() {
                     p.devices_changed(self);
                 }
+                self.unmount_gone();
             }
             Ev::Transfer(t) => {
                 if let Some(p) = self.pages.borrow().as_ref() {
                     p.transfer_updated(&t);
                 }
                 if t.state == droiddeck_core::transfers::TransferState::Failed {
-                    self.toast(&format!("Transfer failed: {} — {}", t.name, t.error));
+                    self.toast(&format!("{}: {} — {}", tr("msg.transfer_failed_text"), t.name, t.error));
                 }
             }
             Ev::Clip(e, apply) => {
@@ -295,22 +419,36 @@ impl App {
                     p.reload_clips(self);
                 }
             }
-            Ev::Link(d, c, detail) => log::info!("link {d}: {c} {detail}"),
+            Ev::Link(d, c, detail) => {
+                log::info!("link {d}: {c} {detail}");
+                // The companion list in Settings follows link changes (F13).
+                if let Some(p) = self.pages.borrow().as_ref() {
+                    p.refresh_links();
+                }
+            }
             Ev::Paired(p) => {
                 self.toast(&format!("{}: {}", tr("msg.paired"), p.name));
                 if let Some(pg) = self.pages.borrow().as_ref() {
                     pg.close_pairing();
+                    pg.refresh_links();
                 }
             }
             Ev::FileReceived(path, from) => {
-                let gn = gio::Notification::new(&format!("Received from {from}"));
+                let gn = gio::Notification::new(&format!("{} {from}", tr("msg.received_from_text")));
                 gn.set_body(Some(&path));
                 self.gapp.send_notification(None, &gn);
-                self.toast(&format!("Received {path}"));
+                self.toast(&format!("{} {path}", tr("msg.received")));
             }
             Ev::Log(level, msg) => {
-                if level == "ERROR" || level == "WARN" {
-                    self.toast(&msg);
+                // Warnings stay in the log; an error is shown once a minute at most (F24).
+                if level == "ERROR" {
+                    let now = glib::real_time() / 1_000_000;
+                    let mut last = self.last_log.borrow_mut();
+                    if last.0 != msg || now - last.1 > 60 {
+                        *last = (msg.clone(), now);
+                        drop(last);
+                        self.toast(&msg);
+                    }
                 }
             }
             Ev::Toast(m) => self.toast(&m),
@@ -352,7 +490,7 @@ fn install_actions(app: &Rc<App>) {
     let quit = gio::SimpleAction::new("quit", None);
     let me = app.clone();
     quit.connect_activate(move |_, _| {
-        me.core.shutdown();
+        me.shutdown();
         me.gapp.quit();
     });
     g.add_action(&quit);
@@ -369,7 +507,7 @@ fn build_window(app: &Rc<App>) {
 
     let header = adw::HeaderBar::new();
     let stack = adw::ViewStack::new();
-    let title = adw::WindowTitle::new(&tr("tab.devices"), "Your phone, connected.");
+    let title = adw::WindowTitle::new(&tr("tab.devices"), &tr("app.tagline"));
     header.set_title_widget(Some(&title));
     let page_title = title.clone();
     stack.connect_visible_child_notify(move |s| {
@@ -416,7 +554,7 @@ fn build_window(app: &Rc<App>) {
     sidebar.set_size_request(220, -1);
     let sidebar_header = adw::HeaderBar::new();
     sidebar_header.set_show_end_title_buttons(false);
-    let brand = adw::WindowTitle::new("DroidDeck", "Your phone, connected.");
+    let brand = adw::WindowTitle::new("DroidDeck", &tr("app.tagline"));
     sidebar_header.set_title_widget(Some(&brand));
     sidebar.append(&sidebar_header);
     header.set_show_start_title_buttons(false);
@@ -425,13 +563,13 @@ fn build_window(app: &Rc<App>) {
     navigation.set_margin_start(10);
     navigation.set_margin_end(10);
     let groups: &[(&str, &[&str])] = &[
-        ("Workspace", &["devices", "files", "photos", "clipboard"]),
-        ("Phone", &["apps"]),
-        ("Tools", &["mirror", "webcam", "transfers", "sync", "speed"]),
-        ("Preferences", &["settings"]),
+        ("nav.workspace", &["devices", "files", "photos", "clipboard"]),
+        ("nav.phone", &["apps", "contacts"]),
+        ("nav.tools", &["mirror", "webcam", "transfers", "sync", "speed"]),
+        ("nav.preferences", &["settings"]),
     ];
     for (group, names) in groups {
-        let label = gtk::Label::new(Some(group));
+        let label = gtk::Label::new(Some(&tr(group)));
         label.set_xalign(0.0);
         label.add_css_class("deck-group");
         let heading = gtk::ListBoxRow::new();
@@ -480,6 +618,25 @@ fn build_window(app: &Rc<App>) {
     let nav_scroll = gtk::ScrolledWindow::builder().child(&navigation).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     sidebar.append(&nav_scroll);
     sidebar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    // Device picker, shown when more than one phone is ready (F25).
+    let picker = gtk::DropDown::from_strings(&[]);
+    picker.set_tooltip_text(Some(&tr("label.phone_picker")));
+    picker.set_margin_top(12);
+    picker.set_margin_start(18);
+    picker.set_margin_end(18);
+    picker.set_visible(false);
+    let me = app.clone();
+    picker.connect_selected_notify(move |dd| {
+        if me.picker_busy.get() {
+            return;
+        }
+        let s = me.picker_items.borrow().get(dd.selected() as usize).map(|i| i.0.clone());
+        if let Some(s) = s {
+            me.select_device(s);
+        }
+    });
+    sidebar.append(&picker);
+    *app.picker.borrow_mut() = Some(picker);
     battery.set_margin_top(18);
     battery.set_margin_bottom(18);
     battery.set_margin_start(18);
@@ -497,24 +654,16 @@ fn build_window(app: &Rc<App>) {
     css.load_from_string(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(&gtk::prelude::WidgetExt::display(&win), &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
-    // Drop APKs anywhere to install; other files go to the phone.
+    // Drop files anywhere to send them to the phone; APKs are installed after a confirmation (F4).
     let drop = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
     let me = app.clone();
     drop.connect_drop(move |_, value, _, _| {
         if let Ok(list) = value.get::<gtk::gdk::FileList>() {
-            let mut others = Vec::new();
-            for f in list.files() {
-                if let Some(p) = f.path() {
-                    let s = p.to_string_lossy().into_owned();
-                    if s.to_lowercase().ends_with(".apk") {
-                        me.install_apk(s);
-                    } else {
-                        others.push(s);
-                    }
-                }
-            }
-            if !others.is_empty() {
-                me.send_files(others);
+            let files: Vec<String> = list.files().iter().filter_map(|f| f.path()).map(|p| p.to_string_lossy().into_owned()).collect();
+            if files.iter().any(|f| f.to_lowercase().ends_with(".apk")) {
+                me.confirm_open(files);
+            } else if !files.is_empty() {
+                me.send_files(files);
             }
         }
         true
@@ -529,9 +678,110 @@ fn build_window(app: &Rc<App>) {
         }
     });
     // Closing the window keeps DroidDeck running (clipboard, link); quit from the menu.
+    // Say so once per session: GNOME has no tray to show it (F25).
     win.set_hide_on_close(true);
+    let me = app.clone();
+    win.connect_close_request(move |_| {
+        if !me.bg_hint_shown.replace(true) {
+            let n = gio::Notification::new(&tr("msg.bg_title"));
+            n.set_body(Some(&tr("msg.bg_body")));
+            n.add_button(&tr("action.quit"), "app.quit");
+            me.gapp.send_notification(Some("droiddeck-background"), &n);
+        }
+        glib::Propagation::Proceed
+    });
     *app.window.borrow_mut() = Some(win.clone());
+    // The pages' hooks are new: run them for the phone seen so far (e.g. after --background).
+    *app.last_serial.borrow_mut() = None;
+    app.device_changed();
     win.present();
+}
+
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+}
+
+/// Remove DroidDeck's Nautilus bookmarks (folders under ~/DroidDeck) that match (F21).
+fn remove_bookmarks(matches: impl Fn(&std::path::Path) -> bool) {
+    let file = glib::user_config_dir().join("gtk-3.0").join("bookmarks");
+    let Ok(text) = std::fs::read_to_string(&file) else { return };
+    let base = glib::home_dir().join("DroidDeck");
+    let mut changed = false;
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let uri = l.split(' ').next().unwrap_or("");
+            let ours = uri.starts_with("file://") && gio::File::for_uri(uri).path().map(|p| p.starts_with(&base) && p != base && matches(&p)).unwrap_or(false);
+            changed |= ours;
+            !ours
+        })
+        .collect();
+    if changed {
+        let mut out = kept.join("\n");
+        out.push('\n');
+        if let Err(e) = std::fs::write(&file, out) {
+            log::warn!("bookmarks: {e}");
+        }
+    }
+}
+
+/// FUSE mounts left by a DroidDeck that was killed: unmount them before we start (F9).
+/// Only the primary instance runs this, so any droiddeck mount is stale.
+fn sweep_stale_mounts() {
+    let Ok(text) = std::fs::read_to_string("/proc/self/mounts") else { return };
+    for line in text.lines() {
+        let mut f = line.split(' ');
+        let (Some(src), Some(mp), Some(fstype)) = (f.next(), f.next(), f.next()) else { continue };
+        if src != "droiddeck" || !fstype.starts_with("fuse") {
+            continue;
+        }
+        let mp = unescape_mount_path(mp);
+        log::info!("unmounting a stale DroidDeck mount at {mp}");
+        let _ = std::process::Command::new("fusermount3").args(["-u", "-z", &mp]).output();
+    }
+}
+
+/// /proc/self/mounts writes space, tab, newline and backslash as \ooo.
+fn unescape_mount_path(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
+            let v = (b[i + 1] - b'0') as u32 * 64 + (b[i + 2] - b'0') as u32 * 8 + (b[i + 3] - b'0') as u32;
+            out.push(v as u8);
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// DroidDeck couldn't start (data folder, adb): say so in a window, not only on stderr (F24).
+fn show_start_error(gapp: &adw::Application, err: &str) {
+    let page = adw::StatusPage::builder().icon_name("dialog-error-symbolic").title(tr("msg.start_failed")).description(glib::markup_escape_text(err).as_str()).build();
+    let tv = adw::ToolbarView::new();
+    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.set_content(Some(&page));
+    let win = adw::ApplicationWindow::builder().application(gapp).title("DroidDeck").default_width(520).default_height(360).content(&tv).build();
+    win.present();
+}
+
+/// The data folder holds clipboard history and pairings: owner only (F20, the
+/// folder part of C18; the core still creates new files with the default mode).
+fn restrict_data_dir() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = droiddeck_core::db::default_data_dir();
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            if e.file_type().map(|t| t.is_file()).unwrap_or(false) {
+                let _ = std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -549,16 +799,25 @@ fn main() -> glib::ExitCode {
     let gapp = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE | gio::ApplicationFlags::HANDLES_OPEN).build();
     let state: Rc<RefCell<Option<Rc<App>>>> = Rc::new(RefCell::new(None));
 
-    let st = state.clone();
+    let start_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+
+    let (st, se) = (state.clone(), start_error.clone());
     gapp.connect_startup(move |gapp| {
+        sweep_stale_mounts();
         let (tx, rx) = async_channel::unbounded::<Ev>();
         let core = match DroidDeck::new(None, Arc::new(Listener(tx.clone()))) {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("DroidDeck failed to start: {e}");
-                std::process::exit(1);
+                *se.borrow_mut() = Some(e.to_string());
+                return;
             }
         };
+        // Language "System" is stored empty, which the core reads as English (F14).
+        if core.get_setting("language".into()).map(|l| l.is_empty()).unwrap_or(true) {
+            droiddeck_core::i18n::set_lang(droiddeck_core::i18n::detect_from_env());
+        }
+        restrict_data_dir();
         let app = Rc::new(App {
             core: core.clone(),
             tx: tx.clone(),
@@ -572,6 +831,13 @@ fn main() -> glib::ExitCode {
             pending_clip: RefCell::new(None),
             clip_relay: std::cell::Cell::new(false),
             battery_label: RefCell::new(None),
+            device_hooks: RefCell::new(vec![]),
+            last_serial: RefCell::new(None),
+            picker: RefCell::new(None),
+            picker_items: RefCell::new(vec![]),
+            picker_busy: std::cell::Cell::new(false),
+            last_log: RefCell::new((String::new(), 0)),
+            bg_hint_shown: std::cell::Cell::new(false),
         });
         install_actions(&app);
         let me = app.clone();
@@ -586,14 +852,28 @@ fn main() -> glib::ExitCode {
                 let _ = tx2.send_blocking(Ev::Toast(format!("adb: {e}")));
             }
         });
+        // Logout, kill or Ctrl+C: unmount and stop adb like Quit does (F9).
+        for sig in [1, 2, 15] {
+            let (me, g) = (app.clone(), gapp.clone());
+            glib::unix_signal_add_local(sig, move || {
+                log::info!("signal {sig}: quitting");
+                me.shutdown();
+                g.quit();
+                glib::ControlFlow::Break
+            });
+        }
         // Keep running without a window (clipboard, link).
         let hold = gapp.hold();
         std::mem::forget(hold);
         *st.borrow_mut() = Some(app);
     });
 
-    let st = state.clone();
-    gapp.connect_activate(move |_| {
+    let (st, se) = (state.clone(), start_error.clone());
+    gapp.connect_activate(move |gapp| {
+        if let Some(e) = se.borrow().as_ref() {
+            show_start_error(gapp, e);
+            return;
+        }
         if let Some(app) = st.borrow().as_ref() {
             match app.window.borrow().as_ref() {
                 Some(w) => {
@@ -606,10 +886,15 @@ fn main() -> glib::ExitCode {
         }
     });
 
-    let st = state.clone();
+    let (st, se) = (state.clone(), start_error.clone());
     gapp.connect_command_line(move |gapp, cmd| {
         let args: Vec<String> = cmd.arguments().iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-        let Some(app) = st.borrow().clone() else { return 1.into() };
+        let Some(app) = st.borrow().clone() else {
+            if let Some(e) = se.borrow().as_ref() {
+                show_start_error(gapp, e);
+            }
+            return 1.into();
+        };
         match args.first().map(String::as_str) {
             Some("--push-clipboard") => app.push_clipboard(),
             Some("--pull-clipboard") => app.pull_clipboard(),
@@ -627,13 +912,9 @@ fn main() -> glib::ExitCode {
             // Start at login: run in the background without opening the window (DV19).
             Some("--background") => {}
             Some(other) if !other.starts_with("--") => {
-                // Files passed by the file manager ("Open with DroidDeck").
+                // Files passed by the file manager ("Open with DroidDeck"): show the window and ask (F4).
                 let files: Vec<String> = args.iter().map(|f| cmd.create_file_for_arg(f).path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| f.clone())).collect();
-                let (apks, others): (Vec<String>, Vec<String>) = files.into_iter().partition(|f| f.to_lowercase().ends_with(".apk"));
-                apks.into_iter().for_each(|a| app.install_apk(a));
-                if !others.is_empty() {
-                    app.send_files(others);
-                }
+                app.confirm_open(files);
             }
             _ => gapp.activate(),
         }
@@ -643,8 +924,9 @@ fn main() -> glib::ExitCode {
     let st = state.clone();
     gapp.connect_shutdown(move |_| {
         if let Some(app) = st.borrow().as_ref() {
-            app.core.shutdown();
+            app.shutdown();
         }
     });
+
     gapp.run()
 }
