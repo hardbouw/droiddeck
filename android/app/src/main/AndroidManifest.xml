@@ -172,6 +172,9 @@
         <receiver
             android:name=".agent.AgentOffReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".agent.AgentStopReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

@@ -62,6 +62,8 @@ class AgentService : AccessibilityService() {
 
         private const val CHANNEL = "agent_control"
         private const val NOTIFICATION_ID = 4701
+        private const val RESULT_CHANNEL = "agent_result"
+        private const val RESULT_ID = 4702
         private const val MAX_ELEMENTS = 350
 
         fun component(ctx: Context) = ComponentName(ctx, AgentService::class.java)
@@ -173,20 +175,45 @@ class AgentService : AccessibilityService() {
         refreshTile(this)
     }
 
-    private fun showNotification() {
+    /** The ongoing notification: "Agent control is on", or the step the agent is on while it works. */
+    fun showNotification(working: String? = null) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.agent_channel), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, AgentActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val off = PendingIntent.getBroadcast(this, 0, Intent(this, AgentOffReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_agent)
-            .setContentTitle(getString(R.string.agent_notif_title))
-            .setContentText(getString(R.string.agent_notif_text))
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, getString(R.string.agent_turn_off), off).build())
+        if (working != null) {
+            val stop = PendingIntent.getBroadcast(this, 1, Intent(this, AgentStopReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentTitle(getString(R.string.agent_working))
+                .setContentText(working)
+                .setProgress(0, 0, true)
+                .addAction(Notification.Action.Builder(null, getString(R.string.agent_stop), stop).build())
+        } else {
+            val off = PendingIntent.getBroadcast(this, 0, Intent(this, AgentOffReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentTitle(getString(R.string.agent_notif_title))
+                .setContentText(getString(R.string.agent_notif_text))
+                .addAction(Notification.Action.Builder(null, getString(R.string.agent_turn_off), off).build())
+        }
+        try { nm.notify(NOTIFICATION_ID, b.build()) } catch (_: SecurityException) {}
+    }
+
+    /** A heads-up notification with the agent's answer; tapping it opens the agent screen. */
+    fun showResult(title: String, text: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(RESULT_CHANNEL, getString(R.string.agent_result_channel), NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(this, 2, Intent(this, AgentActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, RESULT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_agent)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(open)
             .build()
-        try { nm.notify(NOTIFICATION_ID, n) } catch (_: SecurityException) {}
+        try { nm.notify(RESULT_ID, n) } catch (_: SecurityException) {}
     }
 
     // ---------------------------------------------------------------- observe
@@ -453,6 +480,11 @@ class AgentService : AccessibilityService() {
     fun showAgentScreen() {
         startActivity(Intent(this, AgentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
+}
+
+/** "Stop" on the agent's progress notification. */
+class AgentStopReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = AgentRunner.stop()
 }
 
 /** "Turn off" on the agent notification. */

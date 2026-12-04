@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import za.co.hbit.droiddeck.R
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.anthropic.client.AnthropicClient
@@ -53,7 +54,11 @@ object AgentRunner {
     val isBusy get() = status.value == Status.RUNNING || status.value == Status.ASKING
 
     private fun ui(block: () -> Unit) = main.post(block)
-    private fun add(kind: String, text: String) = ui { log.add(Entry(kind, text)) }
+    private fun add(kind: String, text: String) = ui {
+        log.add(Entry(kind, text))
+        // Show the step (or the agent's latest remark) in the notification while it works.
+        if (kind == "step" || kind == "agent") AgentService.instance?.let { if (isBusy) it.showNotification(text) }
+    }
     private fun set(s: Status) = ui { status.value = s }
 
     fun start(ctx: Context, task: String): String? {
@@ -64,6 +69,7 @@ object AgentRunner {
         log.clear()
         log.add(Entry("you", task))
         status.value = Status.RUNNING
+        AgentService.instance?.showNotification(task)
         thread = Thread({ run(key, task) }, "droiddeck-agent").apply { start() }
         return null
     }
@@ -135,7 +141,16 @@ object AgentRunner {
     private fun finish(s: Status, note: String?) {
         if (note != null) add(if (s == Status.DONE) "agent" else "error", note)
         set(s)
-        ui { question.value = null }
+        ui {
+            question.value = null
+            val svc = AgentService.instance ?: return@ui
+            svc.showNotification()
+            if (s == Status.STOPPED) return@ui
+            // Report back: the agent's last words as a heads-up notification, and its screen in front.
+            val last = log.lastOrNull { it.kind == "agent" || it.kind == "error" }?.text ?: svc.getString(R.string.agent_done)
+            svc.showResult(svc.getString(if (s == Status.DONE) R.string.agent_finished else R.string.agent_failed), last)
+            svc.showAgentScreen()
+        }
     }
 
     private fun systemPrompt(w: Int, h: Int, scale: Float) = """

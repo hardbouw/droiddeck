@@ -3,11 +3,22 @@ package za.co.hbit.droiddeck.agent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,12 +32,31 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import za.co.hbit.droiddeck.R
 
-/** DroidDeck's agent screen: switch agent control, keep the API key, give a task, watch it work. */
+/** DroidDeck's agent screen: a chat with the agent, its on/off switch in the top bar. */
 class AgentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { AgentScreen(onAnswered = { moveTaskToBack(true) }) } } }
     }
+}
+
+/** A row of the conversation: one message, or a run of steps shown folded. */
+private sealed interface Row {
+    data class Message(val entry: AgentRunner.Entry, val isAnswer: Boolean) : Row
+    data class Steps(val steps: List<String>) : Row
+}
+
+private fun rows(log: List<AgentRunner.Entry>, done: Boolean): List<Row> {
+    val out = mutableListOf<Row>()
+    val steps = mutableListOf<String>()
+    fun flush() { if (steps.isNotEmpty()) { out += Row.Steps(steps.toList()); steps.clear() } }
+    val lastAgent = log.indexOfLast { it.kind == "agent" }
+    log.forEachIndexed { i, e ->
+        if (e.kind == "step") steps += e.text
+        else { flush(); out += Row.Message(e, done && i == lastAgent) }
+    }
+    flush()
+    return out
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,106 +79,264 @@ private fun AgentScreen(onAnswered: () -> Unit) {
     var task by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
     val status by AgentRunner.status
     val question by AgentRunner.question
+    val busy = status == AgentRunner.Status.RUNNING || status == AgentRunner.Status.ASKING
+    val log = AgentRunner.log
+    val rows = rows(log, status == AgentRunner.Status.DONE)
     val listState = rememberLazyListState()
-    LaunchedEffect(AgentRunner.log.size) { if (AgentRunner.log.isNotEmpty()) listState.animateScrollToItem(AgentRunner.log.size - 1) }
+    LaunchedEffect(log.size) { if (rows.isNotEmpty()) listState.animateScrollToItem(rows.size - 1) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.agent_title)) }) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agent_control), style = MaterialTheme.typography.titleSmall)
+    fun run(text: String) {
+        message = AgentRunner.start(ctx, text.trim())
+        if (message == null) {
+            task = ""
+            // Get out of the way so the agent starts from the app that was open before.
+            onAnswered()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.agent_title))
                         Text(
                             stringResource(if (enabled) R.string.agent_control_on else R.string.agent_control_off),
                             style = MaterialTheme.typography.bodySmall,
+                            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                },
+                actions = {
                     Switch(checked = enabled, onCheckedChange = { on ->
                         if (on) AgentService.turnOn(ctx) else AgentService.turnOff(ctx)
                         tick++
                     })
-                }
-            }
-
-            if (!hasKey) {
-                Text(stringResource(R.string.agent_key_intro), style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = keyInput, onValueChange = { keyInput = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.agent_key_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(enabled = keyInput.isNotBlank(), onClick = {
-                        ApiKeyStore.save(ctx, keyInput); keyInput = ""; hasKey = true
-                    }) { Text(stringResource(R.string.agent_save)) }
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agent_key_saved), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(enabled = !AgentRunner.isBusy, onClick = { ApiKeyStore.clear(ctx); hasKey = false }) { Text(stringResource(R.string.remove)) }
-                }
-            }
-
-            question?.let { q ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(q, style = MaterialTheme.typography.bodyLarge)
-                        OutlinedTextField(value = reply, onValueChange = { reply = it }, modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.agent_answer)) })
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { AgentRunner.reply(reply.ifBlank { "Yes" }); reply = ""; onAnswered() }) {
-                                Text(if (reply.isBlank()) stringResource(R.string.agent_yes) else stringResource(R.string.agent_send))
-                            }
-                            OutlinedButton(onClick = { AgentRunner.reply("No"); reply = ""; onAnswered() }) { Text(stringResource(R.string.agent_no)) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = null) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.agent_clear)) },
+                                enabled = !busy && log.isNotEmpty(),
+                                onClick = { log.clear(); AgentRunner.status.value = AgentRunner.Status.IDLE; menu = false },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.agent_remove_key)) },
+                                enabled = hasKey && !busy,
+                                onClick = { ApiKeyStore.clear(ctx); hasKey = false; menu = false },
+                            )
                         }
                     }
-                }
-            }
-
-            OutlinedTextField(
-                value = task, onValueChange = { task = it }, modifier = Modifier.fillMaxWidth(), minLines = 2,
-                label = { Text(stringResource(R.string.agent_task_label)) }, enabled = !AgentRunner.isBusy,
+                },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (AgentRunner.isBusy) {
-                    Button(onClick = { AgentRunner.stop() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                        Text(stringResource(R.string.agent_stop))
+        },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    question?.let { q -> QuestionCard(q, reply, { reply = it }) { a -> AgentRunner.reply(a); reply = ""; onAnswered() } }
+                    if (busy && question == null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.agent_working), style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    log.lastOrNull { it.kind == "step" || it.kind == "agent" }?.text ?: "",
+                                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                            FilledTonalButton(onClick = { AgentRunner.stop() }) {
+                                Icon(Icons.Filled.Close, contentDescription = null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.agent_stop))
+                            }
+                        }
+                    } else if (!busy) {
+                        message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        if (!enabled || !connected) {
+                            Text(
+                                stringResource(if (enabled) R.string.agent_connecting else R.string.agent_off_hint),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = task, onValueChange = { task = it }, modifier = Modifier.weight(1f),
+                                placeholder = { Text(stringResource(R.string.agent_task_label)) },
+                                shape = RoundedCornerShape(24.dp), maxLines = 4, enabled = hasKey,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            FilledIconButton(
+                                onClick = { run(task) },
+                                enabled = task.isNotBlank() && hasKey && connected,
+                                modifier = Modifier.size(52.dp),
+                            ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.agent_run)) }
+                        }
                     }
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                } else {
-                    Button(enabled = task.isNotBlank() && hasKey && connected, onClick = {
-                        message = AgentRunner.start(ctx, task.trim())
-                        // Get out of the way so the agent starts from the app that was open before.
-                        if (message == null && question == null) onAnswered()
-                    }) { Text(stringResource(R.string.agent_run)) }
-                    if (enabled && !connected) Text(stringResource(R.string.agent_connecting), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Text(stringResource(R.string.agent_privacy), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (status == AgentRunner.Status.DONE) Text(stringResource(R.string.agent_done), color = MaterialTheme.colorScheme.primary)
-
-            SelectionContainer(Modifier.weight(1f)) {
-                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(AgentRunner.log) { e ->
-                        val color = when (e.kind) {
-                            "you" -> MaterialTheme.colorScheme.primary
-                            "error" -> MaterialTheme.colorScheme.error
-                            "step" -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.onSurface
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (!hasKey) {
+                KeyCard(keyInput, { keyInput = it }) { ApiKeyStore.save(ctx, keyInput); keyInput = ""; hasKey = true }
+            }
+            if (rows.isEmpty()) {
+                EmptyState(enabled = hasKey && connected) { example -> task = example }
+            } else {
+                SelectionContainer(Modifier.weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        itemsIndexed(rows) { _, row ->
+                            when (row) {
+                                is Row.Steps -> StepsRow(row.steps, startOpen = busy && row === rows.last())
+                                is Row.Message -> MessageBubble(row.entry, row.isAnswer)
+                            }
                         }
-                        Text(
-                            (if (e.kind == "step") "· " else if (e.kind == "you") "› " else "") + e.text,
-                            color = color,
-                            style = if (e.kind == "step") MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                        )
                     }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun MessageBubble(e: AgentRunner.Entry, isAnswer: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val mine = e.kind == "you"
+    val (bg, fg) = when {
+        mine -> cs.primary to cs.onPrimary
+        e.kind == "error" -> cs.errorContainer to cs.onErrorContainer
+        isAnswer -> cs.primaryContainer to cs.onPrimaryContainer
+        else -> cs.surfaceVariant to cs.onSurfaceVariant
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        Surface(
+            color = bg, contentColor = fg,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp),
+            modifier = Modifier.widthIn(max = 320.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (isAnswer || e.kind == "error") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (isAnswer) Icons.Filled.CheckCircle else Icons.Filled.Warning, contentDescription = null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(if (isAnswer) R.string.agent_answer_title else R.string.agent_failed),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(e.text, style = if (isAnswer) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepsRow(steps: List<String>, startOpen: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    val show = open || startOpen
+    Column(Modifier.fillMaxWidth().padding(start = 8.dp)) {
+        Row(
+            Modifier.clickable { open = !show }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.agent_steps, steps.size),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                if (show) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (show) {
+            Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                steps.forEach {
+                    Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionCard(q: String, reply: String, onReply: (String) -> Unit, send: (String) -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.agent_needs_you), style = MaterialTheme.typography.labelLarge)
+            Text(q, style = MaterialTheme.typography.bodyLarge)
+            OutlinedTextField(
+                value = reply, onValueChange = onReply, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.agent_answer)) }, maxLines = 3,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (reply.isBlank()) {
+                    Button(onClick = { send("Yes") }) { Text(stringResource(R.string.agent_yes)) }
+                    OutlinedButton(onClick = { send("No") }) { Text(stringResource(R.string.agent_no)) }
+                } else {
+                    Button(onClick = { send(reply) }) { Text(stringResource(R.string.agent_send)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyCard(keyInput: String, onChange: (String) -> Unit, save: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Lock, contentDescription = null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.agent_key_label), style = MaterialTheme.typography.titleSmall)
+            }
+            Text(stringResource(R.string.agent_key_intro), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = keyInput, onValueChange = onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = PasswordVisualTransformation(),
+                placeholder = { Text("sk-ant-…") },
+            )
+            Button(enabled = keyInput.isNotBlank(), onClick = save, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.agent_save))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.EmptyState(enabled: Boolean, pick: (String) -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(R.string.agent_empty_title), style = MaterialTheme.typography.titleLarge)
+        Text(
+            stringResource(R.string.agent_empty_hint), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        listOf(R.string.agent_example_1, R.string.agent_example_2, R.string.agent_example_3).forEach { id ->
+            val text = stringResource(id)
+            SuggestionChip(onClick = { pick(text) }, label = { Text(text) }, enabled = true)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.agent_privacy), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.8f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
