@@ -23,6 +23,12 @@ fn fmt_time(secs: i64) -> String {
     glib::DateTime::from_unix_local(secs).and_then(|d| d.format("%Y-%m-%d %H:%M")).map(|s| s.to_string()).unwrap_or_default()
 }
 
+/// Run blocking work off the GTK thread and get its Result back, without the
+/// generic error toast of `App::run` (callers show errors where they belong).
+fn run_result<T: Send + 'static>(app: &Rc<App>, work: impl FnOnce(&droiddeck_core::DroidDeck) -> Result<T, droiddeck_core::CoreError> + Send + 'static, done: impl FnOnce(&Rc<App>, Result<T, droiddeck_core::CoreError>) + 'static) {
+    app.run("", move |c| Ok(work(c)), done);
+}
+
 fn state_label(d: &DeviceInfo) -> String {
     if !d.hint.is_empty() {
         return if d.state == DeviceState::Unauthorized { tr("hint.unauthorized") } else { d.hint.clone() };
@@ -33,10 +39,10 @@ fn state_label(d: &DeviceInfo) -> String {
     }
 }
 
-fn transport_label(t: Transport) -> &'static str {
+fn transport_label(t: Transport) -> String {
     match t {
-        Transport::Link => "Link (Wi-Fi)",
-        other => other.label(),
+        Transport::Link => tr("label.link_wifi"),
+        other => other.label().to_string(),
     }
 }
 
@@ -82,6 +88,10 @@ pub struct Pages {
     transfer_rows: RefCell<BTreeMap<u64, TransferRow>>,
     app: std::rc::Weak<App>,
     pairing_dialog: RefCell<Option<adw::Dialog>>,
+    /// Bumped for every pairing dialog, so closing an older one doesn't stop a newer session (F24).
+    pairing_gen: std::cell::Cell<u64>,
+    /// Rebuilds the companion list in Settings (F13).
+    links_refresh: Rc<dyn Fn()>,
 }
 
 impl Pages {
@@ -101,6 +111,7 @@ impl Pages {
 
 
         stack.add_titled_with_icon(&apps_page(app), Some("apps"), &tr("tab.apps"), "view-app-grid-symbolic");
+        stack.add_titled_with_icon(&contacts_page(app), Some("contacts"), &tr("tab.contacts"), "x-office-address-book-symbolic");
 
         let transfers_list = gtk::ListBox::new();
         transfers_list.add_css_class("boxed-list");
@@ -112,7 +123,11 @@ impl Pages {
         stack.add_titled_with_icon(&crate::mirror::mirror_page(app), Some("mirror"), &tr("action.mirror"), "video-display-symbolic");
         #[cfg(feature = "mirror")]
         stack.add_titled_with_icon(&crate::webcam::webcam_page(app), Some("webcam"), &tr("tab.webcam"), "camera-web-symbolic");
-        stack.add_titled_with_icon(&settings_page(app), Some("settings"), &tr("tab.settings"), "emblem-system-symbolic");
+        let (settings, links_refresh) = settings_page(app);
+        stack.add_titled_with_icon(&settings, Some("settings"), &tr("tab.settings"), "emblem-system-symbolic");
+        // The Files page follows the selected phone (also when chosen in the picker).
+        let f = files.clone();
+        app.device_hooks.borrow_mut().push(Rc::new(move |app| f.device_changed(app)));
 
         let p = Self {
             stack: stack.clone(),
@@ -124,6 +139,8 @@ impl Pages {
             transfer_rows: RefCell::new(BTreeMap::new()),
             app: Rc::downgrade(app),
             pairing_dialog: RefCell::new(None),
+            pairing_gen: std::cell::Cell::new(0),
+            links_refresh,
         };
         p.reload_clips(app);
         p
@@ -131,6 +148,10 @@ impl Pages {
 
     pub fn show(&self, name: &str) {
         self.stack.set_visible_child_name(name);
+    }
+
+    pub fn refresh_links(&self) {
+        (self.links_refresh)();
     }
 
     pub fn devices_changed(&self, app: &Rc<App>) {
@@ -173,10 +194,12 @@ impl Pages {
     pub fn reload_clips(&self, app: &Rc<App>) {
         clear_listbox(&self.clip_list);
         for c in app.core.clipboard_history(self.clip_search.text().to_string(), 300) {
-            let title = if c.kind == "image" { "🖼 image".to_string() } else { c.text.chars().take(200).collect::<String>() };
+            let title = if c.kind == "image" { format!("🖼 {}", tr("label.image")) } else { c.text.chars().take(200).collect::<String>() };
+            // Device names are the phone's own: escape them like the text (F24).
+            let sub = format!("{}{} · {}", if c.pinned { "📌 " } else { "" }, if c.device.is_empty() { c.source.clone() } else { c.device.clone() }, fmt_time(c.ts));
             let row = adw::ActionRow::builder()
                 .title(glib::markup_escape_text(&title).as_str())
-                .subtitle(format!("{}{} · {}", if c.pinned { "📌 " } else { "" }, if c.device.is_empty() { c.source.clone() } else { c.device.clone() }, fmt_time(c.ts)))
+                .subtitle(glib::markup_escape_text(&sub).as_str())
                 .build();
             row.set_title_lines(3);
             let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
@@ -186,7 +209,7 @@ impl Pages {
             let c2 = c.clone();
             copy.connect_clicked(move |_| {
                 if c2.kind != "text" {
-                    me.toast("DroidDeck syncs text only");
+                    me.toast(&tr("msg.text_only"));
                     return;
                 }
                 // Moves the entry to the top instead of adding it again (CB8).
@@ -207,7 +230,7 @@ impl Pages {
             let id = c.id;
             send.connect_clicked(move |_| {
                 let s = me.serial().unwrap_or_default();
-                me.run("Send", move |core| core.resend_clip(id, s), |me, _| me.toast(&tr("msg.sent")));
+                me.run(&tr("action.resend"), move |core| core.resend_clip(id, s), |me, _| me.toast(&tr("msg.sent")));
             });
             let pin = gtk::Button::from_icon_name(if c.pinned { "view-pin-symbolic" } else { "pin-symbolic" });
             pin.set_valign(gtk::Align::Center);
@@ -222,6 +245,7 @@ impl Pages {
             });
             let del = gtk::Button::from_icon_name("user-trash-symbolic");
             del.set_valign(gtk::Align::Center);
+            del.set_tooltip_text(Some(&tr("action.delete")));
             let me = app.clone();
             del.connect_clicked(move |_| {
                 let _ = me.core.clip_delete(id);
@@ -238,17 +262,29 @@ impl Pages {
     }
 
     pub fn show_pairing(&self, app: &Rc<App>, t: droiddeck_core::ffi::PairingTicket) {
+        // A second Pair replaces the first dialog; closing that one must not stop
+        // the new pairing session (F24).
+        let gen = self.pairing_gen.get() + 1;
+        self.pairing_gen.set(gen);
+        if let Some(old) = self.pairing_dialog.borrow_mut().take() {
+            old.close();
+        }
         let content = page_box();
         content.append(&gtk::Label::new(Some(&tr("label.scan_qr"))));
         let pic = gtk::Picture::for_filename(&t.qr_png_path);
         pic.set_size_request(300, 300);
         content.append(&pic);
-        let fp = gtk::Label::new(Some(&format!("Desktop certificate {}", t.fingerprint)));
+        let fp = gtk::Label::new(Some(&format!("{} {}", tr("label.desktop_cert"), t.fingerprint)));
         fp.add_css_class("monospace");
         content.append(&fp);
         let d = adw::Dialog::builder().title(tr("action.pair")).child(&content).content_width(380).build();
         let me = app.clone();
-        d.connect_closed(move |_| me.core.stop_pairing());
+        d.connect_closed(move |_| {
+            let current = me.pages.borrow().as_ref().map(|p| p.pairing_gen.get() == gen).unwrap_or(true);
+            if current {
+                me.core.stop_pairing();
+            }
+        });
         if let Some(w) = app.window.borrow().as_ref() {
             d.present(Some(w));
         }
@@ -273,18 +309,18 @@ fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
     icon.add_css_class("accent");
     hero.append(&icon);
     let intro = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let title = gtk::Label::new(Some("Bring your devices together"));
+    let title = gtk::Label::new(Some(&tr("devices.hero_title")));
     title.add_css_class("title-1");
     title.set_xalign(0.0);
     intro.append(&title);
-    let description = gtk::Label::new(Some("Move files, share your clipboard, and bring your phone screen to your desktop."));
+    let description = gtk::Label::new(Some(&tr("devices.hero_body")));
     description.set_xalign(0.0);
     description.set_wrap(true);
     description.add_css_class("dim-label");
     intro.append(&description);
     hero.append(&intro);
     b.append(&hero);
-    let heading = gtk::Label::new(Some("Your devices"));
+    let heading = gtk::Label::new(Some(&tr("devices.heading")));
     heading.add_css_class("title-3");
     heading.set_xalign(0.0);
     b.append(&heading);
@@ -315,16 +351,14 @@ fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
         if let Some(obj) = devices.item(row.index() as u32).and_downcast::<BoxedAnyObject>() {
             let d = obj.borrow::<DeviceInfo>().clone();
             if d.state == DeviceState::Device {
-                *me.selected.borrow_mut() = Some(d.serial.clone());
-                me.update_battery_label();
-                if let Some(p) = me.pages.borrow().as_ref() { p.files.device_changed(&me); }
+                me.select_device(d.serial.clone());
             }
             device_dialog(&me, &d);
         }
     });
     let empty = adw::StatusPage::builder().icon_name("cable-connector-symbolic")
-        .title("Connect your phone")
-        .description("Connect your Android phone with a USB cable, unlock it, and approve the connection prompt. To go wireless, open your device details after connecting over USB and pair the companion app.").build();
+        .title(tr("devices.empty_title"))
+        .description(tr("devices.empty_body")).build();
     let state = gtk::Stack::new();
     state.set_vexpand(true);
     state.add_named(&list, Some("list"));
@@ -342,10 +376,7 @@ fn devices_page(app: &Rc<App>, store: &gio::ListStore) -> gtk::Widget {
         button.add_css_class("pill");
         actions.append(&button);
     }
-    actions.set_sensitive(false);
-    let me = app.clone();
-    let quick = actions.clone();
-    store.connect_items_changed(move |_, _, _, _| quick.set_sensitive(me.selected_device().is_some()));
+    // The actions are only enabled with a phone (App::device_changed).
     b.append(&actions);
     scrolled(&b).upcast()
 }
@@ -363,12 +394,33 @@ fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {
         r.add_css_class("warning");
         group.add(&r);
     }
-    group.add(&row("Serial", &d.serial));
+    group.add(&row(&tr("label.serial"), &d.serial));
     group.add(&row(&tr("col.state"), &state_label(d)));
     group.add(&row(&tr("col.connection"), &format!("{}{}", transport_label(d.transport), d.usb_path.as_ref().map(|u| format!(" ({u})")).unwrap_or_default())));
     group.add(&row("Android", &if d.android_version.is_empty() { "—".into() } else { format!("{} (SDK {})", d.android_version, d.sdk) }));
     group.add(&row(&tr("label.battery"), &format!("{} {} {}", battery_text(d), d.battery_status, d.battery_temp_c.map(|t| format!("{t:.1} °C")).unwrap_or_default())));
     group.add(&row(&tr("label.link"), &tr(if d.link_connected { "label.connected" } else { "label.disconnected" })));
+    // The companion link's last error, with Pair again (F13, WP2 step 9). The
+    // core gives the error as text only; a classified kind needs a core change.
+    let link = app.core.link_status().into_iter().find(|s| s.adb_serial == d.serial || d.other_routes.contains(&s.adb_serial));
+    if let Some(s) = link.filter(|s| !s.connected && !s.last_error.is_empty()) {
+        let r = row(&tr("label.link_error"), &s.last_error);
+        r.add_css_class("warning");
+        let again = button(&tr("action.pair_again"));
+        again.set_valign(gtk::Align::Center);
+        let (me, serial, usb) = (app.clone(), d.serial.clone(), d.transport == Transport::Usb);
+        again.connect_clicked(move |b| {
+            b.set_sensitive(false);
+            let s = serial.clone();
+            me.run(&tr("action.pair"), move |c| if usb { c.pair_over_usb(s) } else { c.start_pairing() }, |me, t| {
+                if let Some(p) = me.pages.borrow().as_ref() {
+                    p.show_pairing(me, t)
+                }
+            });
+        });
+        r.add_suffix(&again);
+        group.add(&r);
+    }
     let clip = app.core.clipboard_status(d.serial.clone());
     if !clip.text.is_empty() {
         group.add(&row(&tr("tab.clipboard"), &clip.text));
@@ -376,18 +428,18 @@ fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {
     page.add(&group);
 
     if d.state == DeviceState::Device {
-        let vols = adw::PreferencesGroup::builder().title("Storage").build();
+        let vols = adw::PreferencesGroup::builder().title(tr("label.storage")).build();
         page.add(&vols);
         let serial = d.serial.clone();
         let vg = vols.clone();
         app.run(
-            "Storage",
+            &tr("label.storage"),
             move |c| Ok(c.volumes(serial)),
             move |_, list| {
                 for v in list {
                     let r = adw::ActionRow::builder()
                         .title(glib::markup_escape_text(&v.label).as_str())
-                        .subtitle(if v.total_bytes > 0 { format!("{} free of {}", fmt_bytes(v.free_bytes), fmt_bytes(v.total_bytes)) } else { v.path.clone() })
+                        .subtitle(glib::markup_escape_text(&if v.total_bytes > 0 { format!("{} {} {}", fmt_bytes(v.free_bytes), tr("label.free_of"), fmt_bytes(v.total_bytes)) } else { v.path.clone() }).as_str())
                         .build();
                     vg.add(&r);
                 }
@@ -404,31 +456,32 @@ fn device_dialog(app: &Rc<App>, d: &DeviceInfo) {
             let s = d.serial.clone();
             pair.connect_clicked(move |_| {
                 let s = s.clone();
-                me.run("Pair", move |c| c.pair_over_usb(s), |me, t| {
+                me.run(&tr("action.pair"), move |c| c.pair_over_usb(s), |me, t| {
                     if let Some(p) = me.pages.borrow().as_ref() {
                         p.show_pairing(me, t)
                     }
                 });
             });
             bx.append(&pair);
-            let wifi = button("Wireless adb");
+            let wifi = button(&tr("label.wireless_adb"));
             let me = app.clone();
             let s = d.serial.clone();
             wifi.connect_clicked(move |_| {
                 let s = s.clone();
-                me.run("Wireless", move |c| c.enable_wireless(s), |me, a| me.toast(&format!("Wireless adb on {a}")));
+                me.run(&tr("label.wireless_adb"), move |c| c.enable_wireless(s), |me, a| me.toast(&format!("{}: {a}", tr("label.wireless_adb"))));
             });
             bx.append(&wifi);
         }
         if matches!(d.transport, Transport::Usb | Transport::Wifi) {
-            let shot = button("Screenshot");
+            let shot = button(&tr("action.screenshot"));
             let me = app.clone();
             let s = d.serial.clone();
             shot.connect_clicked(move |_| {
                 let s = s.clone();
                 let dir = glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir).to_string_lossy().into_owned();
-                me.run("Screenshot", move |c| c.screenshot(s, dir), |me, p| me.toast(&format!("Saved {p}")));
+                me.run(&tr("action.screenshot"), move |c| c.screenshot(s, dir), |me, p| me.toast(&format!("{} {p}", tr("msg.saved"))));
             });
+
             bx.append(&shot);
         }
         actions.add(&bx);
@@ -459,6 +512,10 @@ pub struct FilesPage {
     results: RefCell<Option<Vec<FileEntry>>>,
     /// Bumped by every search and Cancel so a late answer is ignored.
     search_token: std::cell::Cell<u64>,
+    /// Bumped by every folder listing, so an older, slower answer can't replace a newer one (F15).
+    list_token: std::cell::Cell<u64>,
+    /// A mount for drag-out is being made (F21: only while the Files page is used).
+    mounting: std::cell::Cell<bool>,
     /// The rows on screen, in order, after filter and sort.
     shown: RefCell<Vec<FileEntry>>,
     filter: gtk::SearchEntry,
@@ -525,17 +582,18 @@ impl FilesPage {
         let bar = toolbar();
         let volumes = gtk::DropDown::from_strings(&[]);
         let back_btn = gtk::Button::from_icon_name("go-previous-symbolic");
-        back_btn.set_tooltip_text(Some("Back (Alt+Left)"));
+        back_btn.set_tooltip_text(Some(&format!("{} (Alt+Left)", tr("action.back"))));
         let fwd_btn = gtk::Button::from_icon_name("go-next-symbolic");
-        fwd_btn.set_tooltip_text(Some("Forward (Alt+Right)"));
+        fwd_btn.set_tooltip_text(Some(&format!("{} (Alt+Right)", tr("action.forward"))));
         let up = gtk::Button::from_icon_name("go-up-symbolic");
-        up.set_tooltip_text(Some("Up (Alt+Up)"));
+        up.set_tooltip_text(Some(&format!("{} (Alt+Up)", tr("action.up"))));
         // The path: type one and press Enter (Ctrl+L), FM9.
         let path_label = gtk::Entry::new();
         path_label.set_hexpand(true);
         let paste_btn = gtk::Button::from_icon_name("edit-paste-symbolic");
         paste_btn.set_visible(false);
         let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
+        refresh.set_tooltip_text(Some(&tr("action.refresh")));
         let newdir = gtk::Button::from_icon_name("folder-new-symbolic");
         newdir.set_tooltip_text(Some(&tr("action.new_folder")));
         let upload = gtk::Button::from_icon_name("document-send-symbolic");
@@ -620,6 +678,8 @@ impl FilesPage {
             entries: RefCell::new(vec![]),
             results: RefCell::new(None),
             search_token: std::cell::Cell::new(0),
+            list_token: std::cell::Cell::new(0),
+            mounting: std::cell::Cell::new(false),
             shown: RefCell::new(vec![]),
             filter,
             sort,
@@ -648,6 +708,9 @@ impl FilesPage {
         });
         page.update_nav();
         page.update_desc_icon();
+        // Mount for drag-out only once the Files page is used (F21).
+        let p = page.clone();
+        page.root.connect_map(move |_| p.ensure_mount());
         let p = page.clone();
         up.connect_clicked(move |_| p.go_up());
         let p = page.clone();
@@ -807,7 +870,7 @@ impl FilesPage {
                 i += 1;
             }
             let path = droiddeck_core::files::join(&p.path.borrow(), &name);
-            p.act("mkdir", move |c, s| c.mkdir(s, path));
+            p.act(&tr("action.new_folder"), move |c, s| c.mkdir(s, path));
         });
         let p = page.clone();
         upload.connect_clicked(move |_| {
@@ -857,7 +920,7 @@ impl FilesPage {
         let me = self.clone();
         ask_conflict(&self.app(), clashes, move |policy| {
             let (paths, dir) = (paths.clone(), dir.clone());
-            me.act_then("copy", move |c, s| c.push_many(s, paths, dir, policy).map(|_| ()), || {});
+            me.act_then(&tr("action.upload"), move |c, s| c.push_many(s, paths, dir, policy).map(|_| ()), || {});
         });
     }
 
@@ -888,7 +951,7 @@ impl FilesPage {
             let (me, items) = (me.clone(), items.clone());
             ask_conflict(&app, clashes, move |policy| {
                 let (items, dir) = (items.clone(), dir.clone());
-                me.act_then("copy", move |c, s| c.pull_many(s, items, dir, policy).map(|_| ()), || {});
+                me.act_then(&tr("action.download"), move |c, s| c.pull_many(s, items, dir, policy).map(|_| ()), || {});
             });
         });
     }
@@ -899,19 +962,31 @@ impl FilesPage {
             return;
         }
         *self.serial.borrow_mut() = s.clone();
+        *self.mount.borrow_mut() = None;
+        // Lists of the old phone must not be acted on for the new one (F17).
+        self.list_token.set(self.list_token.get() + 1);
+        self.entries.borrow_mut().clear();
+        self.shown.borrow_mut().clear();
+        self.selected.borrow_mut().clear();
+        *self.clip.borrow_mut() = None;
+        self.update_nav();
         let Some(serial) = s else {
             clear_listbox(&self.list);
+            self.update_status();
             return;
         };
-        *self.mount.borrow_mut() = None;
         *self.results.borrow_mut() = None;
         self.banner.set_revealed(false);
-        // Mount the phone so rows can be dragged straight into Nautilus.
+        clear_listbox(&self.list);
+        if self.root.is_mapped() {
+            self.ensure_mount();
+        }
         let me = self.clone();
         let s2 = serial.clone();
-        app.run("Mount", move |c| c.mount(s2), move |_, info| *me.mount.borrow_mut() = Some(info));
-        let me = self.clone();
-        app.run("Volumes", move |c| Ok(c.volumes(serial)), move |_, vols| {
+        app.run(&tr("tab.files"), move |c| Ok(c.volumes(serial)), move |_, vols| {
+            if me.serial.borrow().as_deref() != Some(s2.as_str()) {
+                return; // another phone was chosen meanwhile
+            }
             let labels: Vec<&str> = vols.iter().map(|v| v.label.as_str()).collect();
             me.volumes.set_model(Some(&gtk::StringList::new(&labels)));
             *me.volume_paths.borrow_mut() = vols.iter().map(|v| v.path.clone()).collect();
@@ -924,6 +999,25 @@ impl FilesPage {
                 *me.path.borrow_mut() = v.path.clone();
             }
             me.reload();
+        });
+    }
+
+    /// Mount the phone so rows can be dragged straight into Nautilus. Quiet:
+    /// drag-out just isn't offered when it fails ("Open in file manager" shows the error).
+    fn ensure_mount(self: &Rc<Self>) {
+        let Some(serial) = self.serial.borrow().clone() else { return };
+        if self.mount.borrow().is_some() || self.mounting.replace(true) {
+            return;
+        }
+        let me = self.clone();
+        let s2 = serial.clone();
+        run_result(&self.app(), move |c| c.mount(s2), move |_, r| {
+            me.mounting.set(false);
+            match r {
+                Ok(info) if me.serial.borrow().as_deref() == Some(serial.as_str()) => *me.mount.borrow_mut() = Some(info),
+                Ok(_) => {}
+                Err(e) => log::warn!("mount for drag-out: {e}"),
+            }
         });
     }
 
@@ -943,7 +1037,7 @@ impl FilesPage {
         let clip = self.clip.borrow();
         self.paste_btn.set_visible(clip.is_some());
         if let Some((paths, cut)) = &*clip {
-            self.paste_btn.set_tooltip_text(Some(&format!("{} {} {} (Ctrl+V)", tr("action.paste"), paths.len(), if *cut { "(cut)" } else { "" })));
+            self.paste_btn.set_tooltip_text(Some(&format!("{} {}{} (Ctrl+V)", tr("action.paste"), paths.len(), if *cut { format!(" ({})", tr("action.cut").to_lowercase()) } else { String::new() })));
         }
     }
 
@@ -1018,12 +1112,12 @@ impl FilesPage {
         let me = self.clone();
         let app = self.app();
         let (p2, d2) = (paths.clone(), dir.clone());
-        app.run("Paste", move |c| c.phone_conflicts(serial, p2, d2), move |app, clashes| {
+        app.run(&tr("action.paste"), move |c| c.phone_conflicts(serial, p2, d2), move |app, clashes| {
             let (me, paths, dir) = (me.clone(), paths.clone(), dir.clone());
             ask_conflict(app, clashes, move |policy| {
                 let (paths, dir, me2) = (paths.clone(), dir.clone(), me.clone());
                 me.act_then(
-                    if cut { "move" } else { "copy" },
+                    &tr("action.paste"),
                     move |c, s| if cut { c.move_items(s, paths, dir, policy).map(|_| ()) } else { c.copy_items(s, paths, dir, policy).map(|_| ()) },
                     move || {
                         if cut {
@@ -1088,7 +1182,7 @@ impl FilesPage {
         let Some(s) = self.serial.borrow().clone() else { return };
         let p = e.path.clone();
         let me = self.clone();
-        self.app().run("Open", move |c| c.open_copy(s, p), move |_, oc| {
+        self.app().run(&tr("action.open"), move |c| c.open_copy(s, p), move |_, oc| {
             me.pending_open.borrow_mut().insert(oc.transfer_id, oc.local_path);
         });
     }
@@ -1096,7 +1190,7 @@ impl FilesPage {
     fn update_status(&self) {
         let shown = self.shown.borrow();
         let sel = self.selected.borrow();
-        let mut parts = vec![format!("{} items", shown.len())];
+        let mut parts = vec![format!("{} {}", shown.len(), tr("label.items"))];
         if !sel.is_empty() {
             let size: u64 = shown.iter().filter(|e| sel.contains(&e.path) && !e.is_dir).map(|e| e.size).sum();
             parts.push(format!("{} {} ({})", sel.len(), tr("label.selected"), fmt_bytes(size)));
@@ -1105,7 +1199,7 @@ impl FilesPage {
         let vols = self.volume_paths.borrow();
         if let Some((i, _)) = vols.iter().enumerate().filter(|(_, v)| droiddeck_core::files::is_same_or_ancestor(v, &path)).max_by_key(|(_, v)| v.len()) {
             if let Some(free) = self.volume_free.borrow().get(i).filter(|f| **f > 0) {
-                parts.push(format!("{} free", fmt_bytes(*free)));
+                parts.push(format!("{} {}", fmt_bytes(*free), tr("label.free")));
             }
         }
         self.status.set_text(&parts.join(" · "));
@@ -1133,8 +1227,14 @@ impl FilesPage {
         let Some(serial) = self.serial.borrow().clone() else { return };
         let path = self.path.borrow().clone();
         self.path_label.set_text(&path);
+        let token = self.list_token.get() + 1;
+        self.list_token.set(token);
         let me = self.clone();
-        self.app().run("List", move |c| c.list_dir(serial, path), move |_, entries| {
+        self.app().run(&tr("tab.files"), move |c| c.list_dir(serial, path), move |_, entries| {
+            // A newer listing, another folder or another phone (F15).
+            if me.list_token.get() != token {
+                return;
+            }
             *me.entries.borrow_mut() = entries;
             me.render();
         });
@@ -1198,7 +1298,7 @@ impl FilesPage {
         self.banner.set_revealed(true);
         let me = self.clone();
         let q2 = q.clone();
-        self.app().run("Search", move |c| Ok(c.search_files(serial, root, q2, 2000, deep)), move |app, r| {
+        self.app().run(&tr("action.search_phone"), move |c| Ok(c.search_files(serial, root, q2, 2000, deep)), move |app, r| {
             if me.search_token.get() != token {
                 return; // a newer search, Cancel or another folder
             }
@@ -1276,7 +1376,7 @@ impl FilesPage {
             let paths = paths.clone();
             let me2 = me.clone();
             me.act_then(
-                "delete",
+                &tr("action.delete"),
                 move |c, s| {
                     for p in paths {
                         c.delete(s.clone(), p)?;
@@ -1395,7 +1495,7 @@ impl FilesPage {
         let (me, p) = (self.clone(), e.path.clone());
         add("dup", &tr("action.duplicate"), Box::new(move || {
             let p = p.clone();
-            me.act("duplicate", move |c, s| c.duplicate(s, p).map(|_| ()));
+            me.act(&tr("action.duplicate"), move |c, s| c.duplicate(s, p).map(|_| ()));
         }));
         let (me, e2) = (self.clone(), e.clone());
         add("delete", &tr("action.delete"), Box::new(move || me.confirm_delete(&e2)));
@@ -1446,9 +1546,9 @@ impl FilesPage {
         let Some(s) = self.serial.borrow().clone() else { return };
         let p = e.path.clone();
         let name = e.name.clone();
-        self.app().run("Edit", move |c| c.edit_in_place(s, p), move |me, local| {
+        self.app().run(&tr("action.edit"), move |c| c.edit_in_place(s, p), move |me, local| {
             let _ = gio::AppInfo::launch_default_for_uri(&gio::File::for_path(&local).uri(), gio::AppLaunchContext::NONE);
-            me.toast(&format!("Editing {name} — saves go back to the phone"));
+            me.toast(&format!("{name}: {}", tr("msg.editing")));
         });
     }
 
@@ -1457,17 +1557,27 @@ impl FilesPage {
     }
 
     fn rename(self: &Rc<Self>, e: &FileEntry) {
-        let entry = gtk::Entry::builder().text(&e.name).build();
+        let entry = gtk::Entry::builder().text(&e.name).activates_default(true).build();
         let d = adw::AlertDialog::builder().heading(tr("action.rename")).extra_child(&entry).build();
-        d.add_responses(&[("cancel", &tr("action.cancel")), ("ok", "OK")]);
+        d.add_responses(&[("cancel", &tr("action.cancel")), ("ok", &tr("action.rename"))]);
         d.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+        d.set_default_response(Some("ok"));
+        // A name, not a path: no "/", not empty, not "." or ".." (F15).
+        let valid = |t: &str| {
+            let t = t.trim();
+            !t.is_empty() && t != "." && t != ".." && !t.contains('/') && !t.contains('\0')
+        };
+        let (dd, old) = (d.clone(), e.name.clone());
+        entry.connect_changed(move |en| dd.set_response_enabled("ok", valid(&en.text()) && en.text().trim() != old));
+        d.set_response_enabled("ok", false);
         let me = self.clone();
         let from = e.path.clone();
         d.connect_response(None, move |_, r| {
-            if r == "ok" {
-                let to = droiddeck_core::files::join(&droiddeck_core::files::parent(&from), &entry.text());
+            let name = entry.text().trim().to_string();
+            if r == "ok" && valid(&name) {
+                let to = droiddeck_core::files::join(&droiddeck_core::files::parent(&from), &name);
                 let from = from.clone();
-                me.act("rename", move |c, s| c.rename(s, from, to));
+                me.act(&tr("action.rename"), move |c, s| c.rename(s, from, to));
             }
         });
         let app = self.app();
@@ -1483,8 +1593,9 @@ impl FilesPage {
         d.connect_response(None, move |_, r| {
             if r == "delete" {
                 let p = p.clone();
-                me.act("delete", move |c, s| c.delete(s, p));
+                me.act(&tr("action.delete"), move |c, s| c.delete(s, p));
             }
+
         });
         let app = self.app();
         d.present(app.window.borrow().as_ref());
@@ -1507,7 +1618,11 @@ fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry)
     let auto = gtk::CheckButton::with_label(&tr("label.clip_auto"));
     auto.set_active(app.core.clip_auto_sync());
     let me = app.clone();
-    auto.connect_toggled(move |c| me.core.set_clip_auto_sync(c.is_active()));
+    // Turning it off stops the phone helpers: not on the GTK thread (F10).
+    auto.connect_toggled(move |c| {
+        let (core, on) = (me.core.clone(), c.is_active());
+        std::thread::spawn(move || core.set_clip_auto_sync(on));
+    });
     bar.append(&auto);
     let push = button(&tr("action.clip_push"));
     push.set_action_name(Some("app.push-clipboard"));
@@ -1525,11 +1640,7 @@ fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry)
     bar.append(&pull);
     bar.append(&clear);
     b.append(&bar);
-    let hint = gtk::Label::new(Some(if app.clip_relay.get() {
-        "Background sync is on (DroidDeck GNOME extension)."
-    } else {
-        "GNOME on Wayland only lets the focused app use the clipboard. Turn on the DroidDeck clipboard extension (Settings › Clipboard) to sync in the background; until then it syncs when DroidDeck's window gets focus."
-    }));
+    let hint = gtk::Label::new(Some(&tr(if app.clip_relay.get() { "clip.hint_on" } else { "clip.hint_off" })));
     hint.set_wrap(true);
     hint.set_xalign(0.0);
     hint.add_css_class("dim-label");
@@ -1539,6 +1650,61 @@ fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry)
 }
 
 // ---------------- Photos ----------------
+
+/// Thumbnails are fetched by at most four workers; the newest request goes
+/// first (the tiles on screen) and old ones are dropped (F5).
+struct ThumbQueue {
+    app: Rc<App>,
+    /// (cache key, serial, item, deliver)
+    #[allow(clippy::type_complexity)]
+    pending: RefCell<Vec<(String, String, droiddeck_core::photos::PhotoItem, Box<dyn FnOnce(Option<String>)>)>>,
+    running: std::cell::Cell<usize>,
+    /// Bumped when the phone changes: answers for the old phone are dropped.
+    gen: std::cell::Cell<u64>,
+    /// Called with the keys of dropped requests so they can be asked again.
+    forget: RefCell<Option<Box<dyn Fn(&str)>>>,
+}
+
+impl ThumbQueue {
+    const WORKERS: usize = 4;
+    const MAX_PENDING: usize = 120;
+
+    fn push(self: &Rc<Self>, key: String, serial: String, item: droiddeck_core::photos::PhotoItem, deliver: Box<dyn FnOnce(Option<String>)>) {
+        let mut p = self.pending.borrow_mut();
+        p.push((key, serial, item, deliver));
+        if p.len() > Self::MAX_PENDING {
+            let (k, ..) = p.remove(0);
+            drop(p);
+            if let Some(f) = self.forget.borrow().as_ref() {
+                f(&k);
+            }
+        } else {
+            drop(p);
+        }
+        self.pump();
+    }
+
+    fn pump(self: &Rc<Self>) {
+        while self.running.get() < Self::WORKERS {
+            let Some((_, serial, item, deliver)) = self.pending.borrow_mut().pop() else { return };
+            self.running.set(self.running.get() + 1);
+            let (me, gen) = (self.clone(), self.gen.get());
+            // Failures leave the placeholder; no toast per thumbnail.
+            run_result(&self.app, move |c| c.photo_thumbnail(serial, item), move |_, r| {
+                me.running.set(me.running.get() - 1);
+                if me.gen.get() == gen {
+                    deliver(r.ok().flatten());
+                }
+                me.pump();
+            });
+        }
+    }
+
+    fn clear(&self) {
+        self.gen.set(self.gen.get() + 1);
+        self.pending.borrow_mut().clear();
+    }
+}
 
 fn photos_page(app: &Rc<App>) -> gtk::Widget {
     use droiddeck_core::photos::PhotoItem;
@@ -1557,7 +1723,7 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
     bar.append(&import_new);
     bar.append(&import_all);
     b.append(&bar);
-    let info = gtk::Label::new(Some("Import copies to this computer and skips files already there. Nothing is deleted from the phone."));
+    let info = gtk::Label::new(Some(&tr("photos.info")));
     info.set_xalign(0.0);
     info.set_wrap(true);
     info.add_css_class("dim-label");
@@ -1568,6 +1734,13 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
     let sel = gtk::MultiSelection::new(Some(store.clone()));
     let thumbs: Rc<RefCell<BTreeMap<String, Option<String>>>> = Rc::new(RefCell::new(BTreeMap::new()));
     let imported: Rc<RefCell<std::collections::HashSet<String>>> = Rc::new(RefCell::new(Default::default()));
+    // The phone the grid was loaded from: imports, thumbnails and the viewer use it (F17).
+    let loaded_for: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let queue = Rc::new(ThumbQueue { app: app.clone(), pending: RefCell::new(vec![]), running: std::cell::Cell::new(0), gen: std::cell::Cell::new(0), forget: RefCell::new(None) });
+    let th = thumbs.clone();
+    *queue.forget.borrow_mut() = Some(Box::new(move |k: &str| {
+        th.borrow_mut().remove(k);
+    }));
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, li| {
         let li = li.downcast_ref::<gtk::ListItem>().unwrap();
@@ -1582,7 +1755,7 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
         badge.set_valign(gtk::Align::End);
         badge.set_margin_end(4);
         badge.set_margin_bottom(4);
-        badge.set_tooltip_text(Some("Already on this computer"));
+        badge.set_tooltip_text(Some(&tr("photos.on_computer")));
         overlay.add_overlay(&badge);
         let name = gtk::Label::new(None);
         name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -1592,7 +1765,7 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
         v.append(&name);
         li.set_child(Some(&v));
     });
-    let (me, th, imp) = (app.clone(), thumbs.clone(), imported.clone());
+    let (th, imp, q, lf) = (thumbs.clone(), imported.clone(), queue.clone(), loaded_for.clone());
     factory.connect_bind(move |_, li| {
         let li = li.downcast_ref::<gtk::ListItem>().unwrap();
         let Some(obj) = li.item().and_downcast::<BoxedAnyObject>() else { return };
@@ -1614,29 +1787,34 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
             Some(Some(p)) => pic.set_filename(Some(&p)),
             Some(None) => {}
             None => {
-                let Some(s) = me.serial() else { return };
+                let Some(s) = lf.borrow().clone() else { return };
                 th.borrow_mut().insert(item.path.clone(), None);
                 let (th2, key, pic) = (th.clone(), item.path.clone(), pic.clone());
                 let shown = name.clone();
-                me.run("Thumb", move |c| c.photo_thumbnail(s, item), move |_, p| {
-                    th2.borrow_mut().insert(key.clone(), p.clone());
-                    // The tile may show another item by now.
-                    if let Some(p) = p {
-                        if shown.text().as_str() == key.rsplit('/').next().unwrap_or("") {
-                            pic.set_filename(Some(&p));
+                q.push(
+                    key.clone(),
+                    s,
+                    item,
+                    Box::new(move |p| {
+                        th2.borrow_mut().insert(key.clone(), p.clone());
+                        // The tile may show another item by now.
+                        if let Some(p) = p {
+                            if shown.text().as_str() == key.rsplit('/').next().unwrap_or("") {
+                                pic.set_filename(Some(&p));
+                            }
                         }
-                    }
-                });
+                    }),
+                );
             }
         }
     });
     let grid = gtk::GridView::builder().model(&sel).factory(&factory).max_columns(12).min_columns(2).enable_rubberband(true).build();
     b.append(&scrolled(&grid));
     let items: Rc<RefCell<Vec<PhotoItem>>> = Rc::new(RefCell::new(vec![]));
-    let (me, it) = (app.clone(), items.clone());
+    let (me, it, lf) = (app.clone(), items.clone(), loaded_for.clone());
     grid.connect_activate(move |_, pos| {
         let list = it.borrow().clone();
-        if let Some(serial) = me.serial() {
+        if let Some(serial) = lf.borrow().clone() {
             gallery_window(&me, serial, list, pos as usize);
         }
     });
@@ -1646,24 +1824,29 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
             let n = it.borrow().len();
             let s = sel.selection().size();
             let on = it.borrow().iter().filter(|i| imp.borrow().contains(&i.path)).count();
-            count.set_text(&format!("{n} items · {s} selected · {on} on this computer"));
+            count.set_text(&format!("{n} {} · {s} {} · {on} {}", tr("label.items"), tr("label.selected"), tr("photos.on_computer_count")));
         })
     };
     let uc = update_count.clone();
     sel.connect_selection_changed(move |_, _, _| uc());
 
-    let (me, st, it, imp, uc) = (app.clone(), store.clone(), items.clone(), imported.clone(), update_count.clone());
+    let (me, st, it, imp, uc, lf) = (app.clone(), store.clone(), items.clone(), imported.clone(), update_count.clone(), loaded_for.clone());
     let reload = Rc::new(move || {
         let Some(s) = me.serial() else { return };
-        let (st, it, imp, uc) = (st.clone(), it.clone(), imp.clone(), uc.clone());
+        let (st, it, imp, uc, lf) = (st.clone(), it.clone(), imp.clone(), uc.clone(), lf.clone());
+        let s2 = s.clone();
         me.run(
-            "Photos",
+            &tr("tab.photos"),
             move |c| {
-                let list = c.photos(s.clone())?;
-                let flags = c.imported_flags(s, list.clone());
+                let list = c.photos(s2.clone())?;
+                let flags = c.imported_flags(s2, list.clone());
                 Ok((list, flags))
             },
-            move |_, (list, flags)| {
+            move |me, (list, flags)| {
+                if me.serial().as_deref() != Some(s.as_str()) {
+                    return; // another phone was chosen meanwhile
+                }
+                *lf.borrow_mut() = Some(s);
                 *imp.borrow_mut() = list.iter().zip(flags).filter(|(_, f)| *f).map(|(i, _)| i.path.clone()).collect();
                 st.remove_all();
                 for i in &list {
@@ -1676,13 +1859,33 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
     });
     let r = reload.clone();
     load.connect_clicked(move |_| r());
+    // Load when shown, and again when another phone is chosen; clear the old phone's grid (F17).
+    let (me, r, lf) = (app.clone(), reload.clone(), loaded_for.clone());
+    b.connect_map(move |_| {
+        if *lf.borrow() != me.serial() {
+            r();
+        }
+    });
+    let (r, lf, st, it, imp, th, q, uc, bb) = (reload.clone(), loaded_for.clone(), store.clone(), items.clone(), imported.clone(), thumbs.clone(), queue.clone(), update_count.clone(), b.clone());
+    app.device_hooks.borrow_mut().push(Rc::new(move |_| {
+        q.clear();
+        th.borrow_mut().clear();
+        *lf.borrow_mut() = None;
+        st.remove_all();
+        it.borrow_mut().clear();
+        imp.borrow_mut().clear();
+        uc();
+        if bb.is_mapped() {
+            r();
+        }
+    }));
     // ask: always show the folder picker; otherwise use the remembered folder (PH9).
     let import = {
-        let reload = reload.clone();
+        let (reload, lf) = (reload.clone(), loaded_for.clone());
         Rc::new(move |app: &Rc<App>, paths: Vec<String>, ask: bool| {
-            let Some(s) = app.serial() else { return };
+            let Some(s) = lf.borrow().clone() else { return };
             if paths.is_empty() {
-                app.toast("Everything here is already on this computer");
+                app.toast(&tr("photos.all_imported"));
                 return;
             }
             let start = {
@@ -1690,8 +1893,8 @@ fn photos_page(app: &Rc<App>) -> gtk::Widget {
                 Rc::new(move |dir: String| {
                     let n = paths.len();
                     let (s, paths, reload) = (s.clone(), paths.clone(), reload.clone());
-                    me.run("Import", move |c| c.import_photos(s, paths, dir), move |me, _| {
-                        me.toast(&format!("Importing {n} item(s)…"));
+                    me.run(&tr("action.import"), move |c| c.import_photos(s, paths, dir), move |me, _| {
+                        me.toast(&format!("{} ({n})…", tr("photos.importing")));
                         let r = reload.clone();
                         glib::timeout_add_seconds_local_once(3, move || r());
                     });
@@ -1754,7 +1957,7 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
     header.pack_start(&prev);
     header.pack_start(&next);
     let save = gtk::Button::from_icon_name("document-save-symbolic");
-    save.set_tooltip_text(Some("Save a copy…"));
+    save.set_tooltip_text(Some(&format!("{}…", tr("action.save_copy"))));
     header.pack_end(&save);
 
     let stack = gtk::Stack::new();
@@ -1796,7 +1999,7 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
             let key = item.path.clone();
             let failed = failed_all.clone();
             // Errors are shown in the viewer instead of spinning for ever (PH7).
-            app.run("Gallery", move |c| Ok(c.photo_original(s, item)), move |_, r| {
+            app.run(&tr("tab.photos"), move |c| Ok(c.photo_original(s, item)), move |_, r| {
                 match r {
                     Ok(local) => {
                         p2.borrow_mut().insert(key, local);
@@ -1820,7 +2023,7 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
             let i = index.get();
             let item = &items[i];
             title.set_title(&item.name);
-            title.set_subtitle(&format!("{} · {} · {} · {} of {}", item.album, fmt_time(item.mtime), fmt_bytes(item.size), i + 1, items.len()));
+            title.set_subtitle(&format!("{} · {} · {} · {} / {}", item.album, fmt_time(item.mtime), fmt_bytes(item.size), i + 1, items.len()));
             prev.set_sensitive(i > 0);
             next.set_sensitive(i + 1 < items.len());
             video.set_file(None::<&gio::File>);
@@ -1835,13 +2038,13 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
                         stack.set_visible_child_name("picture");
                     }
                     Err(_) => {
-                        message.set_text("Can't show this format (HEIC needs a gdk-pixbuf loader). Use “Save a copy”.");
+                        message.set_text(&tr("photos.cant_show"));
                         stack.set_visible_child_name("message");
                     }
                 },
                 None => match failed.borrow().get(&item.path) {
                     Some(e) => {
-                        message.set_text(&format!("Couldn't copy this from the phone: {e}"));
+                        message.set_text(&format!("{}: {e}", tr("photos.copy_failed")));
                         stack.set_visible_child_name("message");
                     }
                     None => stack.set_visible_child_name("loading"),
@@ -1890,16 +2093,17 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
         glib::Propagation::Stop
     });
     win.add_controller(keys);
-    let (items2, index2, paths2, w2) = (items.clone(), index.clone(), paths.clone(), win.clone());
+    let (items2, index2, paths2, w2, me) = (items.clone(), index.clone(), paths.clone(), win.clone(), app.clone());
     save.connect_clicked(move |_| {
         let item = items2[index2.get()].clone();
         let Some(src) = paths2.borrow().get(&item.path).cloned() else { return };
         let dialog = gtk::FileDialog::builder().initial_name(&item.name).build();
+        let me = me.clone();
         dialog.save(Some(&w2), gio::Cancellable::NONE, move |r| {
-            if let Ok(f) = r {
-                if let Some(dst) = f.path() {
-                    let _ = std::fs::copy(&src, dst);
-                }
+            if let Some(dst) = r.ok().and_then(|f| f.path()) {
+                // A big video copy off the GTK thread, with its error shown (F10).
+                let shown = dst.display().to_string();
+                me.run(&tr("action.save_copy"), move |_| std::fs::copy(&src, &dst).map(|_| ()).map_err(Into::into), move |me, _| me.toast(&format!("{} {shown}", tr("msg.saved"))));
             }
         });
     });
@@ -1949,13 +2153,20 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
             }
         });
     });
-    let me = app.clone();
-    let l = list.clone();
-    load.connect_clicked(move |_| {
+    // The phone the list was loaded from (F17).
+    let loaded_for: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    type Reload = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let reload: Reload = Rc::new(RefCell::new(None));
+    let (me, l, lf, rl) = (app.clone(), list.clone(), loaded_for.clone(), reload.clone());
+    *reload.borrow_mut() = Some(Rc::new(move || {
         let Some(s) = me.serial() else { return };
-        let l = l.clone();
+        let (l, lf, rl) = (l.clone(), lf.clone(), rl.clone());
         let s2 = s.clone();
-        me.run("Apps", move |c| c.list_apps(s2, false), move |me, apps| {
+        me.run(&tr("tab.apps"), move |c| c.list_apps(s2, false), move |me, apps| {
+            if me.serial().as_deref() != Some(s.as_str()) {
+                return;
+            }
+            *lf.borrow_mut() = Some(s.clone());
             clear_listbox(&l);
             for a in apps {
                 let version = if a.version_name.is_empty() { a.version_code.clone() } else { format!("{} ({})", a.version_name, a.version_code) };
@@ -1977,7 +2188,7 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
                 backup.connect_clicked(move |_| {
                     let dir = glib::user_special_dir(glib::UserDirectory::Downloads).unwrap_or_else(glib::home_dir).to_string_lossy().into_owned();
                     let (s, p) = (s3.clone(), pkg.clone());
-                    me2.run("Backup", move |c| c.backup_app(s, p, dir), |me, p| me.toast(&format!("Saved {p}")));
+                    me2.run(&tr("action.backup"), move |c| c.backup_app(s, p, dir), |me, p| me.toast(&format!("{} {p}", tr("msg.saved"))));
                 });
                 let un = gtk::Button::with_label(&tr("action.uninstall"));
                 un.add_css_class("destructive-action");
@@ -1985,18 +2196,22 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
                 // DroidDeck itself can't be removed from here: that would wipe every pairing.
                 un.set_visible(a.package != droiddeck_core::link::manager::COMPANION_PACKAGE);
                 let (me2, s3, pkg, label) = (me.clone(), s.clone(), a.package.clone(), if a.label.is_empty() { a.package.clone() } else { a.label.clone() });
+                let rl = rl.clone();
                 un.connect_clicked(move |_| {
-                    let d = adw::AlertDialog::builder()
-                        .heading(format!("{} {label}?", tr("action.uninstall")))
-                        .body(format!("{pkg} is removed for the phone's main user only, together with its data."))
-                        .build();
+                    let d = adw::AlertDialog::builder().heading(format!("{} {label}?", tr("action.uninstall"))).body(format!("{pkg}: {}", tr("apps.uninstall_body"))).build();
                     d.add_responses(&[("cancel", &tr("action.cancel")), ("un", &tr("action.uninstall"))]);
                     d.set_response_appearance("un", adw::ResponseAppearance::Destructive);
-                    let (me3, s, p) = (me2.clone(), s3.clone(), pkg.clone());
+                    let (me3, s, p, rl) = (me2.clone(), s3.clone(), pkg.clone(), rl.clone());
                     d.connect_response(None, move |_, r| {
                         if r == "un" {
-                            let (s, p) = (s.clone(), p.clone());
-                            me3.run("Uninstall", move |c| c.uninstall_app(s, p), |me, _| me.toast("Uninstalled"));
+                            let (s, p, rl) = (s.clone(), p.clone(), rl.clone());
+                            me3.run(&tr("action.uninstall"), move |c| c.uninstall_app(s, p), move |me, _| {
+                                me.toast(&tr("msg.uninstalled"));
+                                let f = rl.borrow().clone();
+                                if let Some(f) = f {
+                                    f();
+                                }
+                            });
                         }
                     });
                     d.present(me2.window.borrow().as_ref());
@@ -2005,6 +2220,170 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
                 row.add_suffix(&un);
                 l.append(&row);
             }
+        });
+    }));
+    let rl = reload.clone();
+    load.connect_clicked(move |_| {
+        let f = rl.borrow().clone();
+        if let Some(f) = f {
+            f();
+        }
+    });
+    // Load when shown; clear the old phone's list when another is chosen (F17).
+    let (me, rl, lf) = (app.clone(), reload.clone(), loaded_for.clone());
+    b.connect_map(move |_| {
+        if *lf.borrow() != me.serial() {
+            let f = rl.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+        }
+    });
+    let (rl, lf, l, bb) = (reload.clone(), loaded_for.clone(), list.clone(), b.clone());
+    app.device_hooks.borrow_mut().push(Rc::new(move |_| {
+        *lf.borrow_mut() = None;
+        clear_listbox(&l);
+        if bb.is_mapped() {
+            let f = rl.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+        }
+    }));
+    b.upcast()
+}
+
+// ---------------- Contacts ----------------
+
+/// The phone's contacts over the companion link: search, copy a number, export a .vcf (F25).
+fn contacts_page(app: &Rc<App>) -> gtk::Widget {
+    use droiddeck_core::ffi::ContactInfo;
+    let b = page_box();
+    let bar = toolbar();
+    let search = gtk::SearchEntry::builder().placeholder_text(tr("label.search")).hexpand(true).build();
+    let load = button(&tr("action.refresh"));
+    let export = button(&tr("contacts.export"));
+    bar.append(&search);
+    bar.append(&load);
+    bar.append(&export);
+    b.append(&bar);
+    let status = gtk::Label::new(None);
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    b.append(&status);
+    let list = gtk::ListBox::new();
+    list.add_css_class("boxed-list");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    b.append(&scrolled(&list));
+
+    let contacts: Rc<RefCell<Vec<ContactInfo>>> = Rc::new(RefCell::new(vec![]));
+    let loaded_for: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let render: Rc<dyn Fn()> = {
+        let (me, list, search, contacts, status) = (app.clone(), list.clone(), search.clone(), contacts.clone(), status.clone());
+        Rc::new(move || {
+            clear_listbox(&list);
+            let q = search.text().trim().to_lowercase();
+            let all = contacts.borrow();
+            let mut shown = 0;
+            for c in all.iter() {
+                let hay = format!("{} {} {} {}", c.name, c.phones.join(" "), c.emails.join(" "), c.organization).to_lowercase();
+                if !q.is_empty() && !hay.contains(&q) {
+                    continue;
+                }
+                shown += 1;
+                let mut sub: Vec<String> = c.phones.clone();
+                sub.extend(c.emails.iter().cloned());
+                if !c.organization.is_empty() {
+                    sub.push(c.organization.clone());
+                }
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(if c.name.is_empty() { "—" } else { &c.name }).as_str())
+                    .subtitle(glib::markup_escape_text(&sub.join(" · ")).as_str())
+                    .build();
+                row.set_subtitle_selectable(true);
+                if let Some(num) = c.phones.first().cloned() {
+                    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
+                    copy.add_css_class("flat");
+                    copy.set_valign(gtk::Align::Center);
+                    copy.set_tooltip_text(Some(&tr("contacts.copy_number")));
+                    let me = me.clone();
+                    copy.connect_clicked(move |_| {
+                        if let Some(cb) = me.clipboard() {
+                            cb.set_text(&num);
+                        }
+                        me.toast(&tr("msg.copied"));
+                    });
+                    row.add_suffix(&copy);
+                }
+                list.append(&row);
+            }
+            status.set_text(&format!("{} / {} {}", shown, all.len(), tr("contacts.count")));
+        })
+    };
+    let r = render.clone();
+    search.connect_search_changed(move |_| r());
+
+    let reload: Rc<dyn Fn()> = {
+        let (me, contacts, lf, render, status) = (app.clone(), contacts.clone(), loaded_for.clone(), render.clone(), status.clone());
+        Rc::new(move || {
+            let Some(s) = me.serial() else {
+                status.set_text(&tr("hint.no_devices"));
+                return;
+            };
+            status.set_text(&format!("{}…", tr("contacts.loading")));
+            let (contacts, lf, render, status) = (contacts.clone(), lf.clone(), render.clone(), status.clone());
+            let s2 = s.clone();
+            run_result(&me, move |c| c.contacts(s2), move |me, r| {
+                if me.serial().as_deref() != Some(s.as_str()) {
+                    return;
+                }
+                *lf.borrow_mut() = Some(s);
+                match r {
+                    Ok(mut list) => {
+                        list.sort_by_key(|c| c.name.to_lowercase());
+                        *contacts.borrow_mut() = list;
+                        render();
+                    }
+                    Err(e) => {
+                        contacts.borrow_mut().clear();
+                        render();
+                        status.set_text(&format!("{} ({e})", tr("contacts.need_link")));
+                    }
+                }
+            });
+        })
+    };
+    let r = reload.clone();
+    load.connect_clicked(move |_| r());
+    let (me, r, lf) = (app.clone(), reload.clone(), loaded_for.clone());
+    b.connect_map(move |_| {
+        if *lf.borrow() != me.serial() {
+            r();
+        }
+    });
+    let (r, lf, contacts2, render2, bb) = (reload.clone(), loaded_for.clone(), contacts.clone(), render.clone(), b.clone());
+    app.device_hooks.borrow_mut().push(Rc::new(move |_| {
+        *lf.borrow_mut() = None;
+        contacts2.borrow_mut().clear();
+        render2();
+        if bb.is_mapped() {
+            r();
+        }
+    }));
+    let (me, lf) = (app.clone(), loaded_for.clone());
+    export.connect_clicked(move |_| {
+        let Some(s) = lf.borrow().clone().or_else(|| me.serial()) else {
+            me.toast(&tr("hint.no_devices"));
+            return;
+        };
+        let name = me.devices.borrow().iter().find(|d| d.serial == s).map(|d| d.name.clone()).unwrap_or_else(|| "phone".into());
+        let dialog = gtk::FileDialog::builder().title(tr("contacts.export")).initial_name(format!("{} {name}.vcf", tr("tab.contacts"))).build();
+        let me2 = me.clone();
+        dialog.save(me.window.borrow().as_ref(), gio::Cancellable::NONE, move |r| {
+            let Some(path) = r.ok().and_then(|f| f.path()) else { return };
+            let (s, p) = (s.clone(), path.to_string_lossy().into_owned());
+            me2.run(&tr("contacts.export"), move |c| c.export_contacts(s, p), |me, n| me.toast(&format!("{} ({n})", tr("contacts.exported"))));
         });
     });
     b.upcast()
@@ -2021,18 +2400,18 @@ fn fmt_duration(secs: u64) -> String {
 }
 
 fn transfer_status(t: &TransferInfo) -> String {
-    let files = if t.files_total > 1 { format!(" · {}/{} files", t.files_done, t.files_total) } else { String::new() };
+    let files = if t.files_total > 1 { format!(" · {}/{} {}", t.files_done, t.files_total, tr("label.files")) } else { String::new() };
     let skipped = if t.files_skipped > 0 { format!(" · {} {}", t.files_skipped, tr("label.skipped")) } else { String::new() };
     match t.state {
-        TransferState::Queued => "Queued".to_string(),
+        TransferState::Queued => tr("state.queued"),
         TransferState::Running => {
             let eta = if t.eta_secs > 0 { format!(" · {} {}", fmt_duration(t.eta_secs), tr("label.left")) } else { String::new() };
             let cur = if t.files_total > 1 && !t.current_file.is_empty() { format!(" · {}", t.current_file) } else { String::new() };
-            format!("{} of {} · {}/s{eta}{files}{cur}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec))
+            format!("{} / {} · {}/s{eta}{files}{cur}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec))
         }
-        TransferState::Done => format!("Done · {}{files}{skipped}", fmt_bytes(t.done_bytes)),
-        TransferState::Failed => format!("Failed: {}", t.error),
-        TransferState::Cancelled => "Cancelled".into(),
+        TransferState::Done => format!("{} · {}{files}{skipped}", tr("state.done"), fmt_bytes(t.done_bytes)),
+        TransferState::Failed => format!("{}: {}", tr("state.failed"), t.error),
+        TransferState::Cancelled => tr("state.cancelled"),
     }
 }
 
@@ -2161,7 +2540,7 @@ pub fn pick_download_folder(app: &Rc<App>, then: impl Fn(String) + 'static) {
 fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
     let b = page_box();
     let bar = toolbar();
-    let title = gtk::Label::new(Some("Queue"));
+    let title = gtk::Label::new(Some(&tr("label.queue")));
     title.add_css_class("heading");
     title.set_hexpand(true);
     title.set_xalign(0.0);
@@ -2191,7 +2570,7 @@ fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
             p.prune_transfers(&me);
         }
     });
-    let log_btn = button("Activity log…");
+    let log_btn = button(&format!("{}…", tr("label.activity_log")));
     let me = app.clone();
     log_btn.connect_clicked(move |_| {
         let l = gtk::ListBox::new();
@@ -2235,7 +2614,8 @@ fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
         let tv = adw::ToolbarView::new();
         tv.add_top_bar(&adw::HeaderBar::new());
         tv.set_content(Some(&body));
-        let d = adw::Dialog::builder().title("Activity log").child(&tv).content_width(760).content_height(600).build();
+        let d = adw::Dialog::builder().title(tr("label.activity_log")).child(&tv).content_width(760).content_height(600).build();
+
         d.present(me.window.borrow().as_ref());
     });
     bar.append(&title);
@@ -2262,12 +2642,14 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
     use droiddeck_core::speedtest::SpeedRoute;
     let b = page_box();
     let routes: Rc<RefCell<Vec<SpeedRoute>>> = Rc::new(RefCell::new(vec![]));
+    // The phone the connection list belongs to (F17, ST1).
+    let routes_for: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let route_dd = gtk::DropDown::from_strings(&[]);
     route_dd.set_hexpand(true);
     let size_dd = gtk::DropDown::from_strings(&["10 MB", "50 MB", "200 MB", "500 MB"]);
     size_dd.set_selected(1);
-    let note = gtk::Entry::builder().placeholder_text("Label (cable or network name)").hexpand(true).build();
-    let run_btn = button("Run speed test");
+    let note = gtk::Entry::builder().placeholder_text(tr("speed.label_hint")).hexpand(true).build();
+    let run_btn = button(&tr("speed.run"));
     run_btn.add_css_class("suggested-action");
     let refresh = button(&tr("action.refresh"));
     let bar1 = toolbar();
@@ -2283,7 +2665,7 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
     progress.set_show_text(true);
     progress.set_visible(false);
     b.append(&progress);
-    let result = gtk::Label::new(Some("Upload then download of random data, plus 7 round trips for latency. 1 MB/s = 8 Mbit/s."));
+    let result = gtk::Label::new(Some(&tr("speed.intro")));
     result.set_xalign(0.0);
     result.set_wrap(true);
     result.add_css_class("title-3");
@@ -2291,7 +2673,7 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
     let hist = gtk::ListBox::new();
     hist.add_css_class("boxed-list");
     hist.set_selection_mode(gtk::SelectionMode::None);
-    let hl = gtk::Label::new(Some("History"));
+    let hl = gtk::Label::new(Some(&tr("label.history")));
     hl.add_css_class("heading");
     hl.set_xalign(0.0);
     b.append(&hl);
@@ -2309,6 +2691,7 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
                 let del = gtk::Button::from_icon_name("user-trash-symbolic");
                 del.add_css_class("flat");
                 del.set_valign(gtk::Align::Center);
+                del.set_tooltip_text(Some(&tr("action.delete")));
                 let (core, id, h) = (me.core.clone(), r.id, hist.clone());
                 del.connect_clicked(move |btn| {
                     let _ = core.delete_speed_result(id);
@@ -2324,26 +2707,47 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
     load_history();
 
     let load_routes: Rc<dyn Fn()> = {
-        let (me, routes, dd) = (app.clone(), routes.clone(), route_dd.clone());
+        let (me, routes, rf, dd) = (app.clone(), routes.clone(), routes_for.clone(), route_dd.clone());
         Rc::new(move || {
             let Some(s) = me.serial() else { return };
-            let (routes, dd) = (routes.clone(), dd.clone());
-            me.run("Speed test", move |c| Ok(c.speed_routes(s)), move |_, list| {
+            let (routes, rf, dd) = (routes.clone(), rf.clone(), dd.clone());
+            let s2 = s.clone();
+            me.run(&tr("tab.speed_test"), move |c| Ok(c.speed_routes(s2)), move |me, list| {
+                if me.serial().as_deref() != Some(s.as_str()) {
+                    return;
+                }
                 let labels: Vec<String> = list.iter().map(|r| format!("{} — {}", r.kind, r.detail)).collect();
                 let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
                 dd.set_model(Some(&gtk::StringList::new(&refs)));
                 *routes.borrow_mut() = list;
+                *rf.borrow_mut() = Some(s);
             });
         })
     };
-    load_routes();
     let lr = load_routes.clone();
     refresh.connect_clicked(move |_| lr());
+    let (me, lr, rf) = (app.clone(), load_routes.clone(), routes_for.clone());
+    b.connect_map(move |_| {
+        if *rf.borrow() != me.serial() {
+            lr();
+        }
+    });
+    let (lr, rf, routes3, dd, bb) = (load_routes.clone(), routes_for.clone(), routes.clone(), route_dd.clone(), b.clone());
+    app.device_hooks.borrow_mut().push(Rc::new(move |_| {
+        *rf.borrow_mut() = None;
+        routes3.borrow_mut().clear();
+        dd.set_model(Some(&gtk::StringList::new(&[])));
+        if bb.is_mapped() {
+            lr();
+        }
+    }));
 
-    let (me, routes2) = (app.clone(), routes.clone());
+    let (me, routes2, rf) = (app.clone(), routes.clone(), routes_for.clone());
     run_btn.connect_clicked(move |btn| {
-        let Some(serial) = me.serial() else { return };
-        let Some(route) = routes2.borrow().get(route_dd.selected() as usize).cloned() else { return };
+        let (Some(serial), Some(route)) = (rf.borrow().clone(), routes2.borrow().get(route_dd.selected() as usize).cloned()) else {
+            me.toast(&tr("speed.no_route"));
+            return;
+        };
         let size = [10u32, 50, 200, 500][size_dd.selected() as usize % 4];
         let label = note.text().to_string();
         btn.set_sensitive(false);
@@ -2357,7 +2761,7 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
                 pb.set_text(Some(&format!("{phase} · {mbps:.1} MB/s")));
             }
         });
-        let (btn2, pb2, res, lh) = (btn.clone(), progress.clone(), result.clone(), load_history.clone());
+        let (res, lh) = (result.clone(), load_history.clone());
         let (btn3, pb3) = (btn.clone(), progress.clone());
         let core = me.core.clone();
         let (tx, rx) = async_channel::bounded(1);
@@ -2375,10 +2779,9 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
                     res.set_text(&format!("↑ {:.1} MB/s    ↓ {:.1} MB/s    {:.0} ms   ({}: {})", r.upload_mbps, r.download_mbps, r.latency_ms, r.route_kind, r.route_detail));
                     lh();
                 }
-                Ok(Err(e)) => me2.toast(&format!("Speed test: {e}")),
+                Ok(Err(e)) => me2.toast(&format!("{}: {e}", tr("tab.speed_test"))),
                 Err(_) => {}
             }
-            let _ = (&btn2, &pb2);
         });
     });
     b.upcast()
@@ -2386,87 +2789,140 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
 
 // ---------------- Folder sync ----------------
 
+fn direction_label(d: SyncDirection) -> String {
+    tr(match d {
+        SyncDirection::PhoneToDesktop => "sync.phone_to_computer",
+        SyncDirection::DesktopToPhone => "sync.computer_to_phone",
+        SyncDirection::TwoWay => "sync.two_way",
+    })
+}
+
 fn sync_page(app: &Rc<App>) -> gtk::Widget {
     let b = page_box();
     let list = gtk::ListBox::new();
     list.add_css_class("boxed-list");
-    let render: Rc<dyn Fn()> = {
-        let (me, list) = (app.clone(), list.clone());
-        Rc::new(move || {
+    type Render = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let render: Render = Rc::new(RefCell::new(None));
+    {
+        let (me, list, rr) = (app.clone(), list.clone(), render.clone());
+        *render.borrow_mut() = Some(Rc::new(move || {
             clear_listbox(&list);
             for p in me.core.sync_pairs() {
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&format!("{}  ⇄  {}", p.local_dir, p.remote_dir)).as_str())
-                    .subtitle(format!("{:?}{}", p.direction, if p.auto_run { " · auto every 5 min" } else { "" }))
+                    .subtitle(glib::markup_escape_text(&format!("{}{}", direction_label(p.direction), if p.auto_run { format!(" · {}", tr("sync.auto_every")) } else { String::new() })).as_str())
                     .build();
                 let plan = gtk::Button::with_label(&tr("action.plan"));
                 plan.set_valign(gtk::Align::Center);
                 let (me2, id) = (me.clone(), p.id);
                 plan.connect_clicked(move |_| {
-                    me2.run("Sync", move |c| c.plan_sync(id), move |me, actions| review_dialog(me, id, actions));
+                    me2.run(&tr("tab.sync"), move |c| c.plan_sync(id), move |me, actions| review_dialog(me, id, actions));
                 });
                 let del = gtk::Button::from_icon_name("user-trash-symbolic");
                 del.set_valign(gtk::Align::Center);
-                let (me2, id) = (me.clone(), p.id);
-                let lb = list.clone();
+                del.set_tooltip_text(Some(&tr("action.delete")));
+                let (me2, id, rr) = (me.clone(), p.id, rr.clone());
+                // Removes the pair, not any files; the list is rebuilt (F12).
                 del.connect_clicked(move |_| {
-                    let _ = me2.core.remove_sync_pair(id);
-                    if let Some(r) = lb.first_child() {
-                        let _ = r;
+                    if let Err(e) = me2.core.remove_sync_pair(id) {
+                        me2.toast(&format!("{}: {e}", tr("tab.sync")));
+                    }
+                    let f = rr.borrow().clone();
+                    if let Some(f) = f {
+                        f();
                     }
                 });
                 row.add_suffix(&plan);
                 row.add_suffix(&del);
                 list.append(&row);
             }
-        })
+        }));
+    }
+    let redraw = {
+        let rr = render.clone();
+        move || {
+            let f = rr.borrow().clone();
+            if let Some(f) = f {
+                f();
+            }
+        }
     };
     let bar = toolbar();
-    let local = gtk::Entry::builder().placeholder_text("Computer folder").hexpand(true).build();
+    let local = gtk::Entry::builder().placeholder_text(tr("sync.computer_folder")).hexpand(true).build();
+    let pick = gtk::Button::from_icon_name("folder-open-symbolic");
+    pick.set_tooltip_text(Some(&tr("action.choose_folder")));
+    let (me, l3) = (app.clone(), local.clone());
+    pick.connect_clicked(move |_| {
+        let dialog = gtk::FileDialog::builder().title(tr("sync.computer_folder")).build();
+        let l = l3.clone();
+        dialog.select_folder(me.window.borrow().as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Some(dir) = r.ok().and_then(|f| f.path()) {
+                l.set_text(&dir.to_string_lossy());
+            }
+        });
+    });
     let remote = gtk::Entry::builder().text("/storage/emulated/0/DCIM/Camera").hexpand(true).build();
-    let dir = gtk::DropDown::from_strings(&["Phone → computer (import)", "Computer → phone", "Two-way"]);
-    let auto = gtk::CheckButton::with_label("Auto");
-    let add = button("Add");
-    let (me, r) = (app.clone(), render.clone());
+    let dl = [direction_label(SyncDirection::PhoneToDesktop), direction_label(SyncDirection::DesktopToPhone), direction_label(SyncDirection::TwoWay)];
+    let dir = gtk::DropDown::from_strings(&[dl[0].as_str(), dl[1].as_str(), dl[2].as_str()]);
+    let auto = gtk::CheckButton::with_label(&tr("sync.auto"));
+    auto.set_tooltip_text(Some(&tr("sync.auto_every")));
+    let add = button(&tr("action.add"));
+    let (me, r) = (app.clone(), redraw.clone());
     let (l2, r2, d2, a2) = (local.clone(), remote.clone(), dir.clone(), auto.clone());
     add.connect_clicked(move |_| {
-        let Some(s) = me.serial() else { return };
+        let Some(s) = me.serial() else {
+            me.toast(&tr("hint.no_devices"));
+            return;
+        };
         let direction = match d2.selected() {
             1 => SyncDirection::DesktopToPhone,
             2 => SyncDirection::TwoWay,
             _ => SyncDirection::PhoneToDesktop,
         };
-        if !l2.text().is_empty() {
-            let _ = me.core.add_sync_pair(s, l2.text().to_string(), r2.text().to_string(), direction, a2.is_active());
-            r();
+        let (local, remote) = (l2.text().trim().to_string(), r2.text().trim().trim_end_matches('/').to_string());
+        // Errors are shown, not swallowed (F12).
+        if !std::path::Path::new(&local).is_absolute() || !std::path::Path::new(&local).is_dir() {
+            me.toast(&tr("sync.bad_local"));
+            return;
+        }
+        if !remote.starts_with('/') {
+            me.toast(&tr("sync.bad_remote"));
+            return;
+        }
+        match me.core.add_sync_pair(s, local, remote, direction, a2.is_active()) {
+            Ok(_) => {
+                l2.set_text("");
+                r();
+            }
+            Err(e) => me.toast(&format!("{}: {e}", tr("tab.sync"))),
         }
     });
-    for w in [local.upcast_ref::<gtk::Widget>(), remote.upcast_ref(), dir.upcast_ref(), auto.upcast_ref(), add.upcast_ref()] {
+    for w in [local.upcast_ref::<gtk::Widget>(), pick.upcast_ref(), remote.upcast_ref(), dir.upcast_ref(), auto.upcast_ref(), add.upcast_ref()] {
         bar.append(w);
     }
     b.append(&bar);
     b.append(&scrolled(&list));
     let refresh = button(&tr("action.refresh"));
-    let r = render.clone();
+    let r = redraw.clone();
     refresh.connect_clicked(move |_| r());
     b.append(&refresh);
-    render();
+    redraw();
     b.upcast()
 }
 
-fn kind_label(k: SyncActionKind) -> &'static str {
-    match k {
-        SyncActionKind::CopyToPhone => "Copy to phone",
-        SyncActionKind::CopyToDesktop => "Copy to computer",
-        SyncActionKind::DeleteOnPhone => "Delete on phone",
-        SyncActionKind::DeleteOnDesktop => "Delete on computer",
-        SyncActionKind::Conflict => "Conflict (keep both)",
-    }
+fn kind_label(k: SyncActionKind) -> String {
+    tr(match k {
+        SyncActionKind::CopyToPhone => "sync.copy_to_phone",
+        SyncActionKind::CopyToDesktop => "sync.copy_to_computer",
+        SyncActionKind::DeleteOnPhone => "sync.delete_on_phone",
+        SyncActionKind::DeleteOnDesktop => "sync.delete_on_computer",
+        SyncActionKind::Conflict => "sync.conflict",
+    })
 }
 
 fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
     if actions.is_empty() {
-        app.toast("Already in sync");
+        app.toast(&tr("sync.in_sync"));
         return;
     }
     let bx = page_box();
@@ -2496,14 +2952,14 @@ fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
         let n = chosen.len();
         // SY1: the dialog stays open, with Apply disabled, until the sync finishes.
         btn.set_sensitive(false);
-        btn.set_label("Syncing…");
+        btn.set_label(&format!("{}…", tr("sync.syncing")));
         let dd = dd.clone();
-        me.run("Sync", move |c| Ok(c.apply_sync(id, chosen)), move |me, r| {
+        me.run(&tr("tab.sync"), move |c| Ok(c.apply_sync(id, chosen)), move |me, r| {
             dd.close();
             me.toast(&match r {
-                Ok(errs) if errs.is_empty() => format!("Sync done ({n} changes)"),
-                Ok(errs) => format!("Sync: {} error(s): {}", errs.len(), errs[0]),
-                Err(e) => format!("Sync: {e}"),
+                Ok(errs) if errs.is_empty() => format!("{} ({n})", tr("sync.done")),
+                Ok(errs) => format!("{}: {} — {}", tr("tab.sync"), errs.len(), errs[0]),
+                Err(e) => format!("{}: {e}", tr("tab.sync")),
             });
         });
     });
@@ -2512,10 +2968,60 @@ fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
 
 // ---------------- Settings ----------------
 
-fn settings_page(app: &Rc<App>) -> gtk::Widget {
+/// The companion-link group: Pair, Reconnect, and one row per paired phone,
+/// rebuilt on pair, link and unpair events (F13, F25).
+fn link_rows(app: &Rc<App>, link: &adw::PreferencesGroup, rows: &Rc<RefCell<Vec<adw::ActionRow>>>, refresh: &Rc<RefCell<Option<Rc<dyn Fn()>>>>) {
+    for r in rows.borrow_mut().drain(..) {
+        link.remove(&r);
+    }
+    for s in app.core.link_status() {
+        let state = if s.connected {
+            format!("{} {}", tr("label.connected_via"), if s.via_usb { "USB" } else { "Wi-Fi" })
+        } else if !s.last_error.is_empty() {
+            format!("{} — {}", tr("label.disconnected"), s.last_error)
+        } else {
+            tr("label.disconnected")
+        };
+        let app_version = if s.app_version.is_empty() { String::new() } else { format!(" · {} {}", tr("label.app"), s.app_version) };
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&s.name).as_str())
+            .subtitle(glib::markup_escape_text(&format!("{state} · {} {}{app_version}", tr("label.cert"), s.fingerprint)).as_str())
+            .build();
+        if !s.connected && !s.last_error.is_empty() {
+            row.add_css_class("warning");
+        }
+        let un = gtk::Button::with_label(&tr("action.unpair"));
+        un.set_valign(gtk::Align::Center);
+        let (me, id, name, rf) = (app.clone(), s.device_id.clone(), s.name.clone(), refresh.clone());
+        un.connect_clicked(move |_| {
+            let d = adw::AlertDialog::builder().heading(format!("{} {name}?", tr("action.unpair"))).body(tr("msg.unpair_body")).build();
+            d.add_responses(&[("cancel", &tr("action.cancel")), ("unpair", &tr("action.unpair"))]);
+            d.set_response_appearance("unpair", adw::ResponseAppearance::Destructive);
+            let (me2, id, rf) = (me.clone(), id.clone(), rf.clone());
+            d.connect_response(None, move |_, r| {
+                if r != "unpair" {
+                    return;
+                }
+                let (id, rf) = (id.clone(), rf.clone());
+                me2.run(&tr("action.unpair"), move |c| c.unpair(id), move |_, _| {
+                    let f = rf.borrow().clone();
+                    if let Some(f) = f {
+                        f();
+                    }
+                });
+            });
+            d.present(me.window.borrow().as_ref());
+        });
+        row.add_suffix(&un);
+        link.add(&row);
+        rows.borrow_mut().push(row);
+    }
+}
+
+fn settings_page(app: &Rc<App>) -> (gtk::Widget, Rc<dyn Fn()>) {
     let page = adw::PreferencesPage::new();
-    let general = adw::PreferencesGroup::builder().title("General").build();
-    let lang = adw::ComboRow::builder().title(tr("label.language")).model(&gtk::StringList::new(&["System", "English", "Afrikaans"])).build();
+    let general = adw::PreferencesGroup::builder().title(tr("settings.general")).build();
+    let lang = adw::ComboRow::builder().title(tr("label.language")).model(&gtk::StringList::new(&[&tr("label.system"), "English", "Afrikaans"])).build();
     lang.set_selected(match app.core.get_setting("language".into()).as_deref() {
         Some("en") => 1,
         Some("af") => 2,
@@ -2523,28 +3029,35 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     });
     let me = app.clone();
     lang.connect_selected_notify(move |c| {
-        let v = ["", "en", "af"][c.selected() as usize];
+        let v = ["", "en", "af"][c.selected() as usize % 3];
         let _ = me.core.set_setting("language".into(), v.into());
-        me.toast("Restart DroidDeck to apply the language");
+        // The core reads "" as English; "System" means the desktop's language (F14).
+        if v.is_empty() {
+            droiddeck_core::i18n::set_lang(droiddeck_core::i18n::detect_from_env());
+        }
+        me.toast(&tr("msg.restart_language"));
     });
     general.add(&lang);
     let clip = adw::SwitchRow::builder().title(tr("label.clip_auto")).active(app.core.clip_auto_sync()).build();
     let me = app.clone();
-    clip.connect_active_notify(move |r| me.core.set_clip_auto_sync(r.is_active()));
+    clip.connect_active_notify(move |r| {
+        let (core, on) = (me.core.clone(), r.is_active());
+        std::thread::spawn(move || core.set_clip_auto_sync(on));
+    });
     general.add(&clip);
     // GNOME on Wayland: background clipboard sync needs the shell extension (CB5).
     let ext = adw::ActionRow::builder()
-        .title("Background clipboard sync (GNOME extension)")
-        .subtitle(if app.clip_relay.get() { "On" } else { "Off. Turn it on, then log out and back in once if GNOME doesn't see it yet." })
+        .title(tr("settings.ext_title"))
+        .subtitle(tr(if app.clip_relay.get() { "settings.ext_on" } else { "settings.ext_off" }))
         .build();
-    let on = gtk::Button::with_label("Turn on");
+    let on = gtk::Button::with_label(&tr("action.turn_on"));
     on.set_valign(gtk::Align::Center);
     let me = app.clone();
     on.connect_clicked(move |_| {
         let r = std::process::Command::new("gnome-extensions").args(["enable", "droiddeck-clipboard@hbit.co.za"]).output();
         match r {
-            Ok(o) if o.status.success() => me.toast("Clipboard extension turned on"),
-            Ok(o) => me.toast(&format!("gnome-extensions: {} (log out and back in once, then try again)", String::from_utf8_lossy(&o.stderr).trim())),
+            Ok(o) if o.status.success() => me.toast(&tr("settings.ext_turned_on")),
+            Ok(o) => me.toast(&format!("gnome-extensions: {} ({})", String::from_utf8_lossy(&o.stderr).trim(), tr("settings.ext_relogin"))),
             Err(e) => me.toast(&format!("gnome-extensions: {e}")),
         }
     });
@@ -2552,7 +3065,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     general.add(&ext);
     // DV19: clipboard sync and "Send to phone" need DroidDeck running.
     let autostart = glib::user_config_dir().join("autostart").join("za.co.hbit.droiddeck.desktop");
-    let login = adw::SwitchRow::builder().title("Start DroidDeck at login").subtitle("Runs in the background; open the window from Activities").active(autostart.exists()).build();
+    let login = adw::SwitchRow::builder().title(tr("settings.login")).subtitle(tr("settings.login_sub")).active(autostart.exists()).build();
     let me = app.clone();
     login.connect_active_notify(move |r| {
         let r = if r.is_active() {
@@ -2563,38 +3076,39 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
             std::fs::remove_file(&autostart).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
         };
         if let Err(e) = r {
-            me.toast(&format!("Start at login: {e}"));
+            me.toast(&format!("{}: {e}", tr("settings.login")));
         }
     });
     general.add(&login);
     page.add(&general);
 
-    let link = adw::PreferencesGroup::builder().title(tr("label.link")).description(format!("This computer: {}", app.core.desktop_fingerprint())).build();
+    let link = adw::PreferencesGroup::builder().title(tr("label.link")).description(format!("{}: {}", tr("label.this_computer"), app.core.desktop_fingerprint())).build();
     let pair = adw::ButtonRow::builder().title(tr("action.pair")).build();
     let me = app.clone();
     pair.connect_activated(move |_| {
-        me.run("Pairing", |c| c.start_pairing(), |me, t| {
+        me.run(&tr("action.pair"), |c| c.start_pairing(), |me, t| {
             if let Some(p) = me.pages.borrow().as_ref() {
                 p.show_pairing(me, t)
             }
         });
     });
     link.add(&pair);
-    for s in app.core.link_status() {
-        let row = adw::ActionRow::builder()
-            .title(glib::markup_escape_text(&s.name).as_str())
-            .subtitle(glib::markup_escape_text(&format!("{} · cert {}{}", if s.connected { format!("connected via {}", if s.via_usb { "USB" } else { "Wi-Fi" }) } else { "not connected".into() }, s.fingerprint, if s.app_version.is_empty() { String::new() } else { format!(" · app {}", s.app_version) })).as_str())
-            .build();
-        let un = gtk::Button::with_label("Unpair");
-        un.set_valign(gtk::Align::Center);
-        let (core, id) = (app.core.clone(), s.device_id.clone());
-        un.connect_clicked(move |b| {
-            let _ = core.unpair(id.clone());
-            b.set_sensitive(false);
-        });
-        row.add_suffix(&un);
-        link.add(&row);
+    // Reconnect now (after sleep or a network change; F25, L6).
+    let reconnect = adw::ButtonRow::builder().title(tr("action.reconnect")).build();
+    let me = app.clone();
+    reconnect.connect_activated(move |_| {
+        let core = me.core.clone();
+        std::thread::spawn(move || core.reconnect());
+        me.toast(&tr("msg.reconnecting"));
+    });
+    link.add(&reconnect);
+    let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::new(RefCell::new(vec![]));
+    let refresh: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    {
+        let (me, link, rows, rf) = (app.clone(), link.clone(), rows.clone(), refresh.clone());
+        *refresh.borrow_mut() = Some(Rc::new(move || link_rows(&me, &link, &rows, &rf)));
     }
+    link_rows(app, &link, &rows, &refresh);
     page.add(&link);
 
     // FT9: where "Copy to computer" saves; empty = ask every time.
@@ -2633,10 +3147,10 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     files_group.add(&dl_row);
     page.add(&files_group);
 
-    let wifi = adw::PreferencesGroup::builder().title("Wireless adb").description("Phone: Developer options › Wireless debugging › Pair device with pairing code").build();
+    let wifi = adw::PreferencesGroup::builder().title(tr("label.wireless_adb")).description(tr("settings.wifi_desc")).build();
     let fallback = adw::SwitchRow::builder()
-        .title("Switch to Wi-Fi automatically when USB is unplugged")
-        .subtitle("While on USB, adb over Wi-Fi (port 5555) is turned on; lasts until the phone restarts")
+        .title(tr("settings.fallback"))
+        .subtitle(tr("settings.fallback_sub"))
         .active(app.core.get_setting("wifi_fallback".into()).as_deref() != Some("0"))
         .build();
     let me = app.clone();
@@ -2645,44 +3159,44 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     });
     wifi.add(&fallback);
     let host = adw::EntryRow::builder().title("host:port").build();
-    let code = adw::EntryRow::builder().title("Pairing code (for Pair)").build();
+    let code = adw::EntryRow::builder().title(tr("settings.pair_code")).build();
     wifi.add(&host);
     wifi.add(&code);
     let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let pairb = button("Pair");
+    let pairb = button(&tr("action.pair"));
     let (me, h, c) = (app.clone(), host.clone(), code.clone());
     pairb.connect_clicked(move |_| {
         let (h, c) = (h.text().to_string(), c.text().to_string());
-        me.run("Wireless pair", move |core| core.wireless_pair(h, c), |me, r| me.toast(&r));
+        me.run(&tr("label.wireless_adb"), move |core| core.wireless_pair(h, c), |me, r| me.toast(&r));
     });
-    let conn = button("Connect");
+    let conn = button(&tr("action.connect"));
     let (me, h) = (app.clone(), host.clone());
     conn.connect_clicked(move |_| {
         let h = h.text().to_string();
-        me.run("Wireless connect", move |core| core.wireless_connect(h), |me, r| me.toast(&r));
+        me.run(&tr("label.wireless_adb"), move |core| core.wireless_connect(h), |me, r| me.toast(&r));
     });
-    let rec = button("Reconnect now");
+    let rec = button(&tr("action.reconnect"));
     let me = app.clone();
-    rec.connect_clicked(move |_| me.run("Wireless", |c| Ok(c.wireless_reconnect()), |me, r| me.toast(&if r.is_empty() { "No wireless phones found".into() } else { r.join("\n") })));
+    rec.connect_clicked(move |_| me.run(&tr("label.wireless_adb"), |c| Ok(c.wireless_reconnect()), |me, r| me.toast(&if r.is_empty() { tr("settings.no_wireless") } else { r.join("\n") })));
     bx.append(&pairb);
     bx.append(&conn);
     bx.append(&rec);
     wifi.add(&bx);
     page.add(&wifi);
 
-    let mtp = adw::PreferencesGroup::builder().title("MTP devices").description(if app.core.mtp_available() { "libmtp found" } else { "libmtp not installed (sudo dnf install libmtp)" }).build();
-    let scan = adw::ButtonRow::builder().title("Scan USB for MTP devices").sensitive(app.core.mtp_available()).build();
+    let mtp = adw::PreferencesGroup::builder().title(tr("settings.mtp")).description(tr(if app.core.mtp_available() { "settings.mtp_found" } else { "settings.mtp_missing" })).build();
+    let scan = adw::ButtonRow::builder().title(tr("settings.mtp_scan")).sensitive(app.core.mtp_available()).build();
     let me = app.clone();
-    scan.connect_activated(move |_| me.run("MTP", |c| c.mtp_scan(), |me, d| me.toast(&format!("{} MTP device(s)", d.len()))));
+    scan.connect_activated(move |_| me.run(&tr("settings.mtp"), |c| c.mtp_scan(), |me, d| me.toast(&format!("{} ({})", tr("settings.mtp_devices"), d.len()))));
     mtp.add(&scan);
     page.add(&mtp);
 
-    let diag = adw::PreferencesGroup::builder().title("Diagnostics").build();
+    let diag = adw::PreferencesGroup::builder().title(tr("settings.diagnostics")).build();
     let export = adw::ButtonRow::builder().title(tr("action.diagnostics")).build();
     let me = app.clone();
     export.connect_activated(move |_| {
         let path = glib::home_dir().join("DroidDeck-diagnostics.txt").to_string_lossy().into_owned();
-        me.run("Diagnostics", move |c| c.export_diagnostics(path), |me, p| me.toast(&format!("Saved {p}")));
+        me.run(&tr("action.diagnostics"), move |c| c.export_diagnostics(path), |me, p| me.toast(&format!("{} {p}", tr("msg.saved"))));
     });
     diag.add(&export);
     page.add(&diag);
@@ -2695,18 +3209,22 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     let more = adw::ButtonRow::builder().title(format!("{}…", tr("label.about_app"))).build();
     let me = app.clone();
     more.connect_activated(move |_| {
-        let d = adw::AboutDialog::builder()
-            .application_name("DroidDeck")
-            .application_icon("za.co.hbit.droiddeck")
-            .version(env!("CARGO_PKG_VERSION"))
-            .developer_name("Hardus")
-            .comments("Your Android phone on this computer: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network.")
-            .license("Personal use. Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).")
-            .debug_info(me.core.diagnostics_report())
-            .build();
-        d.present(me.window.borrow().as_ref());
+        // The report asks adb for its version and features: off the GTK thread (F10).
+        me.run(&tr("label.about_app"), |c| Ok(c.diagnostics_report()), |me, report| {
+            let d = adw::AboutDialog::builder()
+                .application_name("DroidDeck")
+                .application_icon("za.co.hbit.droiddeck")
+                .version(env!("CARGO_PKG_VERSION"))
+                .developer_name("Hardus")
+                .comments(tr("about.comments"))
+                .license(tr("about.license"))
+                .debug_info(report)
+                .build();
+            d.present(me.window.borrow().as_ref());
+        });
     });
     about.add(&more);
     page.add(&about);
-    page.upcast()
+    let f = refresh.borrow().clone().unwrap();
+    (page.upcast(), f)
 }

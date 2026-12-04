@@ -8,10 +8,10 @@
 //!   echo v4l2loopback | sudo tee /etc/modules-load.d/droiddeck.conf
 //!   sudo modprobe v4l2loopback video_nr=10 card_label="DroidDeck" exclusive_caps=1
 
-use crate::mirror::{Recorder, Sink};
+use crate::mirror::{gst_unavailable, Recorder, Run, Sink, SinkEvent};
 use crate::App;
 use adw::prelude::*;
-use droiddeck_core::mirror::MirrorSession;
+use droiddeck_core::i18n::tr;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -38,8 +38,7 @@ fn loopback_devices() -> Vec<(String, String)> {
 }
 
 struct State {
-    session: Option<Arc<MirrorSession>>,
-    pipeline: Option<gst::Pipeline>,
+    run: Run,
     recorder: Arc<Mutex<Recorder>>,
     rec_path: Option<std::path::PathBuf>,
     rotation: u32,
@@ -55,6 +54,17 @@ fn out_dir(kind: glib::UserDirectory) -> std::path::PathBuf {
 
 fn stamp() -> String {
     glib::DateTime::now_local().and_then(|d| d.format("%Y-%m-%d at %H.%M.%S")).map(|s| s.to_string()).unwrap_or_default()
+}
+
+/// The raw recording goes to a new owner-only file in DroidDeck's own cache
+/// folder, not a predictable name in /tmp (F19).
+fn new_raw_file() -> std::io::Result<(std::fs::File, std::path::PathBuf)> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir = glib::user_cache_dir().join("droiddeck");
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    let path = dir.join(format!("rec-{}-{}.h264", std::process::id(), glib::real_time()));
+    let f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+    Ok((f, path))
 }
 
 /// Wrap a raw H.264 recording in MP4 (no re-encode), tagging the rotation.
@@ -83,53 +93,54 @@ fn remux(raw: &std::path::Path, mp4: &std::path::Path, rotation: u32) -> Result<
 }
 
 pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
-    let _ = gst::init();
+    if let Err(e) = gst::init() {
+        return gst_unavailable(&e);
+    }
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_top(12);
     root.set_margin_start(12);
     root.set_margin_end(12);
     root.set_margin_bottom(12);
 
-    let devices = loopback_devices();
-    let names: Vec<String> = devices.iter().map(|(p, n)| format!("{n} ({p})")).collect();
-    let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    let dev_dd = gtk::DropDown::from_strings(&name_refs);
-    let facing = gtk::DropDown::from_strings(&["Back camera", "Front camera"]);
-    let start = gtk::Button::with_label("Start webcam");
+    // Re-read when the page is shown, so a module loaded after start is found (F24).
+    let devices: Rc<RefCell<Vec<(String, String)>>> = Rc::new(RefCell::new(vec![]));
+    let dev_dd = gtk::DropDown::from_strings(&[]);
+    let (back, front) = (tr("webcam.back"), tr("webcam.front"));
+    let facing = gtk::DropDown::from_strings(&[back.as_str(), front.as_str()]);
+    let start = gtk::Button::with_label(&tr("webcam.start"));
     start.add_css_class("suggested-action");
-    let stop = gtk::Button::with_label("Stop");
+    let stop = gtk::Button::with_label(&tr("action.stop"));
     let rotate = gtk::Button::from_icon_name("object-rotate-right-symbolic");
-    rotate.set_tooltip_text(Some("Rotate 90° (also rotates the webcam output)"));
+    rotate.set_tooltip_text(Some(&tr("webcam.rotate_tip")));
     let photo = gtk::Button::from_icon_name("camera-photo-symbolic");
-    photo.set_tooltip_text(Some("Take photo (Pictures/DroidDeck)"));
-    let record = gtk::ToggleButton::builder().icon_name("media-record-symbolic").tooltip_text("Record video (Videos/DroidDeck)").build();
+    photo.set_tooltip_text(Some(&tr("webcam.photo_tip")));
+    let record = gtk::ToggleButton::builder().icon_name("media-record-symbolic").tooltip_text(tr("webcam.record_tip")).build();
     let status = gtk::Label::new(None);
     status.set_xalign(0.0);
     status.set_hexpand(true);
+    status.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     for w in [dev_dd.upcast_ref::<gtk::Widget>(), facing.upcast_ref(), start.upcast_ref(), stop.upcast_ref(), rotate.upcast_ref(), photo.upcast_ref(), record.upcast_ref(), status.upcast_ref()] {
         bar.append(w);
     }
     root.append(&bar);
 
-    if devices.is_empty() {
-        let help = gtk::Label::new(Some(
-            "No v4l2loopback device found. One-time setup:\n\n\
-             sudo dnf install v4l2loopback\n\
-             sudo modprobe v4l2loopback video_nr=10 card_label=\"DroidDeck\" exclusive_caps=1\n\n\
-             (docs/INSTALL.md shows how to load it at every boot.) Then reopen DroidDeck.",
-        ));
-        help.set_selectable(true);
-        help.set_xalign(0.0);
-        help.add_css_class("monospace");
-        root.append(&help);
-        start.set_sensitive(false);
-    }
-    let preview_only = gtk::Label::new(Some("Without a loopback device you can still preview, take photos and record."));
-    preview_only.set_visible(devices.is_empty());
+    let help = gtk::Label::new(Some(&format!(
+        "{}\n\n\
+         sudo dnf install v4l2loopback\n\
+         sudo modprobe v4l2loopback video_nr=10 card_label=\"DroidDeck\" exclusive_caps=1\n\n\
+         {}",
+        tr("webcam.no_loopback"),
+        tr("webcam.no_loopback_after")
+    )));
+    help.set_selectable(true);
+    help.set_xalign(0.0);
+    help.add_css_class("monospace");
+    root.append(&help);
+    let preview_only = gtk::Label::new(Some(&tr("webcam.preview_only")));
     preview_only.set_xalign(0.0);
     root.append(&preview_only);
-    let note = gtk::Label::new(Some("Video apps see the phone as a camera named after the loopback device. Needs adb (USB or wireless debugging) and Android 12 or newer. Sound stays on the computer's microphone."));
+    let note = gtk::Label::new(Some(&tr("webcam.note")));
     note.set_wrap(true);
     note.set_xalign(0.0);
     note.add_css_class("dim-label");
@@ -139,33 +150,65 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
     preview.set_vexpand(true);
     root.append(&preview);
 
-    let (stx, srx) = async_channel::unbounded::<String>();
-    let sl = status.clone();
+    let refresh_devices = {
+        let (devices, dev_dd, help, preview_only) = (devices.clone(), dev_dd.clone(), help.clone(), preview_only.clone());
+        move || {
+            let found = loopback_devices();
+            if *devices.borrow() != found {
+                let names: Vec<String> = found.iter().map(|(p, n)| format!("{n} ({p})")).collect();
+                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                dev_dd.set_model(Some(&gtk::StringList::new(&refs)));
+                *devices.borrow_mut() = found;
+            }
+            let none = devices.borrow().is_empty();
+            dev_dd.set_visible(!none);
+            help.set_visible(none);
+            preview_only.set_visible(none);
+        }
+    };
+    refresh_devices();
+    let rd = refresh_devices.clone();
+    root.connect_map(move |_| rd());
+
+    let state = Rc::new(RefCell::new(State { run: Run::default(), recorder: Arc::new(Mutex::new(Recorder::default())), rec_path: None, rotation: 0 }));
+
+    let (etx, erx) = async_channel::unbounded::<(u64, SinkEvent)>();
+    let (sl, st) = (status.clone(), Rc::downgrade(&state));
     glib::spawn_future_local(async move {
-        while let Ok(s) = srx.recv().await {
-            sl.set_text(&s);
+        while let Ok((gen, ev)) = erx.recv().await {
+            match ev {
+                SinkEvent::Status(s) => sl.set_text(&s),
+                SinkEvent::Stopped(reason) => {
+                    sl.set_text(&format!("{}: {reason}", tr("mirror.stopped")));
+                    // Ended by itself: clear the session so Start works again (F7).
+                    if let Some(st) = st.upgrade() {
+                        let mut s = st.borrow_mut();
+                        if s.run.gen == gen {
+                            s.run.stop();
+                        }
+                    }
+                }
+            }
         }
     });
 
-    let state = Rc::new(RefCell::new(State { session: None, pipeline: None, recorder: Arc::new(Mutex::new(Recorder::default())), rec_path: None, rotation: 0 }));
-    if devices.is_empty() {
-        start.set_sensitive(true); // preview-only mode
-    }
-    let (me, st, pv) = (app.clone(), state.clone(), preview.clone());
+    let (me, st, pv, devs, sl) = (app.clone(), state.clone(), preview.clone(), devices.clone(), status.clone());
+    let rd = refresh_devices.clone();
     start.connect_clicked(move |_| {
-        if st.borrow().session.is_some() {
+        if st.borrow().run.active() {
             return;
         }
         let Some(serial) = me.serial() else {
-            me.toast("Connect the phone first");
+            me.toast(&tr("hint.no_devices"));
             return;
         };
+        rd();
         let dir = DIRECTIONS[(st.borrow().rotation / 90) as usize % 4];
         // Rotation (videoflip) sits before the tee, so preview and webcam output match.
-        let desc = match devices.get(dev_dd.selected() as usize).cloned() {
+        let desc = match devs.borrow().get(dev_dd.selected() as usize).cloned() {
             Some((dev, _)) => format!(
                 "appsrc name=src is-live=true format=time do-timestamp=true ! h264parse ! decodebin ! videoconvert ! videoflip name=flip video-direction={dir} ! tee name=t \
-                 t. ! queue ! videoconvert ! video/x-raw,format=YUY2 ! v4l2sink device={dev} sync=false \
+                 t. ! queue ! videoconvert ! video/x-raw,format=YUY2 ! v4l2sink name=v4l device={dev} sync=false \
                  t. ! queue leaky=downstream ! videoconvert ! gtk4paintablesink name=sink"
             ),
             None => format!(
@@ -175,7 +218,7 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
         let pipeline = match gst::parse::launch(&desc) {
             Ok(p) => p.downcast::<gst::Pipeline>().unwrap(),
             Err(e) => {
-                me.toast(&format!("GStreamer: {e} (install gstreamer1-plugins-good, gstreamer1-plugin-libav, gstreamer1-plugin-gtk4)"));
+                me.toast(&format!("GStreamer: {e} ({})", tr("mirror.gst_missing")));
                 return;
             }
         };
@@ -183,8 +226,22 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
         appsrc.set_caps(Some(&gst::Caps::builder("video/x-h264").field("stream-format", "byte-stream").field("alignment", "au").build()));
         let paintable = pipeline.by_name("sink").unwrap().property::<gtk::gdk::Paintable>("paintable");
         pv.set_paintable(Some(&paintable));
+        let (weak, me_err, sl_err) = (Rc::downgrade(&st), me.clone(), sl.clone());
+        let gen = st.borrow_mut().run.begin(&pipeline, move |gen, text| {
+            sl_err.set_text(&format!("GStreamer: {text}"));
+            me_err.toast(&format!("{}: {text}", tr("tab.webcam")));
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(st) = weak.upgrade() {
+                    let mut s = st.borrow_mut();
+                    if s.run.gen == gen {
+                        s.run.stop();
+                    }
+                }
+            });
+        });
         let _ = pipeline.set_state(gst::State::Playing);
-        let sink = Arc::new(Sink { record: Some(st.borrow().recorder.clone()), appsrc, size: Arc::new(Mutex::new((0, 0))), status: stx.clone() });
+        let sink = Arc::new(Sink { record: Some(st.borrow().recorder.clone()), appsrc, size: Arc::new(Mutex::new((0, 0))), events: etx.clone(), gen });
         let face = if facing.selected() == 1 { "front" } else { "back" }.to_string();
         let core = me.core.clone();
         let (tx, rx) = async_channel::bounded(1);
@@ -193,26 +250,36 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
         });
         let (st2, me2) = (st.clone(), me.clone());
         glib::spawn_future_local(async move {
-            match rx.recv().await {
-                Ok(Ok(s)) => {
-                    st2.borrow_mut().session = Some(s);
-                    st2.borrow_mut().pipeline = Some(pipeline);
+            if let Ok(r) = rx.recv().await {
+                if let Err(e) = st2.borrow_mut().run.finish(gen, r) {
+                    me2.toast(&format!("{}: {e}", tr("tab.webcam")));
                 }
-                Ok(Err(e)) => {
-                    let _ = pipeline.set_state(gst::State::Null);
-                    me2.toast(&format!("Webcam: {e}"));
-                }
-                Err(_) => {}
             }
         });
     });
-    // Rotate: change videoflip live.
-    let st = state.clone();
+    // Rotate: change videoflip live. A v4l2loopback output can't change its size
+    // while apps use it, so a quarter turn restarts the stream there (F24).
+    let (st, start_btn) = (state.clone(), start.clone());
     rotate.connect_clicked(move |_| {
-        let mut s = st.borrow_mut();
-        s.rotation = (s.rotation + 90) % 360;
-        if let Some(flip) = s.pipeline.as_ref().and_then(|p| p.by_name("flip")) {
-            flip.set_property_from_str("video-direction", DIRECTIONS[(s.rotation / 90) as usize]);
+        let restart = {
+            let mut s = st.borrow_mut();
+            let old = s.rotation;
+            s.rotation = (s.rotation + 90) % 360;
+            let to = DIRECTIONS[(s.rotation / 90) as usize];
+            match s.run.pipeline.clone() {
+                Some(p) if p.by_name("v4l").is_some() && (old / 90) % 2 != (s.rotation / 90) % 2 => true,
+                Some(p) => {
+                    if let Some(flip) = p.by_name("flip") {
+                        flip.set_property_from_str("video-direction", to);
+                    }
+                    false
+                }
+                None => false,
+            }
+        };
+        if restart {
+            st.borrow_mut().run.stop();
+            start_btn.emit_clicked();
         }
     });
     // Photo: the frame currently shown (already rotated).
@@ -222,7 +289,7 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
         let img = paintable.current_image();
         let (w, h) = (img.intrinsic_width(), img.intrinsic_height());
         if w <= 0 || h <= 0 {
-            me2.toast("No frame yet");
+            me2.toast(&tr("webcam.no_frame"));
             return;
         }
         let snap = gtk::Snapshot::new();
@@ -232,17 +299,16 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
         let tex = renderer.render_texture(&node, None);
         let path = out_dir(glib::UserDirectory::Pictures).join(format!("Phone camera {}.png", stamp()));
         match tex.save_to_png(&path) {
-            Ok(()) => me2.toast(&format!("Saved {}", path.display())),
-            Err(e) => me2.toast(&format!("Photo failed: {e}")),
+            Ok(()) => me2.toast(&format!("{} {}", tr("msg.saved"), path.display())),
+            Err(e) => me2.toast(&format!("{}: {e}", tr("webcam.photo_failed"))),
         }
     });
     // Record: raw H.264 while recording, then remux to MP4.
     let (st, me3) = (state.clone(), app.clone());
     record.connect_toggled(move |b| {
         if b.is_active() {
-            let raw = std::env::temp_dir().join(format!("droiddeck-rec-{}.h264", std::process::id()));
-            match std::fs::File::create(&raw) {
-                Ok(f) => {
+            match new_raw_file() {
+                Ok((f, raw)) => {
                     let s = st.borrow_mut();
                     let mut r = s.recorder.lock().unwrap();
                     r.file = Some(f);
@@ -250,9 +316,9 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
                     drop(r);
                     drop(s);
                     st.borrow_mut().rec_path = Some(raw);
-                    me3.toast("Recording…");
+                    me3.toast(&format!("{}…", tr("webcam.recording")));
                 }
-                Err(e) => me3.toast(&format!("Recording failed: {e}")),
+                Err(e) => me3.toast(&format!("{}: {e}", tr("webcam.record_failed"))),
             }
         } else {
             let (raw, rot) = {
@@ -264,26 +330,21 @@ pub fn webcam_page(app: &Rc<App>) -> gtk::Widget {
             let mp4 = out_dir(glib::UserDirectory::Videos).join(format!("Phone camera {}.mp4", stamp()));
             let mp4b = mp4.clone();
             me3.run(
-                "Recording",
+                &tr("webcam.record_tip"),
                 move |_| {
                     let r = remux(&raw, &mp4b, rot).map_err(|e| droiddeck_core::CoreError::Io { msg: e });
                     let _ = std::fs::remove_file(&raw);
                     r
                 },
-                move |me, _| me.toast(&format!("Saved {}", mp4.display())),
+                move |me, _| me.toast(&format!("{} {}", tr("msg.saved"), mp4.display())),
             );
         }
     });
 
     let st = state.clone();
-    stop.connect_clicked(move |_| {
-        let mut s = st.borrow_mut();
-        if let Some(sess) = s.session.take() {
-            sess.stop();
-        }
-        if let Some(p) = s.pipeline.take() {
-            let _ = p.set_state(gst::State::Null);
-        }
-    });
+    stop.connect_clicked(move |_| st.borrow_mut().run.stop());
+    // Stop when the view goes away (window closed).
+    let st = state.clone();
+    root.connect_unrealize(move |_| st.borrow_mut().run.stop());
     root.upcast()
 }
