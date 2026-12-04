@@ -80,6 +80,9 @@ private fun AgentScreen(onAnswered: () -> Unit) {
     var reply by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { ToolifyLink.load(ctx) }
+    val toolifyUser by ToolifyLink.linkedAs
+    val toolifyProgress by ToolifyLink.progress
     val status by AgentRunner.status
     val question by AgentRunner.question
     val busy = status == AgentRunner.Status.RUNNING || status == AgentRunner.Status.ASKING
@@ -108,6 +111,7 @@ private fun AgentScreen(onAnswered: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        toolifyUser?.let { Text(stringResource(R.string.agent_toolify_linked, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 },
                 actions = {
@@ -123,6 +127,19 @@ private fun AgentScreen(onAnswered: () -> Unit) {
                                 enabled = !busy && log.isNotEmpty(),
                                 onClick = { log.clear(); AgentRunner.status.value = AgentRunner.Status.IDLE; menu = false },
                             )
+                            if (toolifyUser == null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.agent_link_toolify)) },
+                                    enabled = !busy,
+                                    onClick = { menu = false; ctx.startActivity(android.content.Intent(ctx, za.co.hbit.droiddeck.ScanActivity::class.java)) },
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.agent_unlink_toolify, toolifyUser ?: "")) },
+                                    enabled = !busy,
+                                    onClick = { menu = false; ToolifyLink.unlink(ctx) },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.agent_remove_key)) },
                                 enabled = hasKey && !busy,
@@ -182,6 +199,14 @@ private fun AgentScreen(onAnswered: () -> Unit) {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            toolifyProgress?.let { p ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { ToolifyLink.progress.value = null }) { Icon(Icons.Filled.Close, contentDescription = null) }
+                    }
+                }
+            }
             if (!hasKey) {
                 KeyCard(keyInput, { keyInput = it }) { ApiKeyStore.save(ctx, keyInput); keyInput = ""; hasKey = true }
             }

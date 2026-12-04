@@ -133,6 +133,10 @@
     <string name="agent_clear">Clear conversation</string>
     <string name="agent_off_hint">Turn on agent control with the switch at the top to run a task.</string>
     <string name="agent_needs_you">The agent needs you</string>
+    <string name="agent_link_toolify">Link Toolify</string>
+    <string name="agent_unlink_toolify">Unlink Toolify (%1$s)</string>
+    <string name="agent_toolify_linked">Toolify: %1$s</string>
+    <string name="agent_share_label">DroidDeck agent</string>
     <string name="agent_done">Done.</string>
     <string name="agent_privacy">While the agent works, the screen\'s text (and screenshots when it needs one) go to Anthropic\'s Claude API.</string>
     <string name="open_agent">Agent</string>

@@ -132,6 +132,10 @@
     <string name="agent_clear">Vee gesprek uit</string>
     <string name="agent_off_hint">Skakel agentbeheer aan met die skakelaar bo om \'n taak te doen.</string>
     <string name="agent_needs_you">Die agent het jou nodig</string>
+    <string name="agent_link_toolify">Koppel Toolify</string>
+    <string name="agent_unlink_toolify">Ontkoppel Toolify (%1$s)</string>
+    <string name="agent_toolify_linked">Toolify: %1$s</string>
+    <string name="agent_share_label">DroidDeck-agent</string>
     <string name="agent_done">Klaar.</string>
     <string name="agent_privacy">Terwyl die agent werk, gaan die skerm se teks (en skermskote wanneer nodig) na Anthropic se Claude API.</string>
     <string name="open_agent">Agent</string>

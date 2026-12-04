@@ -23,6 +23,7 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | `…/agent/AgentService.kt` | Agent control: Accessibility service that reads the screen and taps, swipes and types; the on/off switch logic |
 | `…/agent/AgentRunner.kt` | The agent loop: Claude API (`claude-opus-5-5`, low effort) with phone tools; every result carries the new screen |
 | `…/agent/AgentActivity.kt`, `AgentTile.kt`, `ApiKeyStore.kt` | Agent screen, the "Agent control" tile, the API key (Keystore-encrypted) |
+| `…/agent/ToolifyLink.kt`, `PhotoStore.kt` | Link to Toolify (QR scan, administrator approval, Keystore-encrypted key for Toolify's capture routes only), the `toolify_get` / `toolify_post` / `keep_photo` tools, and the "DroidDeck agent" share target that hands the agent a WhatsApp photo file |
 | `…/link/Identity.kt` | Android Keystore EC P-256 identity + pinning TLS contexts |
 | `…/link/Store.kt` | Device id, paired desktops, frame I/O |
 | `helper/` | The shell-user clipboard helper (dex). See `scripts/build-helper.sh` |

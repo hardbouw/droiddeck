@@ -450,7 +450,7 @@ class PairActivity : Activity() {
     }
 }
 
-/** QR scanner (CameraX + ML Kit) for the desktop's pairing code. */
+/** QR scanner (CameraX + ML Kit) for the desktop's pairing code and Toolify's agent phone link. */
 class ScanActivity : ComponentActivity() {
     private val exec = Executors.newSingleThreadExecutor()
     @Volatile private var done = false
@@ -480,9 +480,16 @@ class ScanActivity : ComponentActivity() {
                 scanner.process(InputImage.fromMediaImage(img, proxy.imageInfo.rotationDegrees))
                     .addOnSuccessListener { codes ->
                         val v = codes.firstNotNullOfOrNull { it.rawValue?.takeIf { s -> s.startsWith("droiddeck://pair") } }
+                        // Toolify's agent phone link (Agent screen → Link Toolify).
+                        val agent = codes.firstNotNullOfOrNull { it.rawValue?.takeIf { s -> s.startsWith("droiddeck-agent:") } }
                         if (v != null && !done) {
                             done = true
                             startActivity(Intent(this, PairActivity::class.java).setData(Uri.parse(v)))
+                            finish()
+                        } else if (agent != null && !done) {
+                            done = true
+                            za.co.hbit.droiddeck.agent.ToolifyLink.begin(this, agent)
+                            startActivity(Intent(this, za.co.hbit.droiddeck.agent.AgentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                             finish()
                         }
                     }
