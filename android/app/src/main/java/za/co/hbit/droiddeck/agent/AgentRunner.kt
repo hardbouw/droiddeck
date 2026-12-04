@@ -120,6 +120,8 @@ object AgentRunner {
             val tools = if (toolify != null) TOOLS + TOOLIFY_TOOLS else TOOLS
             val turns = mutableListOf<Turn>(Turn.User("Task: $task\n\nCurrent screen:\n${describe(svc, scale)}"))
             var compactBefore = 0
+            // Assistant turns before this index are sent without their thinking blocks (see request()).
+            var thinkingFrom = 0
 
             for (step in 1..MAX_STEPS) {
                 if (stopRequested) return finish(Status.STOPPED, "Stopped.")
@@ -127,8 +129,13 @@ object AgentRunner {
                 val resultTurns = turns.indices.filter { turns[it] is Turn.Results }
                 if (resultTurns.size - resultTurns.count { it < compactBefore } > KEEP_FULL_TURNS + COMPACT_EVERY) {
                     compactBefore = resultTurns[resultTurns.size - KEEP_FULL_TURNS]
+                    // Shortening old screens edits earlier turns, and the API binds each thinking block to
+                    // the exact conversation before it: every block made so far would now be rejected
+                    // (400 "bound to a different conversation"). Dropping all thinking up to here is the
+                    // permitted form (a leading run); blocks made after this batch stay valid until the next one.
+                    thinkingFrom = turns.size
                 }
-                val response = client.messages().create(request(system, tools, turns, compactBefore))
+                val response = client.messages().create(request(system, tools, turns, compactBefore, thinkingFrom))
                 turns += Turn.Assistant(response)
                 response.content().forEach { b -> b.text().ifPresent { t -> if (t.text().isNotBlank()) add("agent", t.text().trim()) } }
 
@@ -156,7 +163,7 @@ object AgentRunner {
         }
     }
 
-    private fun request(system: String, tools: List<Tool>, turns: List<Turn>, compactBefore: Int): MessageCreateParams {
+    private fun request(system: String, tools: List<Tool>, turns: List<Turn>, compactBefore: Int, thinkingFrom: Int): MessageCreateParams {
         val params = MessageCreateParams.builder()
             .model(MODEL)
             .maxTokens(16000L)
@@ -165,13 +172,22 @@ object AgentRunner {
             .systemOfTextBlockParams(listOf(TextBlockParam.builder().text(system).build()))
             .cacheControl(CacheControlEphemeral.builder().build())
             // Server-side refusal fallback: a declined step is retried on a fallback model.
-            .putAdditionalHeader("anthropic-beta", "server-side-fallback-2026-07-01")
+            // thinking-binding-controls: if a thinking block still does not match its conversation (a
+            // fallback model, or an edit missed here), the API drops it instead of failing the run.
+            .putAdditionalHeader("anthropic-beta", "server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01")
             .putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
+            .putAdditionalBodyProperty("thinking", JsonValue.from(mapOf(
+                "type" to "adaptive",
+                "block_binding" to mapOf("prefix_mismatch_behavior" to "drop_block"),
+            )))
         tools.forEach { params.addTool(it) }
         turns.forEachIndexed { i, t ->
             when (t) {
                 is Turn.User -> params.addUserMessage(t.text)
-                is Turn.Assistant -> params.addMessage(t.message)
+                is Turn.Assistant -> if (i >= thinkingFrom) params.addMessage(t.message) else {
+                    val blocks = t.message.content().filterNot { it.isThinking() || it.isRedactedThinking() }.map { it.toParam() }
+                    if (blocks.isEmpty()) params.addAssistantMessage("(no text)") else params.addAssistantMessageOfContentBlockParams(blocks)
+                }
                 is Turn.Results -> params.addUserMessageOfContentBlockParams(t.results.map { r -> ContentBlockParam.ofToolResult(toParam(r, old = i < compactBefore)) })
             }
         }
