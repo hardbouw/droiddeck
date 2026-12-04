@@ -445,6 +445,8 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("action.add", "Add…", "Voeg by…"),
     ("action.choose", "Choose…", "Kies…"),
     ("sync.auto_5min", "auto every 5 min", "outomaties elke 5 min"),
+    ("sync.last_run", "last run %@: %@", "laas geloop %@: %@"),
+    ("sync.last_run_text", "last run", "laas geloop"),
     ("sync.changes", "%@ change(s)", "%@ verandering(e)"),
     ("sync.mac_folder", "Mac folder", "Mac-vouer"),
     ("sync.phone_folder", "Phone folder", "Foonvouer"),

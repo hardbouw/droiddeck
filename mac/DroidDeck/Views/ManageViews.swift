@@ -242,6 +242,11 @@ struct SyncView: View {
                     VStack(alignment: .leading) {
                         Text("\(p.localDir)  ⇄  \(p.remoteDir)").lineLimit(1).truncationMode(.middle)
                         Text("\(model.name(for: p.device)) · \(p.direction.label)\(p.autoRun ? " · " + L("sync.auto_5min") : "")").font(.caption).foregroundStyle(.secondary)
+                        // SY3: when the pair last ran and what happened.
+                        if p.lastRun > 0 {
+                            Text(L("sync.last_run", Date(timeIntervalSince1970: TimeInterval(p.lastRun)).formatted(date: .abbreviated, time: .shortened), p.lastResult))
+                                .font(.caption).foregroundStyle(p.lastResult.contains("error") ? Color.orange : Color.secondary).lineLimit(2)
+                        }
                     }
                     Spacer()
                     Button("action.plan") { plan(p) }

@@ -406,6 +406,8 @@
 "action.add" = "Voeg by…";
 "action.choose" = "Kies…";
 "sync.auto_5min" = "outomaties elke 5 min";
+"sync.last_run" = "laas geloop %@: %@";
+"sync.last_run_text" = "laas geloop";
 "sync.changes" = "%@ verandering(e)";
 "sync.mac_folder" = "Mac-vouer";
 "sync.phone_folder" = "Foonvouer";

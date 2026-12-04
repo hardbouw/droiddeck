@@ -2825,7 +2825,7 @@ fn sync_page(app: &Rc<App>) -> gtk::Widget {
             for p in me.core.sync_pairs() {
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&format!("{}  ⇄  {}", p.local_dir, p.remote_dir)).as_str())
-                    .subtitle(glib::markup_escape_text(&format!("{}{}", direction_label(p.direction), if p.auto_run { format!(" · {}", tr("sync.auto_every")) } else { String::new() })).as_str())
+                    .subtitle(glib::markup_escape_text(&format!("{}{}{}", direction_label(p.direction), if p.auto_run { format!(" · {}", tr("sync.auto_every")) } else { String::new() }, last_run_text(p.last_run, &p.last_result))).as_str())
                     .build();
                 let plan = gtk::Button::with_label(&tr("action.plan"));
                 plan.set_valign(gtk::Align::Center);
@@ -3252,4 +3252,13 @@ fn settings_page(app: &Rc<App>) -> (gtk::Widget, Rc<dyn Fn()>) {
     page.add(&about);
     let f = refresh.borrow().clone().unwrap();
     (page.upcast(), f)
+}
+
+/// SY3: "\nlast run 2026-12-04 10:15: 3 copied", or nothing when the pair never ran.
+fn last_run_text(ts: i64, result: &str) -> String {
+    if ts <= 0 {
+        return String::new();
+    }
+    let when = glib::DateTime::from_unix_local(ts).ok().and_then(|t| t.format("%Y-%m-%d %H:%M").ok()).map(|s| s.to_string()).unwrap_or_default();
+    format!("\n{} {when}: {result}", tr("sync.last_run_text"))
 }

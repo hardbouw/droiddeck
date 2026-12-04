@@ -406,6 +406,8 @@
 "action.add" = "Add…";
 "action.choose" = "Choose…";
 "sync.auto_5min" = "auto every 5 min";
+"sync.last_run" = "last run %@: %@";
+"sync.last_run_text" = "last run";
 "sync.changes" = "%@ change(s)";
 "sync.mac_folder" = "Mac folder";
 "sync.phone_folder" = "Phone folder";
