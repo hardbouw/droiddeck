@@ -67,4 +67,27 @@
     <string name="clip_tap_to_send_desc">DroidDeck sends the phone\'s clipboard to the desktop when you tap.</string>
     <string name="clip_tap_notification">Tap the DroidDeck notification on the phone to send its clipboard</string>
     <string name="clip_text_only">DroidDeck syncs text only</string>
+    <string name="clip_too_large">The desktop clipboard is too large for the phone and was not copied</string>
+    <string name="key_missing_short">Link key can\'t be read</string>
+    <string name="key_missing">This phone\'s link key can\'t be read, so desktops can\'t connect. Restart the phone. If this stays, remove every paired desktop below: DroidDeck then makes a new key, and you pair each desktop again.</string>
+    <string name="key_changed">This phone\'s link key changed since the desktops were paired. Pair each desktop again (on the desktop: Pair companion app).</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="service_error">Link not listening: %1$s</string>
+    <string name="update_connection_lost">Connection lost after %1$d KB</string>
+    <string name="update_save_failed">Could not save the update file</string>
+    <string name="update_not_apk">Not a valid APK</string>
+    <string name="update_wrong_package">The APK is %1$s, not DroidDeck</string>
+    <string name="update_wrong_key">The APK is signed with a different key (debug or release?). Send a build signed with the same key; uninstalling DroidDeck would remove every pairing.</string>
+    <string name="update_older">The APK is older (version code %1$d) than the installed app (%2$d)</string>
+    <string name="update_install_failed">Install failed</string>
+    <string name="mirror_no_answer">No answer on the phone to the screen-capture prompt</string>
+    <string name="mirror_declined">Screen capture was declined on the phone</string>
+    <string name="mirror_unavailable">Screen capture unavailable</string>
+    <string name="pair_default_name">Desktop</string>
+    <string name="pair_invalid_code">invalid code</string>
+    <string name="pair_not_local">the code\'s addresses (%1$s) are not on a local network</string>
+    <string name="pair_hosts">Desktop address: %1$s</string>
+    <string name="pair_unreachable">desktop unreachable</string>
+    <string name="pair_unexpected_reply">unexpected reply</string>
+    <string name="about_link_value">TLS 1.3 · port %1$d · protocol %2$d</string>
 </resources>

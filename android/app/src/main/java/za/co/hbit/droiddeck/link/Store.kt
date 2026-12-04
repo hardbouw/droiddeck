@@ -15,10 +15,23 @@ data class Desktop(val id: String, val name: String, val fingerprint: String, va
 class Store(ctx: Context) {
     private val prefs: SharedPreferences = ctx.getSharedPreferences("droiddeck", Context.MODE_PRIVATE)
 
+    /** Made once. Synchronised and written with commit(), so two first-run
+     *  callers can't end up with two ids (A23). */
     val deviceId: String
-        get() = prefs.getString("device_id", null) ?: ("ph-" + UUID.randomUUID().toString().replace("-", "").take(12)).also {
-            prefs.edit().putString("device_id", it).apply()
+        @Synchronized get() = prefs.getString("device_id", null) ?: ("ph-" + UUID.randomUUID().toString().replace("-", "").take(12)).also {
+            prefs.edit().putString("device_id", it).commit()
         }
+
+    /** SHA-256 of the link certificate, stored when the key is first seen (A1). */
+    var keyFingerprint: String?
+        get() = prefs.getString("key_fp", null)
+        set(v) { prefs.edit().putString("key_fp", v).commit() }
+
+    /** The link key turned out different from the stored one: Home warns until
+     *  the user dismisses it (A1). */
+    var keyChanged: Boolean
+        get() = prefs.getBoolean("key_changed", false)
+        set(v) { prefs.edit().putBoolean("key_changed", v).apply() }
 
     fun desktops(): List<Desktop> {
         val arr = JSONArray(prefs.getString("desktops", "[]"))

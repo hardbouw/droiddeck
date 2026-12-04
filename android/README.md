@@ -22,4 +22,8 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | `…/link/Store.kt` | Device id, paired desktops, frame I/O |
 | `helper/` | The shell-user clipboard helper (dex). See `scripts/build-helper.sh` |
 
-The protocol comes from `../proto/droiddeck.proto`. Package: `za.co.hbit.droiddeck`, so it installs beside Toolify. Release builds are signed with the Toolify keystore through `local.properties` (see `docs/BUILD.md`). Install and update with `adb -P 5038 install -r --user current` only.
+The protocol comes from `../proto/droiddeck.proto`. Package: `za.co.hbit.droiddeck`, so it installs beside Toolify. Release builds are signed with the Toolify keystore through `local.properties` (see `docs/BUILD.md`). Install and update with `adb -P 5038 install -r --user current` only. Needs Android 13 or later (minSdk 33).
+
+**Never uninstall to update.** Uninstalling (or clearing the app's data) deletes the phone's link key from the Android Keystore and the list of paired desktops, so every desktop has to pair again. The version code is the commit count, and the build fails if it can't be found, so a normal build always installs over the old one. A debug and a release build can't replace each other (different keys): stay on release builds.
+
+Pairing codes open only from DroidDeck's own scanner (*Scan desktop QR code*) or from the desktop over USB; the phone's camera app and links on web pages can't open the pairing screen, and a code is refused unless its addresses are local (private ranges, loopback, link-local, Tailscale 100.64.0.0/10 or IPv6 ULA).

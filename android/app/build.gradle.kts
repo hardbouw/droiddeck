@@ -16,9 +16,17 @@ val localProps = Properties().apply {
 fun propOrEnv(name: String): String? = localProps.getProperty(name) ?: System.getenv(name)
 
 // Version code = number of commits, so every build sent as an update is newer.
-val gitCommitCount: Int = runCatching {
+// No fallback (A22): a build with version code 1 can't replace the installed app, and
+// the only way out would be an uninstall, which wipes the phone's link key and every
+// pairing. Set DROIDDECK_VERSION_CODE when building outside a git checkout.
+val gitCommitCount: Int? = runCatching {
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
-}.getOrDefault(1)
+}.getOrNull()
+val droiddeckVersionCode: Int = propOrEnv("DROIDDECK_VERSION_CODE")?.toInt() ?: gitCommitCount
+    ?: throw GradleException(
+        "No version code: `git rev-list --count HEAD` failed and DROIDDECK_VERSION_CODE is not set. " +
+            "Build from a git checkout (scripts/build-apk.sh) or set DROIDDECK_VERSION_CODE."
+    )
 
 android {
     namespace = "za.co.hbit.droiddeck"
@@ -26,9 +34,10 @@ android {
 
     defaultConfig {
         applicationId = "za.co.hbit.droiddeck"
-        minSdk = 30
+        // Android 13+: the app calls API 31 and 33 methods without version checks (A21).
+        minSdk = 33
         targetSdk = 35
-        versionCode = propOrEnv("DROIDDECK_VERSION_CODE")?.toInt() ?: gitCommitCount
+        versionCode = droiddeckVersionCode
         versionName = propOrEnv("DROIDDECK_VERSION_NAME") ?: "0.1.0"
     }
 
@@ -64,6 +73,8 @@ android {
         }
         debug {
             // Same applicationId as release: the desktop looks for za.co.hbit.droiddeck.
+            // A debug build can't replace a release build (different key). Don't uninstall
+            // to switch: that wipes the phone's link key and every desktop must pair again (A22).
             versionNameSuffix = "-debug"
         }
     }

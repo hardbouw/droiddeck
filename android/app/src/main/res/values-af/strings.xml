@@ -66,4 +66,27 @@
     <string name="clip_tap_to_send_desc">DroidDeck stuur die foon se knipbord na die rekenaar as jy tik.</string>
     <string name="clip_tap_notification">Tik op die DroidDeck-kennisgewing op die foon om sy knipbord te stuur</string>
     <string name="clip_text_only">DroidDeck sinkroniseer net teks</string>
+    <string name="clip_too_large">Die rekenaar se knipbord is te groot vir die foon en is nie gekopieer nie</string>
+    <string name="key_missing_short">Skakelsleutel kan nie gelees word nie</string>
+    <string name="key_missing">Hierdie foon se skakelsleutel kan nie gelees word nie, so rekenaars kan nie koppel nie. Herbegin die foon. As dit so bly, verwyder elke gekoppelde rekenaar hieronder: DroidDeck maak dan ’n nuwe sleutel, en jy koppel elke rekenaar weer.</string>
+    <string name="key_changed">Hierdie foon se skakelsleutel het verander sedert die rekenaars gekoppel is. Koppel elke rekenaar weer (op die rekenaar: Koppel metgesel-toep).</string>
+    <string name="dismiss">Maak toe</string>
+    <string name="service_error">Skakel luister nie: %1$s</string>
+    <string name="update_connection_lost">Verbinding verloor na %1$d KB</string>
+    <string name="update_save_failed">Kon nie die opdateringslêer stoor nie</string>
+    <string name="update_not_apk">Nie ’n geldige APK nie</string>
+    <string name="update_wrong_package">Die APK is %1$s, nie DroidDeck nie</string>
+    <string name="update_wrong_key">Die APK is met ’n ander sleutel geteken (debug of release?). Stuur ’n bou wat met dieselfde sleutel geteken is; as jy DroidDeck verwyder, verdwyn elke koppeling.</string>
+    <string name="update_older">Die APK is ouer (weergawekode %1$d) as die geïnstalleerde toep (%2$d)</string>
+    <string name="update_install_failed">Installering het misluk</string>
+    <string name="mirror_no_answer">Geen antwoord op die foon op die skermopname-vraag nie</string>
+    <string name="mirror_declined">Skermopname is op die foon geweier</string>
+    <string name="mirror_unavailable">Skermopname is nie beskikbaar nie</string>
+    <string name="pair_default_name">Rekenaar</string>
+    <string name="pair_invalid_code">ongeldige kode</string>
+    <string name="pair_not_local">die kode se adresse (%1$s) is nie op ’n plaaslike netwerk nie</string>
+    <string name="pair_hosts">Rekenaaradres: %1$s</string>
+    <string name="pair_unreachable">rekenaar onbereikbaar</string>
+    <string name="pair_unexpected_reply">onverwagte antwoord</string>
+    <string name="about_link_value">TLS 1.3 · poort %1$d · protokol %2$d</string>
 </resources>

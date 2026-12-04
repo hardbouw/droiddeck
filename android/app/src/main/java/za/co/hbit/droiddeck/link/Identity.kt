@@ -29,9 +29,61 @@ object Identity {
 
     private val keyStore: KeyStore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
+    /** Set by DroidDeckApp: holds the stored fingerprint and the paired desktops (A1). */
+    @Volatile var store: Store? = null
+
+    /** The key can't be read while desktops are paired; nothing new is made (A1). */
+    @Volatile var keyMissing = false
+        private set
+
+    class KeyMissingException : java.security.GeneralSecurityException("the phone's link key can't be read")
+
+    @Volatile private var checked = false
+
+    /**
+     * Make the key on first run only. Android's `containsAlias` also answers
+     * false on a Keystore hiccup, so a missing key is asked about three times,
+     * and while desktops are paired a new key is never made silently: that
+     * would make every pairing stale with no trace (A1).
+     */
     @Synchronized
     fun ensure() {
-        if (keyStore.containsAlias(ALIAS)) return
+        if (checked) return
+        val st = store
+        if (!hasKey()) {
+            if (st != null && st.desktops().isNotEmpty()) {
+                keyMissing = true
+                throw KeyMissingException()
+            }
+            generate()
+        }
+        keyMissing = false
+        val fp = sha256Hex((keyStore.getCertificate(ALIAS) as X509Certificate).encoded)
+        if (st != null) {
+            val stored = st.keyFingerprint
+            if (stored != null && !stored.equals(fp, ignoreCase = true)) st.keyChanged = true
+            if (stored == null || !stored.equals(fp, ignoreCase = true)) st.keyFingerprint = fp
+        }
+        checked = true
+    }
+
+    private fun hasKey(): Boolean {
+        var error: Exception? = null
+        repeat(3) { attempt ->
+            try {
+                if (keyStore.containsAlias(ALIAS)) return true
+                error = null
+            } catch (e: Exception) {
+                error = e
+            }
+            if (attempt < 2) Thread.sleep(300)
+        }
+        // Three errors in a row: don't take that as "no key".
+        error?.let { throw it }
+        return false
+    }
+
+    private fun generate() {
         val now = System.currentTimeMillis()
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))

@@ -14,6 +14,11 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -52,15 +57,45 @@ class LinkService : Service() {
         const val PORT = 47100
         /** 2: ClipboardRequest (2026-12-04). */
         const val PROTOCOL = 2
+        /** Connections allowed in the handshake at once (A14). */
+        const val MAX_PRE_AUTH = 32
+        /** Longest desktop clip put on the phone clipboard (binder limit, A7). */
+        const val CLIP_MAX_CHARS = 200_000
         @Volatile var instance: LinkService? = null
 
+        /** Start the link service. Only in the phone's main user: a copy in Samsung's
+         *  Dual Messenger profile would fight the real app for port 47100 (A3).
+         *  From the background Android 12+ may refuse the start (A9): the app
+         *  then starts it the next time it is opened. */
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, LinkService::class.java))
+            if (!ctx.getSystemService(android.os.UserManager::class.java).isSystemUser) {
+                Log.w(TAG, "not the main user: link service not started")
+                return
+            }
+            try {
+                ctx.startForegroundService(Intent(ctx, LinkService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "link service not started: $e")
+            }
         }
 
         fun broadcast(env: Envelope): Boolean = instance?.broadcast(env) ?: false
         fun connectedNames(): List<String> = instance?.sessions?.map { it.name } ?: emptyList()
+
+        /** A desktop was removed on the phone: drop its live connections at once (A4). */
+        fun dropDesktop(fingerprint: String) {
+            val svc = instance ?: return
+            // Closing a TLS socket writes to the network: not on the main thread.
+            Thread {
+                for ((sock, fp) in svc.peers) {
+                    if (fp.equals(fingerprint, ignoreCase = true)) runCatching { sock.close() }
+                }
+            }.start()
+        }
     }
+
+    /** Every connection that passed the handshake, with its desktop's certificate (A4). */
+    private val peers = java.util.concurrent.ConcurrentHashMap<SSLSocket, String>()
 
     inner class Session(val socket: SSLSocket, val name: String) {
         private val out = DataOutputStream(BufferedOutputStream(socket.outputStream, 64 * 1024))
@@ -82,10 +117,11 @@ class LinkService : Service() {
         app = application as DroidDeckApp
         instance = this
         startForeground(1, statusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        writeDeviceIdFile()
         running = true
+        Thread({ writeDeviceIdFile() }, "dd-device-id").start()
         Thread(::serve, "dd-link-server").start()
         registerNsd()
+        watchNetwork()
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     }
 
@@ -98,13 +134,25 @@ class LinkService : Service() {
         runCatching { server?.close() }
         sessions.forEach { it.close() }
         runCatching { unregisterReceiver(batteryReceiver) }
-        nsdListener?.let { runCatching { (getSystemService(NSD_SERVICE) as NsdManager).unregisterService(it) } }
+        networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        main.removeCallbacksAndMessages(null)
+        unregisterNsd()
         super.onDestroy()
     }
 
-    /** The desktop reads this over adb to match the USB device to the pairing. */
+    /** The desktop reads this over adb to match the USB device to the pairing.
+     *  Shared storage may not be ready right after boot, so it is retried (A17). */
     private fun writeDeviceIdFile() {
-        runCatching { File(getExternalFilesDir(null), "device-id").writeText(app.store.deviceId) }
+        val id = app.store.deviceId
+        for (attempt in 0 until 10) {
+            val ok = runCatching {
+                val f = File(getExternalFilesDir(null) ?: error("no external files dir"), "device-id")
+                if (!f.isFile || f.readText() != id) f.writeText(id)
+            }.isSuccess
+            if (ok || !running) return
+            Thread.sleep(3000L * (attempt + 1))
+        }
+        Log.w(TAG, "could not write the device-id file")
     }
 
     fun refreshNotification() {
@@ -115,7 +163,12 @@ class LinkService : Service() {
 
     private fun statusNotification(): Notification {
         val names = sessions.map { it.name }.distinct()
-        val text = if (names.isEmpty()) getString(R.string.service_running) else getString(R.string.service_connected, names.joinToString())
+        val text = when {
+            Identity.keyMissing -> getString(R.string.key_missing_short)
+            serverError != null -> getString(R.string.service_error, serverError)
+            names.isEmpty() -> getString(R.string.service_running)
+            else -> getString(R.string.service_connected, names.joinToString())
+        }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, DroidDeckApp.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_tile)
@@ -126,7 +179,48 @@ class LinkService : Service() {
             .build()
     }
 
+    // ---------- NSD: retried with backoff and redone when Wi-Fi changes (A12) ----------
+
+    private var nsdRetry = 0
+    @Volatile private var nsdStartedAt = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val reRegisterNsd = Runnable { unregisterNsd(); registerNsd() }
+
+    private fun scheduleNsd(delayMs: Long) {
+        main.removeCallbacks(reRegisterNsd)
+        if (running) main.postDelayed(reRegisterNsd, delayMs)
+    }
+
+    private fun unregisterNsd() {
+        nsdListener?.let { runCatching { (getSystemService(NSD_SERVICE) as NsdManager).unregisterService(it) } }
+        nsdListener = null
+    }
+
+    /** Re-advertise when a Wi-Fi network appears, changes address or goes away. */
+    private fun watchNetwork() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val seen = java.util.concurrent.ConcurrentHashMap<Network, String>()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                val key = lp.linkAddresses.map { it.toString() }.sorted().joinToString()
+                val old = seen.put(network, key)
+                // The first report for the network we just registered on needs nothing.
+                val fresh = old == null && android.os.SystemClock.elapsedRealtime() - nsdStartedAt < 5000
+                if (old != key && !fresh) main.post { nsdRetry = 0; scheduleNsd(2000) }
+            }
+            override fun onLost(network: Network) {
+                seen.remove(network)
+                main.post { nsdRetry = 0; scheduleNsd(2000) }
+            }
+        }
+        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        runCatching { cm.registerNetworkCallback(req, cb) }.onSuccess { networkCallback = cb }
+            .onFailure { Log.w(TAG, "network callback: $it") }
+    }
+
     private fun registerNsd() {
+        if (!running || nsdListener != null) return
+        nsdStartedAt = android.os.SystemClock.elapsedRealtime()
         val info = NsdServiceInfo().apply {
             serviceName = "DroidDeck ${Build.MODEL}"
             serviceType = "_droiddeck._tcp"
@@ -136,48 +230,119 @@ class LinkService : Service() {
             setAttribute("v", PROTOCOL.toString())
         }
         val l = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(i: NsdServiceInfo) { Log.i(TAG, "NSD registered ${i.serviceName}") }
-            override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) { Log.w(TAG, "NSD failed $e") }
+            override fun onServiceRegistered(i: NsdServiceInfo) {
+                Log.i(TAG, "NSD registered ${i.serviceName}")
+                main.post { nsdRetry = 0 }
+            }
+            override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) {
+                Log.w(TAG, "NSD failed $e")
+                val me = this
+                main.post { if (nsdListener === me) { nsdListener = null; retryNsdLater() } }
+            }
             override fun onServiceUnregistered(i: NsdServiceInfo) {}
             override fun onUnregistrationFailed(i: NsdServiceInfo, e: Int) {}
         }
         nsdListener = l
-        runCatching { (getSystemService(NSD_SERVICE) as NsdManager).registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
+        try {
+            (getSystemService(NSD_SERVICE) as NsdManager).registerService(info, NsdManager.PROTOCOL_DNS_SD, l)
+        } catch (e: Exception) {
+            Log.w(TAG, "NSD register: $e")
+            nsdListener = null
+            retryNsdLater()
+        }
+    }
+
+    /** 5 s, 10 s, 20 s … up to 5 minutes. */
+    private fun retryNsdLater() {
+        val delay = minOf(300_000L, 5_000L shl nsdRetry.coerceAtMost(6))
+        nsdRetry++
+        scheduleNsd(delay)
     }
 
     fun deviceName(): String = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
 
+    /** Why the link server is not listening (shown in the status notification), or null (A3, A6). */
+    @Volatile private var serverError: String? = null
+
+    private fun setServerError(e: String?) {
+        if (e != serverError) {
+            serverError = e
+            refreshNotification()
+        }
+    }
+
+    /** Connection threads. Only [MAX_PRE_AUTH] of them may still be in the
+     *  handshake or waiting for the first frame (A14). */
+    private val connExec = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "dd-link-conn") }
+    private val preAuth = java.util.concurrent.Semaphore(MAX_PRE_AUTH)
+
     private fun serve() {
         while (running) {
+            var s: SSLServerSocket? = null
             try {
+                Identity.ensure()
                 val ctx = Identity.context { app.store.isTrusted(it) }
-                val s = ctx.serverSocketFactory.createServerSocket(PORT) as SSLServerSocket
+                s = ctx.serverSocketFactory.createServerSocket(PORT) as SSLServerSocket
                 s.enabledProtocols = Identity.protocols
                 s.needClientAuth = true
                 s.reuseAddress = true
                 server = s
+                setServerError(null)
                 Log.i(TAG, "link server on $PORT, cert ${Identity.shortFingerprint(Identity.fingerprint)}")
                 while (running) {
                     val sock = s.accept() as SSLSocket
-                    Thread({ handle(sock) }, "dd-link-conn").start()
+                    if (!preAuth.tryAcquire()) {
+                        Log.w(TAG, "too many connections still in the handshake; refused one")
+                        runCatching { sock.close() }
+                        continue
+                    }
+                    try {
+                        connExec.execute { handle(sock) }
+                    } catch (e: Exception) {
+                        preAuth.release()
+                        runCatching { sock.close() }
+                    }
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                // Throwable: an OutOfMemoryError must not end the server thread for good (A6).
                 if (running) {
-                    Log.w(TAG, "link server: $e")
-                    Thread.sleep(2000)
+                    Log.w(TAG, "link server: $t")
+                    setServerError(t.message ?: t.toString())
                 }
+            } finally {
+                // Always close the old listener, or the next bind fails for ever (A6).
+                runCatching { s?.close() }
+                if (server === s) server = null
             }
+            if (running) runCatching { Thread.sleep(2000) }
         }
     }
 
     private fun handle(sock: SSLSocket) {
+        var waiting = true
+        fun admitted() {
+            if (waiting) {
+                waiting = false
+                preAuth.release()
+            }
+        }
         try {
-            sock.soTimeout = 60_000
+            // 10 s for the handshake and the first frame (A14), then the normal limit.
+            sock.soTimeout = 10_000
             sock.tcpNoDelay = true
             sock.startHandshake()
             val peer = Identity.sha256Hex(sock.session.peerCertificates[0].encoded)
             val input = DataInputStream(BufferedInputStream(sock.inputStream, 64 * 1024))
             val first = Frames.read(input)
+            admitted()
+            sock.soTimeout = 60_000
+            peers[sock] = peer
+            // Checked again after registering, so a desktop removed meanwhile (or a
+            // resumed TLS session) can't slip through (A4).
+            if (!app.store.isTrusted(peer)) {
+                runCatching { sock.close() }
+                return
+            }
             when (first.bodyCase) {
                 Envelope.BodyCase.HELLO -> control(sock, input, first, app.store.nameFor(peer).ifEmpty { first.hello.name })
                 Envelope.BodyCase.BULK_OPEN ->
@@ -188,23 +353,33 @@ class LinkService : Service() {
                     }
                 else -> sock.close()
             }
-        } catch (e: Exception) {
-            Log.i(TAG, "connection ended: $e")
+        } catch (t: Throwable) {
+            // Throwable: an Error here would otherwise crash the whole app (A7).
+            Log.i(TAG, "connection ended: $t")
             runCatching { sock.close() }
+        } finally {
+            admitted()
+            peers.remove(sock)
         }
     }
 
     private fun control(sock: SSLSocket, input: DataInputStream, hello: Envelope, name: String) {
         val session = Session(sock, if (hello.hello.name.isNotEmpty()) hello.hello.name else name)
-        session.send(Envelope.newBuilder().setReplyTo(hello.id).setHello(myHello()).build())
-        sessions.add(session)
-        refreshNotification()
-        // Initial state for the new desktop.
-        batteryEnvelope()?.let { session.send(it) }
         try {
+            session.send(Envelope.newBuilder().setReplyTo(hello.id).setHello(myHello()).build())
+            sessions.add(session)
+            refreshNotification()
+            // Initial state for the new desktop.
+            batteryEnvelope()?.let { session.send(it) }
             while (running) {
                 val env = Frames.read(input)
-                dispatch(session, env)
+                // A failing handler answers with an error instead of dropping the link (A7).
+                try {
+                    dispatch(session, env)
+                } catch (e: Exception) {
+                    Log.w(TAG, "${env.bodyCase} failed: $e")
+                    if (env.id != 0L) reply(session, env, errorReply(e))
+                }
             }
         } finally {
             sessions.remove(session)
@@ -255,7 +430,24 @@ class LinkService : Service() {
         runCatching { s.send(b.setReplyTo(req.id).build()) }
     }
 
-    private val fileExec = java.util.concurrent.Executors.newCachedThreadPool()
+    private fun errorReply(t: Throwable): Envelope.Builder =
+        Envelope.newBuilder().setError(ErrorReply.newBuilder().setMessage(t.message ?: t.toString()))
+
+    /** Worker threads for requests that take a while. */
+    private val workers = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "dd-link-work") }
+
+    /** Run off the control thread; any failure becomes an ErrorReply instead of a crash (A7, A8). */
+    private fun work(s: Session, req: Envelope, block: () -> Envelope.Builder) {
+        workers.execute {
+            val b = try {
+                block()
+            } catch (t: Throwable) {
+                Log.w(TAG, "${req.bodyCase} failed: $t")
+                errorReply(t)
+            }
+            reply(s, req, b)
+        }
+    }
 
     private fun dispatch(s: Session, env: Envelope) {
         when (env.bodyCase) {
@@ -263,17 +455,11 @@ class LinkService : Service() {
             Envelope.BodyCase.CLIPBOARD -> setClipboard(env.clipboard.text)
             Envelope.BodyCase.CLIPBOARD_REQUEST -> clipboardRequest(s, env)
             Envelope.BodyCase.VOLUME -> volume(env.volume)
-            Envelope.BodyCase.CONTACTS_REQUEST -> Thread {
-                reply(s, env, Envelope.newBuilder().setContactsReply(Contacts.read(this)))
-            }.start()
+            Envelope.BodyCase.CONTACTS_REQUEST -> work(s, env) { Envelope.newBuilder().setContactsReply(Contacts.read(this)) }
             // Off the control thread: a long copy or delete must not stop pings (FT6, old A8).
-            Envelope.BodyCase.FILE_REQUEST -> fileExec.execute {
-                reply(s, env, Envelope.newBuilder().setFileReply(FileOps.handle(this, env.fileRequest)))
-            }
+            Envelope.BodyCase.FILE_REQUEST -> work(s, env) { Envelope.newBuilder().setFileReply(FileOps.handle(this, env.fileRequest)) }
             Envelope.BodyCase.PHONE_COMMAND -> phoneCommand(env.phoneCommand)
-            Envelope.BodyCase.APPS_REQUEST -> Thread {
-                reply(s, env, Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)))
-            }.start()
+            Envelope.BodyCase.APPS_REQUEST -> work(s, env) { Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)) }
             // No remote control of any kind (D4): mirroring is view only.
             else -> {}
         }
@@ -282,10 +468,19 @@ class LinkService : Service() {
     // ---------- clipboard ----------
 
     private fun setClipboard(text: String) {
+        // Empty text (e.g. an image-only clip on the desktop) leaves the phone's clipboard alone.
         if (text.isEmpty()) return
+        // A huge clip can exceed Android's binder limit and crash the app (A7).
+        if (text.length > CLIP_MAX_CHARS) {
+            Log.w(TAG, "desktop clip of ${text.length} chars ignored (limit $CLIP_MAX_CHARS)")
+            app.notifyText(getString(R.string.app_name), getString(R.string.clip_too_large))
+            return
+        }
         main.post {
-            val cm = getSystemService(ClipboardManager::class.java)
-            cm.setPrimaryClip(ClipData.newPlainText("DroidDeck", text))
+            runCatching {
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm.setPrimaryClip(ClipData.newPlainText("DroidDeck", text))
+            }.onFailure { Log.w(TAG, "set clipboard: $it") }
         }
     }
 
