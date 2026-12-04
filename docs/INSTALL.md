@@ -14,7 +14,7 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
 1. Install the release build: `scripts/build-apk.sh --install`, or drag the APK onto the DroidDeck window. It's signed with the Toolify key. A debug build can't be replaced by a release build (or the other way round): uninstall first, then pair again.
 2. Open **DroidDeck** on the phone once. This starts the link service.
 3. Pair the phone:
-   - **Over USB (recommended):** desktop › device details › **Pair companion app**, then tap **Pair** on the phone. This also turns on "display over other apps" over adb, so Wi-Fi mirroring and links from the desktop can start without tapping a notification.
+   - **Over USB (recommended):** desktop › device details › **Pair companion app**, then tap **Pair** on the phone. (It also takes back "display over other apps" if an older build granted it.) Wi-Fi mirroring and links from the desktop then ask through a notification on the phone.
    - **By QR:** desktop › Settings › *Pair companion app…*, then phone › **Scan desktop QR code**.
    - Check that the certificate code shown on the phone matches the desktop's.
 4. Work through the phone's **Setup** list:
@@ -22,7 +22,7 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
    - **Contacts**.
    - **Show notifications** (DroidDeck's own: received files, find my phone, mirroring prompts).
    - **Never sleep.** Allow the battery optimisation exemption. Also add DroidDeck under Settings › Battery › Background usage limits › *Never sleeping apps*.
-5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. It's view-only. DroidDeck has no Accessibility service (banking apps and Play Protect flag sideloaded apps that have one), so to tap and type on the phone from the desktop, connect over USB or wireless debugging and the desktop uses scrcpy.
+5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. Tap the DroidDeck notification first if the prompt doesn't appear by itself. All mirroring is view only: DroidDeck has no remote control, Accessibility service or "display over other apps" (banking apps flag them).
 6. Optional: add the **Send clipboard** Quick Settings tile. Phone › Share › **Send to desktop** sends text or files to the desktop. Files land in `~/Downloads/DroidDeck`.
 
 The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goes through `adb forward`; on Wi-Fi the desktop finds the phone with mDNS (`_droiddeck._tcp`). Nothing leaves your network.
@@ -35,12 +35,11 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 4. Finder: menu bar › **Open phone in file manager** mounts the phone under Finder › Locations (WebDAV). Drag files both ways, or open a file and save it back. You can also drag files and folders straight out of DroidDeck's Files list onto Finder or the desktop; each is copied from the phone when you drop it.
 5. Clipboard: copying on either side syncs automatically (Settings › *Sync clipboard automatically*). Hotkeys: ⌃⌥⌘C pushes the Mac clipboard to the phone, ⌃⌥⌘V pulls the phone's, ⌃⌥⌘S sends a file.
 6. Send to phone from Finder: right-click a file › Services › **Send to Phone (DroidDeck)**, or › Open With › DroidDeck. APKs are installed; other files go to the phone's `Download/DroidDeck`.
-7. **Phone apps:** the *Phone apps* page lists the phone's apps. Click one to open just that app in its own window. It runs on a separate virtual display, so only that app is shown and controlled, and your phone screen stays as it is. Needs adb (USB or wireless debugging).
-8. **Mirroring speed:** mirror and app windows have a Fast / Balanced / Sharp picker. Wi-Fi and Tailscale connections start on Fast (1024 px, 2.5 Mbit/s, 30 fps); USB starts on Balanced. Over a Tailscale relay (`tailscale ping` shows "via" a public address instead of "direct") every frame takes a round trip through the relay, so expect a delay. Being on the same Wi-Fi as the phone, or using USB, is much faster.
-9. **Photos gallery:** double-click a photo in the Photos tab to open it full size. Move with ← → (or the arrows or a swipe); videos play in place; Esc closes. Originals are copied from the phone on demand and cached, up to 2 GB.
-10. **Webcam:** the *Webcam* page opens the phone's front or back camera in a window (adb, Android 12+). In that window, ⟳ rotates the view, 📷 saves a photo to `~/Pictures/DroidDeck`, and Record saves a video to `~/Movies/DroidDeck` (no re-encoding; the rotation is stored in the file). macOS only accepts new system cameras from apps signed with a paid Apple developer account. To use the phone camera in Zoom, Meet or FaceTime anyway, capture that window in OBS Studio and use *Start Virtual Camera*.
-11. **Speed Test:** pick a connection (USB, Wi-Fi adb or Tailscale, or the companion link) and a test size, add a label such as the cable or network name, and run it. DroidDeck uploads and then downloads random data and measures latency. Each run is saved with what it ran over: the USB link speed (e.g. "USB 5 Gb/s", or "480 Mb/s" for a USB 2 cable) or the phone's Wi-Fi network, band and link rate. The history lets you compare cables and networks.
-12. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
+7. **Mirroring speed** (view only): mirror windows have a Fast / Balanced / Sharp picker. Wi-Fi and Tailscale connections start on Fast (1024 px, 2.5 Mbit/s, 30 fps); USB starts on Balanced. Over a Tailscale relay (`tailscale ping` shows "via" a public address instead of "direct") every frame takes a round trip through the relay, so expect a delay. Being on the same Wi-Fi as the phone, or using USB, is much faster.
+8. **Photos gallery:** double-click a photo in the Photos tab to open it full size. Move with ← → (or the arrows or a swipe); videos play in place; Esc closes. Originals are copied from the phone on demand and cached, up to 2 GB.
+9. **Webcam:** the *Webcam* page opens the phone's front or back camera in a window (adb, Android 12+). In that window, ⟳ rotates the view, 📷 saves a photo to `~/Pictures/DroidDeck`, and Record saves a video to `~/Movies/DroidDeck` (no re-encoding; the rotation is stored in the file). macOS only accepts new system cameras from apps signed with a paid Apple developer account. To use the phone camera in Zoom, Meet or FaceTime anyway, capture that window in OBS Studio and use *Start Virtual Camera*.
+10. **Speed Test:** pick a connection (USB, Wi-Fi adb or Tailscale, or the companion link) and a test size, add a label such as the cable or network name, and run it. DroidDeck uploads and then downloads random data and measures latency. Each run is saved with what it ran over: the USB link speed (e.g. "USB 5 Gb/s", or "480 Mb/s" for a USB 2 cable) or the phone's Wi-Fi network, band and link rate. The history lets you compare cables and networks.
+11. Data (SQLite history, pairings, TLS identity) lives in `~/Library/Application Support/DroidDeck/`. Settings › *Export diagnostics…* writes a report to attach when something goes wrong.
 
 ## Fedora desktop (GNOME on Wayland)
 
@@ -49,7 +48,7 @@ The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goe
 3. **Clipboard:** syncs when the DroidDeck window gets focus. For hotkeys, add GNOME custom shortcuts:
    - `droiddeck --push-clipboard`, for example on Ctrl+Alt+C
    - `droiddeck --pull-clipboard`, for example on Ctrl+Alt+V
-4. **Mirroring** needs `gstreamer1-plugin-gtk4` and `gstreamer1-plugin-libav` (or openh264). The *Phone apps* page opens a single phone app in its own window, as on the Mac. Mirror windows have a Fast / Balanced / Sharp picker.
+4. **Mirroring** needs `gstreamer1-plugin-gtk4` and `gstreamer1-plugin-libav` (or openh264). Mirroring is view only. Mirror windows have a Fast / Balanced / Sharp picker.
 5. **Phone as webcam** (Webcam page): the phone's camera appears to video apps (Meet, Zoom, OBS) as a camera. It needs adb (USB or wireless debugging), Android 12 or newer, and the v4l2loopback module. One-time setup:
    ```bash
    sudo dnf install v4l2loopback

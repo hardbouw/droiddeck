@@ -1452,10 +1452,10 @@ impl DroidDeck {
             &serial,
             &format!("am start -a android.intent.action.VIEW -d {} -n {}/.PairActivity", crate::adb::proto::shell_quote(&uri), crate::link::manager::COMPANION_PACKAGE),
         )?;
-        // "Display over other apps" lets Wi-Fi mirroring and links from the desktop
-        // start on the phone without tapping a notification first.
+        // Older builds granted "Display over other apps" here; take it back (D4: no
+        // overlays, no remote control). Mirroring and links then use a notification.
         let pkg = crate::link::manager::COMPANION_PACKAGE;
-        let _ = self.inner.adb.shell(&serial, &format!("appops set {pkg} SYSTEM_ALERT_WINDOW allow"));
+        let _ = self.inner.adb.shell(&serial, &format!("appops set {pkg} SYSTEM_ALERT_WINDOW default"));
         Ok(PairingTicket { uri, ..ticket })
     }
 
@@ -1541,40 +1541,13 @@ impl DroidDeck {
         if self.inner.adb_ready(&serial) {
             return MirrorSession::start(&self.inner.adb, &serial, options, sink);
         }
-        // No adb: mirror through the companion (screen capture + accessibility control).
+        // No adb: mirror through the companion (screen capture, view only).
         let conn = self
             .inner
             .link()
             .and_then(|l| l.conn_for_serial(&serial))
             .ok_or_else(|| CoreError::device("mirroring needs adb or the companion app"))?;
         MirrorSession::start_link(conn, &self.inner.identity, &serial, options, sink)
-    }
-
-    /// Apps that can be opened in their own desktop window (have a launcher icon),
-    /// with names and icons when the companion app is connected.
-    pub fn launchable_apps(&self, serial: String) -> std::result::Result<Vec<AppInfo>, CoreError> {
-        let serial = self.inner.best(&serial);
-        if !self.inner.adb_ready(&serial) {
-            return Err(CoreError::device("opening phone apps on the desktop needs adb (USB or wireless debugging)"));
-        }
-        let launchers = apps::launcher_packages(&self.inner.adb, &serial)?;
-        let all = self.list_apps(serial.clone(), true)?;
-        Ok(all.into_iter().filter(|a| launchers.contains(&a.package) && a.package != crate::link::manager::COMPANION_PACKAGE).collect())
-    }
-
-    /// Open one phone app in its own desktop window: scrcpy-server creates a
-    /// separate virtual display, starts the app there and streams only that.
-    /// Input goes to that display, so only this app is controlled.
-    pub fn open_app(&self, serial: String, package: String, quality: crate::mirror::MirrorQuality, sink: Arc<dyn MirrorSink>) -> std::result::Result<Arc<MirrorSession>, CoreError> {
-        let serial = self.inner.best(&serial);
-        if !self.inner.adb_ready(&serial) {
-            return Err(CoreError::device("opening phone apps on the desktop needs adb (USB or wireless debugging)"));
-        }
-        let mut o = crate::mirror::mirror_preset(quality);
-        // Phone-shaped window; dpi keeps text the same size as on the phone.
-        o.new_display = "1080x2160/420".into();
-        o.start_app = package;
-        MirrorSession::start(&self.inner.adb, &serial, o, sink)
     }
 
     /// Phone camera as a video stream (for the Fedora webcam). Needs adb and Android 12+.

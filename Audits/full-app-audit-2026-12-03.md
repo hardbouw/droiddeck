@@ -565,7 +565,7 @@ the main window: no separate window or fullscreen, and it doesn't follow USB ↔
 **MI6 (Low)** webcam fixed at 1280 px, 30 fps, front or back; no lens, size, fps or microphone
 choice although scrcpy supports them. Old **M12** matters more over Wi-Fi: the double start shows
 two screen-capture prompts on the phone, and every quality change asks again. Old WP11 item 3:
-once control is gone, "Phone apps" opens windows you can't touch; decide before working on it.
+once control is gone, "Phone apps" opens windows you can't touch; decide before working on it. **Done 2026-12-04:** "Phone apps" was removed with the rest of remote control (D4).
 
 ### CT — Contacts
 

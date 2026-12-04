@@ -543,11 +543,6 @@ RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_install_apk(void*_Nonnull p
 void uniffi_droiddeck_core_fn_method_droiddeck_launch_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LAUNCHABLE_APPS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LAUNCHABLE_APPS
-RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_launchable_apps(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LINK_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_LINK_STATUS
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_link_status(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -596,11 +591,6 @@ void uniffi_droiddeck_core_fn_method_droiddeck_mtp_close(void*_Nonnull ptr, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MTP_SCAN
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_MTP_SCAN
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_APP
-void*_Nonnull uniffi_droiddeck_core_fn_method_droiddeck_open_app(void*_Nonnull ptr, RustBuffer serial, RustBuffer package, RustBuffer quality, void*_Nonnull sink, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_OPEN_URL_ON_PHONE
@@ -908,11 +898,6 @@ void*_Nonnull uniffi_droiddeck_core_fn_clone_mirrorsession(void*_Nonnull ptr, Ru
 void uniffi_droiddeck_core_fn_free_mirrorsession(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_DISPLAY_POWER
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_DISPLAY_POWER
-void uniffi_droiddeck_core_fn_method_mirrorsession_display_power(void*_Nonnull ptr, int8_t on, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_IS_LINK
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_IS_LINK
 int8_t uniffi_droiddeck_core_fn_method_mirrorsession_is_link(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -923,49 +908,9 @@ int8_t uniffi_droiddeck_core_fn_method_mirrorsession_is_link(void*_Nonnull ptr, 
 int8_t uniffi_droiddeck_core_fn_method_mirrorsession_is_running(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_KEY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_KEY
-void uniffi_droiddeck_core_fn_method_mirrorsession_key(void*_Nonnull ptr, uint8_t action, int32_t keycode, int32_t meta, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_NOTIFICATIONS_PANEL
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_NOTIFICATIONS_PANEL
-void uniffi_droiddeck_core_fn_method_mirrorsession_notifications_panel(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_PASTE
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_PASTE
-void uniffi_droiddeck_core_fn_method_mirrorsession_paste(void*_Nonnull ptr, RustBuffer text, int8_t paste, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_PRESS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_PRESS
-void uniffi_droiddeck_core_fn_method_mirrorsession_press(void*_Nonnull ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_ROTATE
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_ROTATE
-void uniffi_droiddeck_core_fn_method_mirrorsession_rotate(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_SCROLL
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_SCROLL
-void uniffi_droiddeck_core_fn_method_mirrorsession_scroll(void*_Nonnull ptr, int32_t x, int32_t y, float dx, float dy, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_STOP
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_STOP
 void uniffi_droiddeck_core_fn_method_mirrorsession_stop(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_TEXT
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_TEXT
-void uniffi_droiddeck_core_fn_method_mirrorsession_text(void*_Nonnull ptr, RustBuffer text, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_TOUCH
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_TOUCH
-void uniffi_droiddeck_core_fn_method_mirrorsession_touch(void*_Nonnull ptr, uint8_t action, int32_t x, int32_t y, int32_t buttons, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_MIRRORSESSION_VIDEO_HEIGHT
@@ -1516,12 +1461,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_launch_app(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LAUNCHABLE_APPS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LAUNCHABLE_APPS
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_launchable_apps(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LINK_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_LINK_STATUS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_link_status(void
@@ -1579,12 +1518,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mtp_close(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MTP_SCAN
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_MTP_SCAN
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_OPEN_APP
-uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_open_app(void
     
 );
 #endif
@@ -1924,12 +1857,6 @@ uint16_t uniffi_droiddeck_core_checksum_method_eventlistener_log(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_DISPLAY_POWER
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_DISPLAY_POWER
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_display_power(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_IS_LINK
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_IS_LINK
 uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_is_link(void
@@ -1942,57 +1869,9 @@ uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_is_running(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_KEY
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_KEY
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_key(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_NOTIFICATIONS_PANEL
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_NOTIFICATIONS_PANEL
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_notifications_panel(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_PASTE
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_PASTE
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_paste(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_PRESS
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_PRESS
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_press(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_ROTATE
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_ROTATE
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_rotate(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_SCROLL
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_SCROLL
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_scroll(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_STOP
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_STOP
 uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_stop(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_TEXT
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_TEXT
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_text(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_TOUCH
-#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_MIRRORSESSION_TOUCH
-uint16_t uniffi_droiddeck_core_checksum_method_mirrorsession_touch(void
     
 );
 #endif

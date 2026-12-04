@@ -267,9 +267,7 @@ class LinkService : Service() {
             Envelope.BodyCase.APPS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)))
             }.start()
-            // No AccessibilityService any more (banking apps and Play Protect flag it):
-            // over the link mirroring is view-only; control goes through adb/scrcpy.
-            Envelope.BodyCase.INPUT -> {}
+            // No remote control of any kind (D4): mirroring is view only.
             else -> {}
         }
     }
@@ -342,11 +340,7 @@ class LinkService : Service() {
 
     private fun openUrl(url: String) {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // Background activity starts are allowed when "Display over other apps" is granted;
-        // otherwise fall back to a tappable notification.
-        if (Settings.canDrawOverlays(this)) {
-            runCatching { startActivity(view); return }
-        }
+        // No "display over other apps" (D4): the user taps the notification.
         app.notifyIntent(getString(R.string.open_link), url, view)
     }
 

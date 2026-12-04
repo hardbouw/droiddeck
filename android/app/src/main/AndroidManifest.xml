@@ -25,8 +25,6 @@
     <!-- App manager on the desktop shows app names and icons. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
-    <!-- Lets mirroring and links from the desktop start without tapping a notification. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 

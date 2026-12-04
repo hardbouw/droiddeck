@@ -9,7 +9,7 @@ It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyM
 Phases 0–5 are built. Verification status:
 - Rust core: 59 tests pass.
 - Mac app: builds and runs.
-- Companion APK: builds. An end-to-end suite of 34 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, Wi-Fi files, contacts, app names and icons, Wi-Fi mirroring and remote control).
+- Companion APK: builds. An end-to-end suite of 34 checks passed against an Android 15 emulator (files, WebDAV, clipboard, mirroring, pairing, TLS link, Wi-Fi files, contacts, app names and icons, Wi-Fi mirroring; remote control has since been removed).
 - Fedora app: compiles; not yet run on Fedora.
 - Not yet tested on the physical S25 Ultra.
 

@@ -24,7 +24,7 @@ The first usable build runs on both Mac and Fedora over ADB only; it needs no co
 | 5 | Quick actions | In the Mac menu bar and the Fedora window header: battery level, "Send file to phone", clipboard push/pull, open the phone in the file manager |
 | 6 | APK install | Drag an APK onto the window to install or update it (`adb install -r`) |
 
-Later phases add notifications, message replies, mirroring and remote control, contacts, calls, folder sync and MTP devices. The webcam feature is parked.
+Later phases add notifications, message replies, mirroring, contacts, calls, folder sync and MTP devices. The webcam feature is parked.
 
 ## Full feature set (all phases)
 
@@ -44,7 +44,7 @@ Later phases add notifications, message replies, mirroring and remote control, c
 - ~~Replies from notifications.~~ Removed 2026-12-04.
 - Clipboard sync and history.
 - Photos browser and contacts viewer/export.
-- Screen mirroring with remote control.
+- Screen mirroring, view only (remote control removed 2026-12-04; D4).
 
 **New in DroidDeck**
 - ~~Call alerts with answer, decline or silence.~~ Removed 2026-12-04.
@@ -68,7 +68,7 @@ All phone logic lives in one Rust core. The Mac UI is SwiftUI calling the core t
 | USB / wireless ADB | Bundled platform-tools `adb` per OS, on private server port 5038 | Doesn't conflict with a system adb |
 | Clipboard | Helper pushed over ADB that runs as the shell user (scrcpy-style) | Avoids Android's background clipboard block |
 | MTP | libmtp (LGPL 2.1, dynamic) | Non-ADB devices |
-| Mirroring and control | scrcpy-server over ADB; VideoToolbox on Mac, GStreamer/FFmpeg on Fedora | Low latency; no Accessibility permission needed |
+| Mirroring (view only) | scrcpy-server over ADB with control=false; VideoToolbox on Mac, GStreamer/FFmpeg on Fedora | Low latency; no Accessibility permission needed |
 | Webcam | Parked: the Mac camera extension needs a paid Apple account | Free Apple ID chosen |
 | Link protocol | Protobuf over TLS 1.3, certificate pinned at QR pairing; a control stream plus bulk streams | Private; big transfers don't block notifications |
 | Discovery | Bonjour (Mac), Avahi (Fedora), NSD (Android) | No IP addresses to type |
@@ -84,7 +84,7 @@ Each phase ends at a gate tested by hand on the S25 Ultra, the M5 and the Fedora
 | 0 Foundations | New repo, Rust core, Mac and Fedora app shells, bundled adb, USB device list | S25 Ultra shows with name and battery on both desktops | 1 week | Fri 27 Nov 2026 |
 | 1 Initial build: files and clipboard | File-manager mount, copy both ways, edit in place, clipboard sync and history, photo import, APK install | Edit a phone file in a desktop app and save it back; copy on desktop, paste on phone | 3 weeks | Fri 18 Dec 2026 |
 | 2 Companion and Wi-Fi | Android app, QR pairing, TLS link, discovery, Wi-Fi files, notifications, photos, MTP devices | Unplug USB; notifications and clipboard still arrive | 3 weeks | Fri 8 Jan 2027 |
-| 3 Screen | Mirroring and remote control with keyboard and mouse, on Mac and Fedora | Control the phone from both desktops | 2 weeks | Fri 22 Jan 2027 |
+| 3 Screen | Mirroring on Mac and Fedora (remote control later removed, D4) | See the phone from both desktops | 2 weeks | Fri 22 Jan 2027 |
 | 4 Beyond both apps | Message replies, contacts, call alerts, app manager, battery/media, folder sync, Send to phone | A full working day with no manual reconnect | 3 weeks | Fri 12 Feb 2027 |
 | 5 Polish | Afrikaans, diagnostics export, signed-APK build script, install notes for both desktops | — | 1 week | Fri 19 Feb 2027 |
 

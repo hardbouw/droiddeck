@@ -17,7 +17,6 @@ import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import java.io.DataOutputStream
@@ -126,11 +125,7 @@ object ScreenMirror {
 
     private fun askConsent(ctx: Context) {
         val i = Intent(ctx, MirrorConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        // Background activity starts are allowed with "display over other apps";
-        // otherwise the user taps the notification.
-        if (Settings.canDrawOverlays(ctx)) {
-            runCatching { ctx.startActivity(i); return }
-        }
+        // No "display over other apps" (D4): the user taps the notification.
         val pi = PendingIntent.getActivity(ctx, 7, i, PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(ctx, DroidDeckApp.CHANNEL_EVENTS).setSmallIcon(R.drawable.ic_tile)
             .setContentTitle(ctx.getString(R.string.mirror_request)).setContentText(ctx.getString(R.string.mirror_request_tap))

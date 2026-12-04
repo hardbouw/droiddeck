@@ -1,11 +1,12 @@
-//! Screen mirroring + remote control through scrcpy-server (Apache 2.0),
-//! pinned to v5.0.1 (scripts/fetch-scrcpy-server.sh). The server streams raw
-//! H.264 over an adb tunnel; the desktop UI decodes it (VideoToolbox on Mac,
-//! GStreamer on Fedora) and sends input back as scrcpy control messages.
+//! Screen mirroring through scrcpy-server (Apache 2.0), pinned to v5.0.1
+//! (scripts/fetch-scrcpy-server.sh). The server streams raw H.264 over an adb
+//! tunnel; the desktop UI decodes it (VideoToolbox on Mac, GStreamer on Fedora).
+//! View only: scrcpy always runs with control=false and DroidDeck never sends
+//! input to the phone (Hardus's banking app objects to remote control; D4).
 
 use crate::adb::AdbClient;
 use crate::error::{CoreError, Result};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::net::{Shutdown, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -56,18 +57,11 @@ pub struct MirrorOptions {
     pub max_size: u32,
     pub bit_rate: u32,
     pub max_fps: u32,
-    pub turn_screen_off: bool,
     pub stay_awake: bool,
-    pub control: bool,
     /// Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
     pub camera: bool,
     /// "back" or "front"
     pub camera_facing: String,
-    /// Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
-    /// so only the started app is shown and controlled. Empty = mirror the phone screen.
-    pub new_display: String,
-    /// Package to launch on that display (with `new_display`).
-    pub start_app: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -97,13 +91,9 @@ impl Default for MirrorOptions {
             max_size: 1920,
             bit_rate: 8_000_000,
             max_fps: 60,
-            turn_screen_off: false,
             stay_awake: true,
-            control: true,
             camera: false,
             camera_facing: "back".into(),
-            new_display: String::new(),
-            start_app: String::new(),
         }
     }
 }
@@ -111,31 +101,24 @@ impl Default for MirrorOptions {
 impl MirrorOptions {
     /// Settings for using the phone as a webcam.
     pub fn webcam(facing: &str) -> Self {
-        Self { max_size: 1280, bit_rate: 6_000_000, max_fps: 30, control: false, camera: true, camera_facing: facing.to_string(), ..Default::default() }
+        Self { max_size: 1280, bit_rate: 6_000_000, max_fps: 30, camera: true, camera_facing: facing.to_string(), ..Default::default() }
     }
 }
 
 pub fn server_args(scid: u32, o: &MirrorOptions) -> String {
-    let mut source = if o.camera {
+    let source = if o.camera {
         let facing = if o.camera_facing == "front" { "front" } else { "back" };
         // A keyframe every second so photos/recordings can start straight away.
         format!(" video_source=camera camera_facing={facing} video_codec_options=i-frame-interval=1")
     } else {
         String::new()
     };
-    let safe = |v: &str| v.chars().all(|c| c.is_ascii_alphanumeric() || "._/x".contains(c));
-    if !o.camera && !o.new_display.is_empty() && safe(&o.new_display) {
-        // Apps left on the virtual display move back to the main screen when it closes.
-        source.push_str(&format!(" new_display={} vd_destroy_content=false vd_system_decorations=false", o.new_display));
-    }
-
-    let control = o.control && !o.camera;
     format!(
         "CLASSPATH={SERVER_REMOTE} app_process / com.genymobile.scrcpy.Server {SCRCPY_VERSION} scid={scid:08x} log_level=info \
-         video=true audio=false control={} tunnel_forward=true video_codec=h264 max_size={} video_bit_rate={} max_fps={} \
+         video=true audio=false control=false tunnel_forward=true video_codec=h264 max_size={} video_bit_rate={} max_fps={} \
          stay_awake={} clipboard_autosync=false power_off_on_close=false cleanup=true \
          send_device_meta=true send_frame_meta=true send_dummy_byte=true send_stream_meta=true{source}",
-        control, o.max_size, o.bit_rate, o.max_fps, o.stay_awake
+        o.max_size, o.bit_rate, o.max_fps, o.stay_awake
     )
 }
 
@@ -162,154 +145,6 @@ pub fn parse_header(h: &[u8; 12]) -> StreamHeader {
     }
 }
 
-// ---------------- control messages ----------------
-
-pub mod msg {
-    pub const KEY_DOWN: u8 = 0;
-    pub const KEY_UP: u8 = 1;
-    pub const TOUCH_DOWN: u8 = 0;
-    pub const TOUCH_UP: u8 = 1;
-    pub const TOUCH_MOVE: u8 = 2;
-    /// Pointer id scrcpy uses for the mouse.
-    pub const POINTER_MOUSE: i64 = -1;
-    pub const BUTTON_PRIMARY: i32 = 1;
-    pub const BUTTON_SECONDARY: i32 = 2;
-
-    fn fp_u16(f: f32) -> u16 {
-        let v = (f.clamp(0.0, 1.0) * 65536.0) as u32;
-        v.min(0xffff) as u16
-    }
-    fn fp_i16(f: f32) -> i16 {
-        let v = (f.clamp(-1.0, 1.0) * 32768.0) as i32;
-        v.clamp(-0x8000, 0x7fff) as i16
-    }
-
-    pub fn keycode(action: u8, keycode: i32, repeat: i32, meta: i32) -> Vec<u8> {
-        let mut v = vec![0u8, action];
-        v.extend_from_slice(&keycode.to_be_bytes());
-        v.extend_from_slice(&repeat.to_be_bytes());
-        v.extend_from_slice(&meta.to_be_bytes());
-        v
-    }
-
-    pub fn text(t: &str) -> Vec<u8> {
-        // scrcpy caps injected text at 300 bytes; cut on a char boundary.
-        let mut end = t.len().min(300);
-        while !t.is_char_boundary(end) {
-            end -= 1;
-        }
-        let b = &t.as_bytes()[..end];
-        let mut v = vec![1u8];
-        v.extend_from_slice(&(b.len() as u32).to_be_bytes());
-        v.extend_from_slice(b);
-        v
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn touch(action: u8, pointer: i64, x: i32, y: i32, w: u16, h: u16, pressure: f32, action_button: i32, buttons: i32) -> Vec<u8> {
-        let mut v = vec![2u8, action];
-        v.extend_from_slice(&pointer.to_be_bytes());
-        v.extend_from_slice(&x.to_be_bytes());
-        v.extend_from_slice(&y.to_be_bytes());
-        v.extend_from_slice(&w.to_be_bytes());
-        v.extend_from_slice(&h.to_be_bytes());
-        v.extend_from_slice(&fp_u16(pressure).to_be_bytes());
-        v.extend_from_slice(&action_button.to_be_bytes());
-        v.extend_from_slice(&buttons.to_be_bytes());
-        v
-    }
-
-    /// `hscroll`/`vscroll` in "clicks" (scrcpy divides by 16 on the wire).
-    pub fn scroll(x: i32, y: i32, w: u16, h: u16, hscroll: f32, vscroll: f32, buttons: i32) -> Vec<u8> {
-        let mut v = vec![3u8];
-        v.extend_from_slice(&x.to_be_bytes());
-        v.extend_from_slice(&y.to_be_bytes());
-        v.extend_from_slice(&w.to_be_bytes());
-        v.extend_from_slice(&h.to_be_bytes());
-        v.extend_from_slice(&fp_i16(hscroll / 16.0).to_be_bytes());
-        v.extend_from_slice(&fp_i16(vscroll / 16.0).to_be_bytes());
-        v.extend_from_slice(&buttons.to_be_bytes());
-        v
-    }
-
-    pub fn back_or_screen_on(action: u8) -> Vec<u8> {
-        vec![4, action]
-    }
-    pub fn expand_notifications() -> Vec<u8> {
-        vec![5]
-    }
-    pub fn expand_settings() -> Vec<u8> {
-        vec![6]
-    }
-    pub fn collapse_panels() -> Vec<u8> {
-        vec![7]
-    }
-    pub fn set_clipboard(seq: u64, text: &str, paste: bool) -> Vec<u8> {
-        let mut v = vec![9u8];
-        v.extend_from_slice(&seq.to_be_bytes());
-        v.push(paste as u8);
-        v.extend_from_slice(&(text.len() as u32).to_be_bytes());
-        v.extend_from_slice(text.as_bytes());
-        v
-    }
-    pub fn set_display_power(on: bool) -> Vec<u8> {
-        vec![10, on as u8]
-    }
-    pub fn rotate() -> Vec<u8> {
-        vec![11]
-    }
-    pub fn start_app(name: &str) -> Vec<u8> {
-        let b = &name.as_bytes()[..name.len().min(255)];
-        let mut v = vec![16u8, b.len() as u8];
-        v.extend_from_slice(b);
-        v
-    }
-}
-
-/// Android key codes for keys that don't produce text.
-pub fn android_keycode(name: &str) -> Option<i32> {
-    Some(match name {
-        "home" => 3,
-        "back" => 4,
-        "call" => 5,
-        "endcall" => 6,
-        "up" => 19,
-        "down" => 20,
-        "left" => 21,
-        "right" => 22,
-        "volume_up" => 24,
-        "volume_down" => 25,
-        "power" => 26,
-        "tab" => 61,
-        "space" => 62,
-        "enter" => 66,
-        "backspace" => 67,
-        "menu" => 82,
-        "page_up" => 92,
-        "page_down" => 93,
-        "escape" => 111,
-        "delete" => 112,
-        "move_home" => 122,
-        "move_end" => 123,
-        "volume_mute" => 164,
-        "app_switch" => 187,
-        "media_play_pause" => 85,
-        "media_next" => 87,
-        "media_previous" => 88,
-        "a" => 29,
-        "c" => 31,
-        "v" => 50,
-        "x" => 52,
-        "z" => 54,
-        _ => return None,
-    })
-}
-
-pub const META_SHIFT: i32 = 0x1 | 0x40;
-pub const META_ALT: i32 = 0x2 | 0x10;
-pub const META_CTRL: i32 = 0x1000 | 0x2000;
-pub const META_META: i32 = 0x10000 | 0x20000;
-
 /// Receives the decoded-ready stream. Implemented by the UI layers.
 #[uniffi::export(with_foreign)]
 pub trait MirrorSink: Send + Sync {
@@ -322,16 +157,13 @@ pub trait MirrorSink: Send + Sync {
 
 #[derive(uniffi::Object)]
 pub struct MirrorSession {
-    control: Mutex<Option<TcpStream>>,
     video: Mutex<Option<TcpStream>>,
     shell: Mutex<Option<TcpStream>>,
     stopped: Arc<AtomicBool>,
     width: AtomicU32,
     height: AtomicU32,
-    clip_seq: Mutex<u64>,
     pub serial: String,
-    /// Set for Wi-Fi mirroring through the companion app (input goes to its
-    /// AccessibilityService instead of scrcpy).
+    /// Set for Wi-Fi mirroring through the companion app (screen capture).
     link: Option<Arc<crate::link::LinkConn>>,
 }
 
@@ -374,7 +206,6 @@ impl MirrorSession {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let control = if opts.control && !opts.camera { Some(adb.open_service(serial, &socket)?) } else { None };
         let mut name = [0u8; 64];
         video.read_exact(&mut name)?;
         let device_name = String::from_utf8_lossy(&name).trim_end_matches('\0').to_string();
@@ -388,28 +219,15 @@ impl MirrorSession {
             return Err(CoreError::device("video encoder error on the device"));
         }
         let session = Arc::new(Self {
-            control: Mutex::new(control.as_ref().and_then(|c| c.try_clone().ok())),
             video: Mutex::new(video.try_clone().ok()),
             shell: Mutex::new(Some(shell)),
             stopped: Arc::new(AtomicBool::new(false)),
             width: AtomicU32::new(0),
             height: AtomicU32::new(0),
-            clip_seq: Mutex::new(1),
             serial: serial.to_string(),
             link: None,
         });
         sink.on_started(device_name, codec_id);
-        // Launch the requested app on the (virtual) display.
-        if !opts.start_app.is_empty() {
-            session.send_raw(&msg::start_app(&opts.start_app))?;
-        }
-        // Drain device messages (clipboard etc.) from the control socket.
-        if let Some(mut c) = control {
-            std::thread::spawn(move || {
-                let mut b = [0u8; 4096];
-                while c.read(&mut b).map(|n| n > 0).unwrap_or(false) {}
-            });
-        }
         let me = Arc::clone(&session);
         std::thread::Builder::new().name("dd-mirror".into()).spawn(move || {
             let reason = me.video_loop(&mut video, &*sink);
@@ -438,13 +256,11 @@ impl MirrorSession {
         s.read_exact(&mut codec)?;
         s.sock.set_read_timeout(Some(Duration::from_secs(30))).ok();
         let session = Arc::new(Self {
-            control: Mutex::new(None),
             video: Mutex::new(s.sock.try_clone().ok()),
             shell: Mutex::new(None),
             stopped: Arc::new(AtomicBool::new(false)),
             width: AtomicU32::new(0),
             height: AtomicU32::new(0),
-            clip_seq: Mutex::new(1),
             serial: serial.to_string(),
             link: Some(conn.clone()),
         });
@@ -457,15 +273,6 @@ impl MirrorSession {
             sink.on_stopped(reason);
         })?;
         Ok(session)
-    }
-
-    fn input(&self, ev: crate::link::pb::InputEvent) -> Result<()> {
-        let l = self.link.as_ref().ok_or_else(|| CoreError::device("no link"))?;
-        l.send(crate::link::Body::Input(ev))
-    }
-
-    fn link_input(&self, kind: crate::link::pb::input_event::Kind) -> crate::link::pb::InputEvent {
-        crate::link::pb::InputEvent { kind: kind as i32, width: self.video_width(), height: self.video_height(), ..Default::default() }
     }
 
     fn video_loop(&self, video: &mut dyn Read, sink: &dyn MirrorSink) -> String {
@@ -493,13 +300,6 @@ impl MirrorSession {
             }
         }
     }
-
-    fn send_raw(&self, m: &[u8]) -> Result<()> {
-        let mut g = self.control.lock().unwrap();
-        let c = g.as_mut().ok_or_else(|| CoreError::device("control disabled"))?;
-        c.write_all(m)?;
-        Ok(())
-    }
 }
 
 #[uniffi::export]
@@ -519,131 +319,11 @@ impl MirrorSession {
         !self.stopped.load(Ordering::SeqCst)
     }
 
-    /// Touch/mouse in video pixel coordinates. action: 0 down, 1 up, 2 move.
-    pub fn touch(&self, action: u8, x: i32, y: i32, buttons: i32) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Touch);
-            ev.action = action as u32;
-            ev.x = x;
-            ev.y = y;
-            return self.input(ev);
-        }
-        let (w, h) = (self.video_width() as u16, self.video_height() as u16);
-        let pressure = if action == msg::TOUCH_UP { 0.0 } else { 1.0 };
-        let action_button = if action == msg::TOUCH_MOVE { 0 } else { msg::BUTTON_PRIMARY };
-        self.send_raw(&msg::touch(action, msg::POINTER_MOUSE, x, y, w, h, pressure, action_button, buttons))
-    }
-
-    pub fn scroll(&self, x: i32, y: i32, dx: f32, dy: f32) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Scroll);
-            ev.x = x;
-            ev.y = y;
-            ev.dx = dx.clamp(-3.0, 3.0);
-            ev.dy = dy.clamp(-3.0, 3.0);
-            return self.input(ev);
-        }
-        let (w, h) = (self.video_width() as u16, self.video_height() as u16);
-        self.send_raw(&msg::scroll(x, y, w, h, dx, dy, 0))
-    }
-
-    /// action: 0 down, 1 up
-    pub fn key(&self, action: u8, keycode: i32, meta: i32) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            // The accessibility service acts on whole key presses; send on key-down only.
-            if action != msg::KEY_DOWN {
-                return Ok(());
-            }
-            let name = match keycode {
-                66 => "enter",
-                67 => "backspace",
-                112 => "delete",
-                111 => "escape",
-                4 => "back",
-                3 => "home",
-                187 => "app_switch",
-                _ => return Ok(()),
-            };
-            return self.press(name.to_string());
-        }
-        self.send_raw(&msg::keycode(action, keycode, 0, meta))
-    }
-
-    /// Press + release a named key ("home", "back", "app_switch", …).
-    pub fn press(&self, name: String) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            use crate::link::pb::input_event::Kind;
-            let global = matches!(name.as_str(), "back" | "home" | "app_switch" | "notifications" | "quick_settings" | "power" | "lock" | "screenshot");
-            if name.starts_with("volume_") {
-                let delta = if name == "volume_up" { 1 } else { -1 };
-                let l = self.link.as_ref().unwrap();
-                return l.send(crate::link::Body::Volume(crate::link::pb::VolumeCommand { stream: 0, level: -1, delta, mute: false }));
-            }
-            let mut ev = self.link_input(if global { Kind::Global } else { Kind::Key });
-            ev.name = name;
-            return self.input(ev);
-        }
-        if name == "back" {
-            self.send_raw(&msg::back_or_screen_on(msg::KEY_DOWN))?;
-            return self.send_raw(&msg::back_or_screen_on(msg::KEY_UP));
-        }
-        let code = android_keycode(&name).ok_or_else(|| CoreError::unsupported(format!("key {name}")))?;
-        self.key(msg::KEY_DOWN, code, 0)?;
-        self.key(msg::KEY_UP, code, 0)
-    }
-
-    pub fn text(&self, text: String) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            let mut ev = self.link_input(crate::link::pb::input_event::Kind::Text);
-            ev.text = text;
-            return self.input(ev);
-        }
-        self.send_raw(&msg::text(&text))
-    }
-
-    /// Put text on the phone clipboard and optionally paste it.
-    pub fn paste(&self, text: String, paste: bool) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            if !paste {
-                let l = self.link.as_ref().unwrap();
-                return l.send(crate::link::Body::Clipboard(crate::link::pb::ClipboardUpdate { text, image_png: vec![], ts: crate::db::now_ms() }));
-            }
-            return self.text(text);
-        }
-        let seq = {
-            let mut s = self.clip_seq.lock().unwrap();
-            *s += 1;
-            *s
-        };
-        self.send_raw(&msg::set_clipboard(seq, &text, paste))
-    }
-
-    pub fn display_power(&self, on: bool) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            return Err(CoreError::unsupported("turning the screen off needs adb"));
-        }
-        self.send_raw(&msg::set_display_power(on))
-    }
-
-    pub fn notifications_panel(&self) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            return self.press("notifications".into());
-        }
-        self.send_raw(&msg::expand_notifications())
-    }
-
-    pub fn rotate(&self) -> std::result::Result<(), CoreError> {
-        if self.link.is_some() {
-            return Err(CoreError::unsupported("rotating needs adb"));
-        }
-        self.send_raw(&msg::rotate())
-    }
-
     pub fn stop(&self) {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
         }
-        for s in [&self.control, &self.video, &self.shell] {
+        for s in [&self.video, &self.shell] {
             if let Some(c) = s.lock().unwrap().take() {
                 let _ = c.shutdown(Shutdown::Both);
             }
@@ -711,28 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn control_message_sizes() {
-        assert_eq!(msg::keycode(0, 3, 0, 0).len(), 14);
-        assert_eq!(msg::touch(0, -1, 10, 20, 1080, 2340, 1.0, 1, 1).len(), 32);
-        assert_eq!(msg::scroll(1, 2, 3, 4, 0.0, -1.0, 0).len(), 21);
-        let t = msg::text("héllo");
-        assert_eq!(t[0], 1);
-        assert_eq!(u32::from_be_bytes([t[1], t[2], t[3], t[4]]), 6);
-        assert_eq!(msg::set_clipboard(1, "ab", true).len(), 1 + 8 + 1 + 4 + 2);
-        assert_eq!(msg::text(&"é".repeat(200)).len(), 5 + 300);
-    }
-
-    #[test]
-    fn touch_encoding() {
-        let m = msg::touch(msg::TOUCH_DOWN, -1, 100, 200, 1080, 2340, 1.0, 1, 1);
-        assert_eq!(&m[2..10], &(-1i64).to_be_bytes());
-        assert_eq!(&m[10..14], &100i32.to_be_bytes());
-        assert_eq!(&m[22..24], &0xffffu16.to_be_bytes());
-        let s = msg::scroll(0, 0, 1, 1, 0.0, 16.0, 0);
-        assert_eq!(&s[15..17], &0x7fffi16.to_be_bytes());
-    }
-
-    #[test]
     fn annexb_split() {
         let d = [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 9, 9];
         let n = split_annexb(&d);
@@ -745,11 +403,7 @@ mod tests {
         assert!(a.contains("Server 5.0.1 scid=00000abc"));
         assert!(a.contains("send_stream_meta=true"));
         assert!(!a.contains("video_source"));
-        let app = server_args(1, &MirrorOptions { new_display: "1080x1920/400".into(), start_app: "com.whatsapp".into(), ..Default::default() });
-        assert!(app.contains("new_display=1080x1920/400 vd_destroy_content=false"));
-        assert!(!app.contains("start_app")); // sent as a control message instead
-        let bad = server_args(1, &MirrorOptions { new_display: "1x1; reboot".into(), ..Default::default() });
-        assert!(!bad.contains("reboot"));
+        assert!(a.contains("control=false"), "mirroring is view only (D4)");
         let w = server_args(1, &MirrorOptions::webcam("front"));
         assert!(w.contains("video_source=camera camera_facing=front"));
         assert!(w.contains("control=false"));

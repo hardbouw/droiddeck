@@ -34,8 +34,6 @@
     <string name="open_link">Open link from desktop</string>
     <string name="mirror_request">Your desktop wants to show this screen</string>
     <string name="mirror_request_tap">Tap to allow screen mirroring</string>
-    <string name="perm_overlay">Display over other apps</string>
-    <string name="perm_overlay_desc">Lets mirroring and links from the desktop start without tapping a notification.</string>
     <string name="update_downloading">Downloading DroidDeck update</string>
     <string name="update_ready">DroidDeck update ready</string>
     <string name="update_ready_text">Version %1$s. Tap to install.</string>

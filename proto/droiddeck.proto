@@ -16,7 +16,7 @@ option java_multiple_files = true;
 message Envelope {
   uint64 id = 1;        // request id; 0 for one-way events
   uint64 reply_to = 2;  // id of the request this answers
-  reserved 21 to 27;
+  reserved 21 to 27, 52;
   oneof body {
     Hello hello = 10;
     Ping ping = 11;
@@ -40,7 +40,7 @@ message Envelope {
 
     AppsRequest apps_request = 50;
     AppsReply apps_reply = 51;
-    InputEvent input = 52;
+    // 52 was InputEvent (remote control, removed 2026-12-04; D4).
   }
 }
 
@@ -115,7 +115,7 @@ message FileOffer {
 }
 
 message PhoneCommand {
-  enum Kind { FIND_PHONE = 0; LOCK = 1; OPEN_URL = 2; SHOW_TEXT = 3; }
+  enum Kind { FIND_PHONE = 0; reserved 1; OPEN_URL = 2; SHOW_TEXT = 3; }  // 1 was LOCK
   Kind kind = 1;
   string arg = 2;
 }
@@ -158,22 +158,6 @@ message AppEntry {
 }
 
 message AppsReply { repeated AppEntry apps = 1; }
-
-// Remote control through the companion's AccessibilityService (no adb needed).
-// Coordinates are in the mirrored video's pixel space (width x height).
-message InputEvent {
-  enum Kind { TOUCH = 0; SCROLL = 1; TEXT = 2; KEY = 3; GLOBAL = 4; }
-  Kind kind = 1;
-  uint32 action = 2;    // TOUCH: 0 down, 1 up, 2 move
-  int32 x = 3;
-  int32 y = 4;
-  uint32 width = 5;
-  uint32 height = 6;
-  float dx = 7;         // SCROLL
-  float dy = 8;
-  string text = 9;      // TEXT
-  string name = 10;     // KEY (enter, backspace, …) or GLOBAL (back, home, app_switch, notifications, quick_settings, power_dialog, lock)
-}
 
 message BulkOpen {
   // MIRROR: the phone asks for screen-capture consent, replies with a

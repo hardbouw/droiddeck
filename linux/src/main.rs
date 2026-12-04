@@ -358,7 +358,7 @@ fn build_window(app: &Rc<App>) {
     navigation.set_margin_end(10);
     let groups: &[(&str, &[&str])] = &[
         ("Workspace", &["devices", "files", "photos", "clipboard"]),
-        ("Phone", &["apps", "phone_apps"]),
+        ("Phone", &["apps"]),
         ("Tools", &["mirror", "webcam", "transfers", "sync", "speed"]),
         ("Preferences", &["settings"]),
     ];

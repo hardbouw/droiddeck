@@ -33,8 +33,6 @@
     <string name="open_link">Maak skakel van rekenaar oop</string>
     <string name="mirror_request">Jou rekenaar wil hierdie skerm wys</string>
     <string name="mirror_request_tap">Tik om skermspieëling toe te laat</string>
-    <string name="perm_overlay">Wys oor ander toepassings</string>
-    <string name="perm_overlay_desc">Laat spieëling en skakels van die rekenaar begin sonder om op ’n kennisgewing te tik.</string>
     <string name="update_downloading">Laai DroidDeck-opdatering af</string>
     <string name="update_ready">DroidDeck-opdatering gereed</string>
     <string name="update_ready_text">Weergawe %1$s. Tik om te installeer.</string>

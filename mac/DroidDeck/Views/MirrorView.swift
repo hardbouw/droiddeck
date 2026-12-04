@@ -7,8 +7,6 @@ import VideoToolbox
 enum MirrorMode: Hashable, Codable {
     /// The whole phone screen.
     case screen
-    /// One app on its own virtual display (package, display name).
-    case app(String, String)
     /// A phone camera (front/back) — webcam preview.
     case camera(String)
 }
@@ -28,7 +26,8 @@ extension MirrorQuality {
     }
 }
 
-/// Screen mirroring + remote control. Decoding happens in
+/// Screen mirroring, view only (no remote control; Hardus's decision D4).
+/// Decoding happens in
 /// AVSampleBufferDisplayLayer (VideoToolbox, hardware H.264).
 struct MirrorView: View {
     @EnvironmentObject var model: AppModel
@@ -46,12 +45,10 @@ struct MirrorView: View {
     }
 
     var isCamera: Bool { if case .camera = target.mode { return true } else { return false } }
-    var isApp: Bool { if case .app = target.mode { return true } else { return false } }
 
     var title: String {
         switch target.mode {
         case .screen: return "\(model.name(for: target.serial)) — Mirror"
-        case .app(_, let label): return label
         case .camera(let facing): return "\(model.name(for: target.serial)) — \(facing == "front" ? "Front" : "Back") camera"
         }
     }
@@ -59,24 +56,6 @@ struct MirrorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if !isCamera {
-                    Button { state.press("back") } label: { Image(systemName: "chevron.backward") }.help("Back")
-                    if !isApp {
-                        Button { state.press("home") } label: { Image(systemName: "circle") }.help("Home")
-                        Button { state.press("app_switch") } label: { Image(systemName: "square.on.square") }.help("Recent apps")
-                        Divider().frame(height: 16)
-                        Button { try? state.session?.notificationsPanel() } label: { Image(systemName: "bell") }.help("Notifications")
-                        Button { try? state.session?.rotate() } label: { Image(systemName: "rotate.right") }.help("Rotate")
-                    }
-                    Button { state.press("volume_down") } label: { Image(systemName: "speaker.wave.1") }
-                    Button { state.press("volume_up") } label: { Image(systemName: "speaker.wave.3") }
-                    if !isApp {
-                        Button { state.press("power") } label: { Image(systemName: "power") }.help("Power")
-                        Toggle("Screen off", isOn: $state.screenOff)
-                            .onChange(of: state.screenOff) { _, v in try? state.session?.displayPower(on: !v) }
-                            .toggleStyle(.checkbox)
-                    }
-                }
                 if isCamera {
                     Button { state.rotate() } label: { Image(systemName: "rotate.right") }.help("Rotate 90°")
                     Button { state.takePhoto() } label: { Image(systemName: "camera") }.help("Take photo (saved to Pictures/DroidDeck)")
@@ -135,15 +114,13 @@ struct MirrorLauncher: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "rectangle.on.rectangle").font(.system(size: 48)).foregroundStyle(.secondary)
-            Text("Mirror and control your phone with mouse and keyboard.")
-            Text("Click = tap · drag = swipe · right-click = back · scroll = scroll · type to send text").font(.caption).foregroundStyle(.secondary)
+            Text("Show your phone's screen in a window. View only: DroidDeck never taps or types on the phone.")
             Button("action.mirror") {
                 if let d = model.selectedDevice { openWindow(id: "mirror", value: MirrorTarget(serial: d.serial, mode: .screen)) }
             }
-            Text("Tip: Phone apps opens a single app in its own window; that's lighter than the whole screen.").font(.caption).foregroundStyle(.secondary)
             .buttonStyle(.borderedProminent)
             .disabled(model.selectedDevice == nil || model.selectedDevice?.transport == .mtp)
-            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone. That mirror is view-only; to tap and type, connect with wireless debugging.")
+            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone. Both are view only.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
         }
     }
@@ -158,7 +135,6 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     private var writerInput: AVAssetWriterInput?
     private var writerStarted = false
     private var recordURL: URL?
-    @Published var screenOff = false
     @Published var videoSize = CGSize(width: 1080, height: 2340)
     var session: MirrorSession?
     let layer = AVSampleBufferDisplayLayer()
@@ -180,8 +156,6 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
                 switch target.mode {
                 case .screen:
                     s = try core.startMirror(serial: serial, options: mirrorPreset(quality: quality), sink: self)
-                case .app(let package, _):
-                    s = try core.openApp(serial: serial, package: package, quality: quality, sink: self)
                 case .camera(let facing):
                     s = try core.startCamera(serial: serial, facing: facing, sink: self)
                 }
@@ -294,11 +268,6 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
                 self.status = "Recording…"
             }
         }
-    }
-
-    func press(_ name: String) {
-        let s = session
-        DispatchQueue.global().async { try? s?.press(name: name) }
     }
 
     // MARK: MirrorSink (background thread)
@@ -431,10 +400,6 @@ struct MirrorSurface: NSViewRepresentable {
 
 final class MirrorNSView: NSView {
     weak var state: MirrorState?
-    private var dragging = false
-
-    override var acceptsFirstResponder: Bool { true }
-    override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
 
     override func layout() {
         super.layout()
@@ -451,129 +416,6 @@ final class MirrorNSView: NSView {
         CATransaction.commit()
     }
 
-    /// Map a view point to video pixel coordinates (aspect-fit, flipped Y).
-    private func videoPoint(_ e: NSEvent) -> (Int32, Int32)? {
-        guard let s = state, s.videoSize.width > 0 else { return nil }
-        let p = convert(e.locationInWindow, from: nil)
-        let vw = s.videoSize.width, vh = s.videoSize.height
-        let scale = min(bounds.width / vw, bounds.height / vh)
-        let w = vw * scale, h = vh * scale
-        let ox = (bounds.width - w) / 2, oy = (bounds.height - h) / 2
-        let x = (p.x - ox) / scale
-        let y = (bounds.height - p.y - oy) / scale
-        guard x >= 0, y >= 0, x <= vw, y <= vh else { return nil }
-        return (Int32(x), Int32(y))
-    }
-
-    private func touch(_ action: UInt8, _ e: NSEvent) {
-        guard let s = state?.session, let (x, y) = videoPoint(e) else { return }
-        let buttons: Int32 = action == 1 ? 0 : 1
-        DispatchQueue.global(qos: .userInteractive).async { try? s.touch(action: action, x: x, y: y, buttons: buttons) }
-    }
-
-    override func mouseDown(with e: NSEvent) { window?.makeFirstResponder(self); dragging = true; touch(0, e) }
-    override func mouseDragged(with e: NSEvent) { if dragging { touch(2, e) } }
-    override func mouseUp(with e: NSEvent) { if dragging { touch(1, e) }; dragging = false }
-    override func rightMouseDown(with e: NSEvent) { state?.press("back") }
-    override func otherMouseDown(with e: NSEvent) { state?.press("home") }
-
-    override func scrollWheel(with e: NSEvent) {
-        guard let s = state?.session, let (x, y) = videoPoint(e) else { return }
-        let dx = Float(e.scrollingDeltaX) / (e.hasPreciseScrollingDeltas ? 30 : 1)
-        let dy = Float(e.scrollingDeltaY) / (e.hasPreciseScrollingDeltas ? 30 : 1)
-        DispatchQueue.global(qos: .userInteractive).async { try? s.scroll(x: x, y: y, dx: dx, dy: dy) }
-    }
-
-    override func keyDown(with e: NSEvent) {
-        guard let s = state?.session else { return }
-        let special: [UInt16: String] = [36: "enter", 51: "backspace", 117: "delete", 53: "escape", 48: "tab", 123: "left", 124: "right", 125: "down", 126: "up", 115: "move_home", 119: "move_end", 116: "page_up", 121: "page_down"]
-        if e.modifierFlags.contains(.command) {
-            // ⌘V pastes the Mac clipboard into the phone; ⌘C/⌘X/⌘A go through as Ctrl+key.
-            if e.charactersIgnoringModifiers == "v", let t = NSPasteboard.general.string(forType: .string) {
-                DispatchQueue.global().async { try? s.paste(text: t, paste: true) }
-                return
-            }
-            if let c = e.charactersIgnoringModifiers, ["a", "c", "x", "z"].contains(c) {
-                let codes: [String: Int32] = ["a": 29, "c": 31, "x": 52, "z": 54]
-                let meta: Int32 = 0x1000 | 0x2000
-                let code = codes[c]!
-                DispatchQueue.global().async {
-                    try? s.key(action: 0, keycode: code, meta: meta)
-                    try? s.key(action: 1, keycode: code, meta: meta)
-                }
-            }
-            return
-        }
-        if let name = special[e.keyCode] {
-            DispatchQueue.global().async { try? s.press(name: name) }
-        } else if let chars = e.characters, !chars.isEmpty, chars.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
-            DispatchQueue.global().async { try? s.text(text: chars) }
-        }
-    }
-}
-
-/// Phone apps: open one app in its own desktop window (separate virtual display).
-struct PhoneAppsView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.openWindow) var openWindow
-    @State private var apps: [AppInfo] = []
-    @State private var query = ""
-    @State private var loading = false
-    @State private var error: String?
-
-    var shown: [AppInfo] {
-        query.isEmpty ? apps : apps.filter { $0.label.localizedCaseInsensitiveContains(query) || $0.package.localizedCaseInsensitiveContains(query) }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                TextField("label.search", text: $query).textFieldStyle(.roundedBorder).frame(width: 260)
-                Spacer()
-                Button("action.refresh") { load() }
-            }
-            .padding(8)
-            Text("Click an app to open it in its own window. Only that app is shown and controlled; your phone screen stays as it is. Needs adb (USB or wireless debugging).")
-                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
-            if let error { Text(error).foregroundStyle(.red).padding() }
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 16) {
-                    ForEach(shown) { a in
-                        Button {
-                            guard let s = model.selectedDevice?.serial else { return }
-                            openWindow(id: "mirror", value: MirrorTarget(serial: s, mode: .app(a.package, a.label.isEmpty ? a.package : a.label)))
-                        } label: {
-                            VStack(spacing: 6) {
-                                if !a.iconPng.isEmpty, let img = NSImage(data: a.iconPng) {
-                                    Image(nsImage: img).resizable().frame(width: 48, height: 48)
-                                } else {
-                                    Image(systemName: "app.fill").font(.system(size: 40)).foregroundStyle(.secondary).frame(width: 48, height: 48)
-                                }
-                                Text(a.label.isEmpty ? a.package : a.label).font(.caption).lineLimit(2).multilineTextAlignment(.center)
-                            }
-                            .frame(width: 96)
-                        }
-                        .buttonStyle(.plain)
-                        .help(a.package)
-                    }
-                }
-                .padding(12)
-            }
-            .overlay { if loading { ProgressView() } }
-        }
-        .task(id: model.selectedDevice?.serial) { load() }
-    }
-
-    func load() {
-        guard let s = model.selectedDevice?.serial else { apps = []; return }
-        loading = true
-        model.run("Phone apps", { try $0.launchableApps(serial: s) }) { list in
-            apps = list
-            error = nil
-            loading = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { loading = false }
-    }
 }
 
 /// Webcam: phone camera in a window. macOS can't offer it as a system camera

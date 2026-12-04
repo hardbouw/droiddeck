@@ -712,12 +712,6 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func launchApp(serial: String, package: String) throws 
     
-    /**
-     * Apps that can be opened in their own desktop window (have a launcher icon),
-     * with names and icons when the companion app is connected.
-     */
-    func launchableApps(serial: String) throws  -> [AppInfo]
-    
     func linkStatus()  -> [LinkStatus]
     
     /**
@@ -752,13 +746,6 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * Scan for MTP devices and open them; they appear in the device list as `mtp:<bus>:<dev>`.
      */
     func mtpScan() throws  -> [DeviceInfo]
-    
-    /**
-     * Open one phone app in its own desktop window: scrcpy-server creates a
-     * separate virtual display, starts the app there and streams only that.
-     * Input goes to that display, so only this app is controlled.
-     */
-    func openApp(serial: String, package: String, quality: MirrorQuality, sink: MirrorSink) throws  -> MirrorSession
     
     func openUrlOnPhone(serial: String, url: String) throws 
     
@@ -1275,18 +1262,6 @@ open func launchApp(serial: String, package: String)throws   {try rustCallWithEr
 }
 }
     
-    /**
-     * Apps that can be opened in their own desktop window (have a launcher icon),
-     * with names and icons when the companion app is connected.
-     */
-open func launchableApps(serial: String)throws  -> [AppInfo]  {
-    return try  FfiConverterSequenceTypeAppInfo.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_launchable_apps(self.uniffiClonePointer(),
-        FfiConverterString.lower(serial),$0
-    )
-})
-}
-    
 open func linkStatus() -> [LinkStatus]  {
     return try!  FfiConverterSequenceTypeLinkStatus.lift(try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_link_status(self.uniffiClonePointer(),$0
@@ -1375,22 +1350,6 @@ open func mtpClose(id: String)  {try! rustCall() {
 open func mtpScan()throws  -> [DeviceInfo]  {
     return try  FfiConverterSequenceTypeDeviceInfo.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
     uniffi_droiddeck_core_fn_method_droiddeck_mtp_scan(self.uniffiClonePointer(),$0
-    )
-})
-}
-    
-    /**
-     * Open one phone app in its own desktop window: scrcpy-server creates a
-     * separate virtual display, starts the app there and streams only that.
-     * Input goes to that display, so only this app is controlled.
-     */
-open func openApp(serial: String, package: String, quality: MirrorQuality, sink: MirrorSink)throws  -> MirrorSession  {
-    return try  FfiConverterTypeMirrorSession_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_droiddeck_open_app(self.uniffiClonePointer(),
-        FfiConverterString.lower(serial),
-        FfiConverterString.lower(package),
-        FfiConverterTypeMirrorQuality_lower(quality),
-        FfiConverterTypeMirrorSink_lower(sink),$0
     )
 })
 }
@@ -2308,8 +2267,6 @@ public func FfiConverterTypeEventListener_lower(_ value: EventListener) -> Unsaf
 
 public protocol MirrorSessionProtocol: AnyObject, Sendable {
     
-    func displayPower(on: Bool) throws 
-    
     /**
      * True when mirroring over the companion link (Wi-Fi, no adb).
      */
@@ -2317,35 +2274,7 @@ public protocol MirrorSessionProtocol: AnyObject, Sendable {
     
     func isRunning()  -> Bool
     
-    /**
-     * action: 0 down, 1 up
-     */
-    func key(action: UInt8, keycode: Int32, meta: Int32) throws 
-    
-    func notificationsPanel() throws 
-    
-    /**
-     * Put text on the phone clipboard and optionally paste it.
-     */
-    func paste(text: String, paste: Bool) throws 
-    
-    /**
-     * Press + release a named key ("home", "back", "app_switch", …).
-     */
-    func press(name: String) throws 
-    
-    func rotate() throws 
-    
-    func scroll(x: Int32, y: Int32, dx: Float, dy: Float) throws 
-    
     func stop() 
-    
-    func text(text: String) throws 
-    
-    /**
-     * Touch/mouse in video pixel coordinates. action: 0 down, 1 up, 2 move.
-     */
-    func touch(action: UInt8, x: Int32, y: Int32, buttons: Int32) throws 
     
     func videoHeight()  -> UInt32
     
@@ -2404,13 +2333,6 @@ open class MirrorSession: MirrorSessionProtocol, @unchecked Sendable {
     
 
     
-open func displayPower(on: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_display_power(self.uniffiClonePointer(),
-        FfiConverterBool.lower(on),$0
-    )
-}
-}
-    
     /**
      * True when mirroring over the companion link (Wi-Fi, no adb).
      */
@@ -2428,83 +2350,8 @@ open func isRunning() -> Bool  {
 })
 }
     
-    /**
-     * action: 0 down, 1 up
-     */
-open func key(action: UInt8, keycode: Int32, meta: Int32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_key(self.uniffiClonePointer(),
-        FfiConverterUInt8.lower(action),
-        FfiConverterInt32.lower(keycode),
-        FfiConverterInt32.lower(meta),$0
-    )
-}
-}
-    
-open func notificationsPanel()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_notifications_panel(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-    /**
-     * Put text on the phone clipboard and optionally paste it.
-     */
-open func paste(text: String, paste: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_paste(self.uniffiClonePointer(),
-        FfiConverterString.lower(text),
-        FfiConverterBool.lower(paste),$0
-    )
-}
-}
-    
-    /**
-     * Press + release a named key ("home", "back", "app_switch", …).
-     */
-open func press(name: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_press(self.uniffiClonePointer(),
-        FfiConverterString.lower(name),$0
-    )
-}
-}
-    
-open func rotate()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_rotate(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func scroll(x: Int32, y: Int32, dx: Float, dy: Float)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_scroll(self.uniffiClonePointer(),
-        FfiConverterInt32.lower(x),
-        FfiConverterInt32.lower(y),
-        FfiConverterFloat.lower(dx),
-        FfiConverterFloat.lower(dy),$0
-    )
-}
-}
-    
 open func stop()  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_mirrorsession_stop(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func text(text: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_text(self.uniffiClonePointer(),
-        FfiConverterString.lower(text),$0
-    )
-}
-}
-    
-    /**
-     * Touch/mouse in video pixel coordinates. action: 0 down, 1 up, 2 move.
-     */
-open func touch(action: UInt8, x: Int32, y: Int32, buttons: Int32)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-    uniffi_droiddeck_core_fn_method_mirrorsession_touch(self.uniffiClonePointer(),
-        FfiConverterUInt8.lower(action),
-        FfiConverterInt32.lower(x),
-        FfiConverterInt32.lower(y),
-        FfiConverterInt32.lower(buttons),$0
     )
 }
 }
@@ -4226,9 +4073,7 @@ public struct MirrorOptions {
     public var maxSize: UInt32
     public var bitRate: UInt32
     public var maxFps: UInt32
-    public var turnScreenOff: Bool
     public var stayAwake: Bool
-    public var control: Bool
     /**
      * Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
      */
@@ -4237,45 +4082,25 @@ public struct MirrorOptions {
      * "back" or "front"
      */
     public var cameraFacing: String
-    /**
-     * Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
-     * so only the started app is shown and controlled. Empty = mirror the phone screen.
-     */
-    public var newDisplay: String
-    /**
-     * Package to launch on that display (with `new_display`).
-     */
-    public var startApp: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
          * Longest side in pixels (0 = native)
-         */maxSize: UInt32, bitRate: UInt32, maxFps: UInt32, turnScreenOff: Bool, stayAwake: Bool, control: Bool, 
+         */maxSize: UInt32, bitRate: UInt32, maxFps: UInt32, stayAwake: Bool, 
         /**
          * Stream a phone camera instead of the screen (webcam; Android 12+, adb only).
          */camera: Bool, 
         /**
          * "back" or "front"
-         */cameraFacing: String, 
-        /**
-         * Run on a separate virtual display ("WxH/dpi", e.g. "1080x1920/400"),
-         * so only the started app is shown and controlled. Empty = mirror the phone screen.
-         */newDisplay: String, 
-        /**
-         * Package to launch on that display (with `new_display`).
-         */startApp: String) {
+         */cameraFacing: String) {
         self.maxSize = maxSize
         self.bitRate = bitRate
         self.maxFps = maxFps
-        self.turnScreenOff = turnScreenOff
         self.stayAwake = stayAwake
-        self.control = control
         self.camera = camera
         self.cameraFacing = cameraFacing
-        self.newDisplay = newDisplay
-        self.startApp = startApp
     }
 }
 
@@ -4295,25 +4120,13 @@ extension MirrorOptions: Equatable, Hashable {
         if lhs.maxFps != rhs.maxFps {
             return false
         }
-        if lhs.turnScreenOff != rhs.turnScreenOff {
-            return false
-        }
         if lhs.stayAwake != rhs.stayAwake {
-            return false
-        }
-        if lhs.control != rhs.control {
             return false
         }
         if lhs.camera != rhs.camera {
             return false
         }
         if lhs.cameraFacing != rhs.cameraFacing {
-            return false
-        }
-        if lhs.newDisplay != rhs.newDisplay {
-            return false
-        }
-        if lhs.startApp != rhs.startApp {
             return false
         }
         return true
@@ -4323,13 +4136,9 @@ extension MirrorOptions: Equatable, Hashable {
         hasher.combine(maxSize)
         hasher.combine(bitRate)
         hasher.combine(maxFps)
-        hasher.combine(turnScreenOff)
         hasher.combine(stayAwake)
-        hasher.combine(control)
         hasher.combine(camera)
         hasher.combine(cameraFacing)
-        hasher.combine(newDisplay)
-        hasher.combine(startApp)
     }
 }
 
@@ -4345,13 +4154,9 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
                 maxSize: FfiConverterUInt32.read(from: &buf), 
                 bitRate: FfiConverterUInt32.read(from: &buf), 
                 maxFps: FfiConverterUInt32.read(from: &buf), 
-                turnScreenOff: FfiConverterBool.read(from: &buf), 
                 stayAwake: FfiConverterBool.read(from: &buf), 
-                control: FfiConverterBool.read(from: &buf), 
                 camera: FfiConverterBool.read(from: &buf), 
-                cameraFacing: FfiConverterString.read(from: &buf), 
-                newDisplay: FfiConverterString.read(from: &buf), 
-                startApp: FfiConverterString.read(from: &buf)
+                cameraFacing: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -4359,13 +4164,9 @@ public struct FfiConverterTypeMirrorOptions: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.maxSize, into: &buf)
         FfiConverterUInt32.write(value.bitRate, into: &buf)
         FfiConverterUInt32.write(value.maxFps, into: &buf)
-        FfiConverterBool.write(value.turnScreenOff, into: &buf)
         FfiConverterBool.write(value.stayAwake, into: &buf)
-        FfiConverterBool.write(value.control, into: &buf)
         FfiConverterBool.write(value.camera, into: &buf)
         FfiConverterString.write(value.cameraFacing, into: &buf)
-        FfiConverterString.write(value.newDisplay, into: &buf)
-        FfiConverterString.write(value.startApp, into: &buf)
     }
 }
 
@@ -7535,9 +7336,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_launch_app() != 34415) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_launchable_apps() != 29992) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_link_status() != 52749) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7566,9 +7364,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_mtp_scan() != 47929) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_open_app() != 57845) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_open_url_on_phone() != 30813) {
@@ -7739,40 +7534,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_eventlistener_log() != 28082) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_display_power() != 63999) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_is_link() != 50420) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_is_running() != 57160) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_key() != 4079) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_notifications_panel() != 32137) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_paste() != 59037) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_press() != 49957) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_rotate() != 19998) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_scroll() != 36920) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_stop() != 65270) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_text() != 30016) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_droiddeck_core_checksum_method_mirrorsession_touch() != 11701) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_mirrorsession_video_height() != 63720) {

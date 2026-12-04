@@ -19,7 +19,7 @@ struct ContentView: View {
                 .padding(20)
                 List(selection: $model.section) {
                     navGroup("Workspace", [.devices, .files, .photos, .clipboard])
-                    navGroup("Phone", [.contacts, .apps, .phoneApps])
+                    navGroup("Phone", [.contacts, .apps])
                     navGroup("Tools", [.mirror, .webcam, .transfers, .sync, .speedTest])
                     navGroup("Preferences", [.settings])
                 }
@@ -100,7 +100,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder var detail: some View {
-        if model.readyDevices.isEmpty && [.files, .photos, .apps, .phoneApps, .contacts, .mirror, .webcam].contains(model.section) {
+        if model.readyDevices.isEmpty && [.files, .photos, .apps, .contacts, .mirror, .webcam].contains(model.section) {
             ContentUnavailableView {
                 Label("Connect your phone", systemImage: model.section.icon)
             } description: {
@@ -124,7 +124,6 @@ struct ContentView: View {
         case .sync: SyncView()
         case .contacts: ContactsView()
         case .mirror: MirrorLauncher()
-        case .phoneApps: PhoneAppsView()
         case .webcam: WebcamView()
         case .speedTest: SpeedTestView()
         case .settings: SettingsView()
@@ -204,7 +203,6 @@ extension NavSection {
         case .clipboard: return "Pick up a thought where you left it."
         case .contacts: return "Your people, within reach."
         case .apps: return "Manage the apps installed on your phone."
-        case .phoneApps: return "Bring your phone’s apps to your desktop."
         case .mirror: return "Your phone screen, with room to do more."
         case .webcam: return "Put your phone’s camera to work."
         case .transfers: return "Follow every file from here to there."
