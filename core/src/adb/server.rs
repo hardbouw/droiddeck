@@ -146,11 +146,10 @@ impl AdbServer {
 
     /// Run the adb binary with arguments, returning stdout (or an error with stderr).
     pub fn run(&self, args: &[&str]) -> Result<String> {
-        let out = self
-            .command()
-            .args(args)
-            .output()
-            .map_err(|e| CoreError::adb(format!("failed to run adb: {e}")))?;
+        // C16: an adb command never blocks for ever (`connect` to a dead address,
+        // a stuck install); 15 minutes fits a large APK over Wi-Fi.
+        let out = run_with_deadline(self.command().args(args), Duration::from_secs(if args.contains(&"connect") { 20 } else { 900 }))
+            .map_err(|e| CoreError::adb(format!("failed to run adb {}: {e}", args.first().unwrap_or(&""))))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         if !out.status.success() || stdout.contains("Failure [") || stdout.starts_with("failed to") {
@@ -213,4 +212,40 @@ impl Spawned {
             let _ = c.wait();
         });
     }
+}
+
+/// `Command::output` with a deadline: the child is killed when it runs too long.
+pub fn run_with_deadline(cmd: &mut std::process::Command, limit: Duration) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut so = child.stdout.take();
+    let mut se = child.stderr.take();
+    let t1 = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        if let Some(s) = so.as_mut() {
+            let _ = s.read_to_end(&mut v);
+        }
+        v
+    });
+    let t2 = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        if let Some(s) = se.as_mut() {
+            let _ = s.read_to_end(&mut v);
+        }
+        v
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, format!("timed out after {} s", limit.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    Ok(std::process::Output { status, stdout: t1.join().unwrap_or_default(), stderr: t2.join().unwrap_or_default() })
 }

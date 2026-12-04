@@ -4314,6 +4314,11 @@ public struct LinkStatus {
     public var address: String
     public var adbSerial: String
     public var lastError: String
+    /**
+     * `link::manager::error_kind` of `last_error` (WP2): reinstalled, pin_mismatch,
+     * refused, unreachable, timeout, other or empty.
+     */
+    public var errorKind: String
     public var permissions: [String]
     /**
      * DroidDeck version on the phone (empty when not connected).
@@ -4326,7 +4331,11 @@ public struct LinkStatus {
         /**
          * How the link runs, e.g. "USB", "Wi-Fi adb 192.168.0.27", "Tailscale adb 100.x",
          * "Wi-Fi 192.168.0.27" (direct), "Tailscale 100.x" (direct). Empty when down.
-         */route: String, address: String, adbSerial: String, lastError: String, permissions: [String], 
+         */route: String, address: String, adbSerial: String, lastError: String, 
+        /**
+         * `link::manager::error_kind` of `last_error` (WP2): reinstalled, pin_mismatch,
+         * refused, unreachable, timeout, other or empty.
+         */errorKind: String, permissions: [String], 
         /**
          * DroidDeck version on the phone (empty when not connected).
          */appVersion: String) {
@@ -4339,6 +4348,7 @@ public struct LinkStatus {
         self.address = address
         self.adbSerial = adbSerial
         self.lastError = lastError
+        self.errorKind = errorKind
         self.permissions = permissions
         self.appVersion = appVersion
     }
@@ -4378,6 +4388,9 @@ extension LinkStatus: Equatable, Hashable {
         if lhs.lastError != rhs.lastError {
             return false
         }
+        if lhs.errorKind != rhs.errorKind {
+            return false
+        }
         if lhs.permissions != rhs.permissions {
             return false
         }
@@ -4397,6 +4410,7 @@ extension LinkStatus: Equatable, Hashable {
         hasher.combine(address)
         hasher.combine(adbSerial)
         hasher.combine(lastError)
+        hasher.combine(errorKind)
         hasher.combine(permissions)
         hasher.combine(appVersion)
     }
@@ -4420,6 +4434,7 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
                 address: FfiConverterString.read(from: &buf), 
                 adbSerial: FfiConverterString.read(from: &buf), 
                 lastError: FfiConverterString.read(from: &buf), 
+                errorKind: FfiConverterString.read(from: &buf), 
                 permissions: FfiConverterSequenceString.read(from: &buf), 
                 appVersion: FfiConverterString.read(from: &buf)
         )
@@ -4435,6 +4450,7 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterString.write(value.adbSerial, into: &buf)
         FfiConverterString.write(value.lastError, into: &buf)
+        FfiConverterString.write(value.errorKind, into: &buf)
         FfiConverterSequenceString.write(value.permissions, into: &buf)
         FfiConverterString.write(value.appVersion, into: &buf)
     }

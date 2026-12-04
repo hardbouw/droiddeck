@@ -58,6 +58,9 @@ pub struct LinkStatus {
     pub address: String,
     pub adb_serial: String,
     pub last_error: String,
+    /// `link::manager::error_kind` of `last_error` (WP2): reinstalled, pin_mismatch,
+    /// refused, unreachable, timeout, other or empty.
+    pub error_kind: String,
     pub permissions: Vec<String>,
     /// DroidDeck version on the phone (empty when not connected).
     pub app_version: String,
@@ -115,6 +118,38 @@ pub trait EventListener: Send + Sync {
 struct RingLogger {
     buf: Mutex<VecDeque<String>>,
     sink: Mutex<Option<Weak<dyn EventListener>>>,
+    /// L10: `<data dir>/droiddeck.log`, about 2 MB plus one rotated copy.
+    file: Mutex<Option<(PathBuf, Option<std::fs::File>)>>,
+}
+
+const LOG_FILE_MAX: u64 = 2 * 1024 * 1024;
+
+impl RingLogger {
+    fn set_file(&self, path: PathBuf) {
+        *self.file.lock().unwrap() = Some((path, None));
+    }
+
+    fn write_file(&self, line: &str) {
+        use std::io::Write;
+        let mut g = self.file.lock().unwrap();
+        let Some((path, f)) = g.as_mut() else { return };
+        if f.is_none() {
+            let mut o = std::fs::OpenOptions::new();
+            o.create(true).append(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.mode(0o600);
+            }
+            *f = o.open(&*path).ok();
+        }
+        let Some(file) = f.as_mut() else { return };
+        let _ = writeln!(file, "{line}");
+        if file.metadata().map(|m| m.len() > LOG_FILE_MAX).unwrap_or(false) {
+            *f = None;
+            let _ = std::fs::rename(&*path, path.with_extension("log.1"));
+        }
+    }
 }
 
 static LOGGER: std::sync::OnceLock<&'static RingLogger> = std::sync::OnceLock::new();
@@ -131,6 +166,7 @@ impl log::Log for RingLogger {
         if std::env::var("DROIDDECK_LOG").is_ok() {
             eprintln!("{line}");
         }
+        self.write_file(&line);
         {
             let mut b = self.buf.lock().unwrap();
             b.push_back(line);
@@ -149,7 +185,7 @@ impl log::Log for RingLogger {
 
 fn logger() -> &'static RingLogger {
     LOGGER.get_or_init(|| {
-        let l: &'static RingLogger = Box::leak(Box::new(RingLogger { buf: Mutex::new(VecDeque::new()), sink: Mutex::new(None) }));
+        let l: &'static RingLogger = Box::leak(Box::new(RingLogger { buf: Mutex::new(VecDeque::new()), sink: Mutex::new(None), file: Mutex::new(None) }));
         let _ = log::set_logger(l);
         log::set_max_level(log::LevelFilter::Info);
         l
@@ -235,6 +271,8 @@ pub(crate) struct Inner {
     sync_busy: Mutex<HashSet<i64>>,
     /// device id → the serial its link Connected event used (DV10).
     link_serials: Mutex<HashMap<String, String>>,
+    /// Every serial seen → its phone id, so a vanished route can find the phone again.
+    serial_phone: Mutex<HashMap<String, String>>,
     started: AtomicBool,
     stopping: Arc<AtomicBool>,
     identity: tls::Identity,
@@ -419,10 +457,30 @@ impl Inner {
     /// The fastest live connection to the same phone as `serial` (USB beats
     /// Wi-Fi adb beats the companion link). Unknown serials are returned as-is.
     fn best(&self, serial: &str) -> String {
-        self.best_route.lock().unwrap().get(serial).cloned().unwrap_or_else(|| serial.to_string())
+        if let Some(b) = self.best_route.lock().unwrap().get(serial) {
+            return b.clone();
+        }
+        // C10: a route that is gone (USB unplugged) follows the same phone to its
+        // current route, so sync pairs and jobs keyed by the old serial keep working.
+        let gone = self.tracker().map(|t| t.get(serial).map(|d| d.state != DeviceState::Device).unwrap_or(true)).unwrap_or(false);
+        if gone {
+            let id = self.serial_phone.lock().unwrap().get(serial).cloned();
+            if let Some(id) = id {
+                if let Some(d) = self.tracker().and_then(|t| t.snapshot().into_iter().find(|d| d.phone_id == id && d.state == DeviceState::Device)) {
+                    return self.best_route.lock().unwrap().get(&d.serial).cloned().unwrap_or(d.serial);
+                }
+            }
+        }
+        serial.to_string()
     }
 
     fn on_devices(self: &Arc<Self>, raw: Vec<DeviceInfo>) {
+        {
+            let mut m = self.serial_phone.lock().unwrap();
+            for d in raw.iter().filter(|d| !d.phone_id.is_empty()) {
+                m.insert(d.serial.clone(), d.phone_id.clone());
+            }
+        }
         let list = crate::tracker::merge_routes(raw);
         {
             let mut map = self.best_route.lock().unwrap();
@@ -842,7 +900,10 @@ impl Inner {
                         let safe: Vec<SyncAction> = actions.into_iter().filter(|a| !a.needs_review).collect();
                         if !safe.is_empty() {
                             log::info!("auto-sync pair {id}: {} actions", safe.len());
-                            let _ = sync::apply(&*fs, Path::new(&local), &remote, &safe, &snap);
+                            match sync::apply(&*fs, Path::new(&local), &remote, &safe, &snap) {
+                                Ok(errs) => errs.iter().for_each(|e| log::warn!("auto-sync pair {id}: {e}")),
+                                Err(e) => log::warn!("auto-sync pair {id}: {e}"),
+                            }
                         }
                     }
                     Err(e) => log::warn!("auto-sync pair {id}: {e}"),
@@ -886,6 +947,8 @@ impl DroidDeck {
         let lg = logger();
         let data_dir = data_dir.map(PathBuf::from).unwrap_or_else(db::default_data_dir);
         std::fs::create_dir_all(&data_dir)?;
+        tidy_data_dir(&data_dir);
+        lg.set_file(data_dir.join("droiddeck.log"));
         let db = Arc::new(Db::open(&data_dir)?);
         let server = AdbServer::locate(DROIDDECK_ADB_PORT)?;
         let identity = tls::Identity::load_or_create(&data_dir.join("identity"), &format!("DroidDeck {}", host_name()))?;
@@ -925,6 +988,7 @@ impl DroidDeck {
             best_route: Mutex::new(HashMap::new()),
             sync_busy: Mutex::new(HashSet::new()),
             link_serials: Mutex::new(HashMap::new()),
+            serial_phone: Mutex::new(HashMap::new()),
             started: AtomicBool::new(false),
             stopping: Arc::new(AtomicBool::new(false)),
             identity,
@@ -1049,12 +1113,14 @@ impl DroidDeck {
         if let Some(c) = inner.clipboard.lock().unwrap().take() {
             c.stop_all();
         }
+        // C16: stop the adb server before joining threads that may sit in adb reads,
+        // so quitting can't hang on them.
+        inner.server.lock().unwrap().stop();
         inner.transfers.stop();
         if let Some(t) = inner.tracker.lock().unwrap().take() {
             t.stop();
         }
         inner.mtp.lock().unwrap().clear();
-        inner.server.lock().unwrap().stop();
         inner.started.store(false, Ordering::SeqCst);
     }
 
@@ -1892,6 +1958,8 @@ impl DroidDeck {
             vec![],
             Arc::new(move |p| {
                 log::info!("paired with {}", p.name);
+                // L11: the QR holds the one-time token.
+                let _ = std::fs::remove_file(inner.data_dir.join("pair-qr.png"));
                 inner.listener.paired(p);
                 // The phone stores our certificate only after reading PairAccept;
                 // give it a moment before the first link attempt.
@@ -1936,6 +2004,7 @@ impl DroidDeck {
         if let Some(p) = self.inner.pairing.lock().unwrap().take() {
             p.stop();
         }
+        let _ = std::fs::remove_file(self.inner.data_dir.join("pair-qr.png"));
     }
 
     pub fn pairings(&self) -> Vec<Pairing> {
@@ -1965,6 +2034,7 @@ impl DroidDeck {
                     address: conn.as_ref().map(|c| c.addr.to_string()).unwrap_or_else(|| format!("{}:{}", p.last_host, p.last_port)),
                     adb_serial: p.adb_serial.clone(),
                     last_error: l.as_ref().map(|l| l.last_error(&p.device_id)).unwrap_or_default(),
+                    error_kind: crate::link::manager::error_kind(&l.as_ref().map(|l| l.last_error(&p.device_id)).unwrap_or_default()).to_string(),
                     permissions: conn.as_ref().map(|c| c.hello.permissions.clone()).unwrap_or_default(),
                     app_version: conn.as_ref().map(|c| c.hello.app_version.clone()).unwrap_or_default(),
                 }
@@ -1990,7 +2060,6 @@ impl DroidDeck {
         match r.body {
             Some(Body::ContactsReply(c)) if c.no_permission => Err(CoreError::link(NO_CONTACTS)),
             Some(Body::ContactsReply(c)) => {
-                let _ = std::fs::write(self.inner.data_dir.join("contacts-last.vcf"), &c.vcard);
                 Ok(c.contacts.into_iter().map(|c| ContactInfo { name: c.name, phones: c.phones, emails: c.emails, organization: c.organization }).collect())
             }
             _ => Err(CoreError::link("unexpected reply")),
@@ -2292,9 +2361,20 @@ impl DroidDeck {
             line(&mut r, format!("  {} {} {} → {} {}B {} {}", t.ts, t.direction, t.local_path, t.remote_path, t.bytes, t.status, t.error));
         }
         line(&mut r, String::new());
-        line(&mut r, "Log (most recent last):".into());
-        for l in logger().buf.lock().unwrap().iter() {
-            line(&mut r, format!("  {l}"));
+        // L10: the log file keeps earlier runs too.
+        let file = i.data_dir.join("droiddeck.log");
+        let text = [file.with_extension("log.1"), file.clone()].iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect::<Vec<_>>().join("");
+        if text.is_empty() {
+            line(&mut r, "Log (most recent last):".into());
+            for l in logger().buf.lock().unwrap().iter() {
+                line(&mut r, format!("  {l}"));
+            }
+        } else {
+            line(&mut r, format!("Log, {} (last 800 lines, most recent last):", file.display()));
+            let lines: Vec<&str> = text.lines().collect();
+            for l in &lines[lines.len().saturating_sub(800)..] {
+                line(&mut r, format!("  {l}"));
+            }
         }
         r
     }
@@ -2323,6 +2403,27 @@ impl DroidDeck {
     pub fn new_native(data_dir: Option<String>, listener: Arc<dyn EventListener>) -> Result<Arc<Self>> {
         Self::new(data_dir, listener)
     }
+}
+
+/// C18: the data folder is private (0700, files 0600), leftovers go, and the
+/// thumbnail cache is capped (in the background).
+fn tidy_data_dir(dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        for name in ["droiddeck.sqlite3", "droiddeck.sqlite3-wal", "droiddeck.sqlite3-shm", "droiddeck.log", "droiddeck.log.1"] {
+            let p = dir.join(name);
+            if p.exists() {
+                let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    // Nothing reads these; the QR holds a one-time token (L11).
+    let _ = std::fs::remove_file(dir.join("contacts-last.vcf"));
+    let _ = std::fs::remove_file(dir.join("pair-qr.png"));
+    let thumbs = dir.join("thumbs");
+    std::thread::spawn(move || photos::prune_cache(&thumbs, 300 * 1024 * 1024, Path::new("")));
 }
 
 /// The version, with the RPM release when the build script passes it in (DV20).

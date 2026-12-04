@@ -373,11 +373,9 @@ impl Drop for MtpFs {
     }
 }
 
+/// An unnamed temp file (C24: no predictable path another user could pre-create).
 fn tmp_fd_file() -> Result<std::fs::File> {
-    let path = std::env::temp_dir().join(format!("droiddeck-mtp-{}-{}", std::process::id(), crate::db::now_ms()));
-    let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
-    let _ = std::fs::remove_file(&path);
-    Ok(f)
+    Ok(tempfile::tempfile()?)
 }
 
 #[cfg(unix)]
@@ -439,9 +437,13 @@ impl PhoneFs for MtpFs {
     fn write_from(&self, path: &str, r: &mut dyn std::io::Read, _size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
         let a = api()?;
         let p = normalize(path);
-        if self.exists(&p) {
-            self.delete(&p)?;
-        }
+        // C15: send the new object first and delete the old one only after that
+        // worked (MTP allows two objects with one name in a folder).
+        let old = match self.resolve(&p)? {
+            Some((_, oid, Some(o))) if !o.is_dir => Some(oid),
+            Some((_, _, Some(_))) => return Err(CoreError::device("a folder with that name exists")),
+            _ => None,
+        };
         let (sid, parent_id, _) = self.resolve(&parent(&p))?.ok_or_else(|| CoreError::device("parent folder missing"))?;
         let mut f = tmp_fd_file()?;
         let n = std::io::copy(r, &mut f)?;
@@ -463,6 +465,15 @@ impl PhoneFs for MtpFs {
         };
         if rc != 0 {
             return Err(CoreError::device("MTP write failed"));
+        }
+        if let Some(oid) = old {
+            let rc = unsafe {
+                let g = self.dev.lock().unwrap();
+                (a.delete)(g.0, oid)
+            };
+            if rc != 0 {
+                log::warn!("MTP: new {p} written but the old copy could not be removed");
+            }
         }
         progress(n, Some(n));
         Ok(n)
@@ -515,6 +526,10 @@ impl PhoneFs for MtpFs {
     }
 
     fn move_replace(&self, from: &str, to: &str) -> Result<()> {
+        // C15: check the rename can work before removing the target.
+        if parent(from) != parent(to) {
+            return Err(CoreError::unsupported("MTP can only rename within a folder"));
+        }
         let _ = self.delete(to);
         self.rename(from, to)
     }

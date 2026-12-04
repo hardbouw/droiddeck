@@ -156,18 +156,32 @@ impl PairingServer {
         let desktop_id = desktop_id.to_string();
         let desktop_name = desktop_name.to_string();
         let done = Arc::new(Mutex::new(false));
+        let busy = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         std::thread::Builder::new().name("dd-pair".into()).spawn(move || {
             while !st.load(Ordering::SeqCst) && Instant::now() < expires && !*done.lock().unwrap() {
                 match listener.accept() {
                     Ok((sock, peer)) => {
-                        let r = handle_pair(sock, peer, cfg.clone(), &token, &db, &desktop_id, &desktop_name);
-                        match r {
-                            Ok(p) => {
-                                *done.lock().unwrap() = true;
-                                on_paired(p);
-                            }
-                            Err(e) => log::warn!("pairing attempt from {peer} failed: {e}"),
+                        // L11: each attempt on its own thread, so a host that connects
+                        // and stays silent can't hold up the real phone.
+                        if busy.load(Ordering::SeqCst) >= 8 {
+                            continue;
                         }
+                        busy.fetch_add(1, Ordering::SeqCst);
+                        let (cfg, token, db, desktop_id, desktop_name) = (cfg.clone(), token.clone(), Arc::clone(&db), desktop_id.clone(), desktop_name.clone());
+                        let (done, on_paired, busy) = (Arc::clone(&done), Arc::clone(&on_paired), Arc::clone(&busy));
+                        std::thread::spawn(move || {
+                            let r = handle_pair(sock, peer, cfg, &token, &db, &desktop_id, &desktop_name);
+                            busy.fetch_sub(1, Ordering::SeqCst);
+                            match r {
+                                Ok(p) => {
+                                    let first = !std::mem::replace(&mut *done.lock().unwrap(), true);
+                                    if first {
+                                        on_paired(p);
+                                    }
+                                }
+                                Err(e) => log::warn!("pairing attempt from {peer} failed: {e}"),
+                            }
+                        });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
                     Err(e) => {
@@ -197,7 +211,8 @@ impl Drop for PairingServer {
 
 fn handle_pair(sock: std::net::TcpStream, peer: SocketAddr, cfg: Arc<rustls::ServerConfig>, token: &str, db: &Db, desktop_id: &str, desktop_name: &str) -> Result<Pairing> {
     sock.set_nonblocking(false)?;
-    sock.set_read_timeout(Some(Duration::from_secs(15)))?;
+    sock.set_read_timeout(Some(Duration::from_secs(5)))?;
+    sock.set_write_timeout(Some(Duration::from_secs(5)))?;
     let conn = rustls::ServerConnection::new(cfg)?;
     let mut s = rustls::StreamOwned::new(conn, sock);
     while s.conn.is_handshaking() {

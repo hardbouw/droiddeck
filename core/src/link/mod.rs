@@ -52,8 +52,13 @@ pub fn read_frame(r: &mut impl Read) -> Result<pb::Envelope> {
     if len > MAX_FRAME {
         return Err(CoreError::link(format!("frame too large: {len}")));
     }
-    let mut b = vec![0u8; len];
-    r.read_exact(&mut b)?;
+    // L12: grow with the data that actually arrives instead of allocating the
+    // claimed length up front.
+    let mut b = Vec::with_capacity(len.min(1 << 20));
+    let got = r.take(len as u64).read_to_end(&mut b)?;
+    if got != len {
+        return Err(CoreError::link("connection closed inside a frame"));
+    }
     Ok(pb::Envelope::decode(b.as_slice())?)
 }
 

@@ -39,6 +39,9 @@ pub struct AdbClient {
     pub port: u16,
 }
 
+/// The longest a one-shot shell command may stay silent (a thorough `find` over a full phone fits).
+const SHELL_TIMEOUT: Duration = Duration::from_secs(600);
+
 impl AdbClient {
     pub fn new(port: u16) -> Self {
         Self { port }
@@ -48,6 +51,10 @@ impl AdbClient {
         let s = TcpStream::connect(("127.0.0.1", self.port))
             .map_err(|e| CoreError::adb(format!("cannot reach adb server on port {}: {e}", self.port)))?;
         s.set_nodelay(true).ok();
+        // C16: nothing waits for ever on the adb server. Streams that may be quiet
+        // for long (track-devices, shell and exec streams, scrcpy) clear the read timeout.
+        s.set_read_timeout(Some(Duration::from_secs(30))).ok();
+        s.set_write_timeout(Some(Duration::from_secs(30))).ok();
         Ok(s)
     }
 
@@ -104,6 +111,7 @@ impl AdbClient {
     pub fn track_devices(&self) -> Result<TcpStream> {
         let mut s = self.connect()?;
         Self::send_request(&mut s, "host:track-devices-l")?;
+        s.set_read_timeout(None).ok();
         Ok(s)
     }
 
@@ -134,6 +142,9 @@ impl AdbClient {
         let mut s = self.connect()?;
         Self::send_request(&mut s, &format!("host:transport:{serial}"))?;
         Self::send_request(&mut s, service)?;
+        // Device services may be quiet for long (a still screen, a waiting helper);
+        // callers that expect an answer set their own limit.
+        s.set_read_timeout(None).ok();
         Ok(s)
     }
 
@@ -143,6 +154,7 @@ impl AdbClient {
         let v2 = self.features(serial).map(|f| f.iter().any(|x| x == "shell_v2")).unwrap_or(false);
         if v2 {
             let mut s = self.open_service(serial, &format!("shell,v2,raw:{cmd}"))?;
+            s.set_read_timeout(Some(SHELL_TIMEOUT)).ok();
             let mut out = ShellOutput { stdout: vec![], stderr: vec![], exit_code: -1 };
             let mut buf = Vec::new();
             let mut tmp = [0u8; 16384];
@@ -171,6 +183,7 @@ impl AdbClient {
             Ok(out)
         } else {
             let mut s = self.open_service(serial, &format!("shell:{cmd}; echo \"\n__DDRC=$?\""))?;
+            s.set_read_timeout(Some(SHELL_TIMEOUT)).ok();
             let mut data = Vec::new();
             s.read_to_end(&mut data)?;
             let text = String::from_utf8_lossy(&data).into_owned();
@@ -270,6 +283,10 @@ impl SyncSession {
                     let mut fb = vec![0u8; fixed];
                     self.s.read_exact(&mut fb)?;
                     let nlen = le_u32(&fb[fixed - 4..]) as usize;
+                    // C20: a file name is never longer than this; don't trust the phone's length.
+                    if nlen > 4096 {
+                        return Err(CoreError::adb(format!("bad directory entry (name length {nlen})")));
+                    }
                     let mut full = fb;
                     let mut nb = vec![0u8; nlen];
                     self.s.read_exact(&mut nb)?;

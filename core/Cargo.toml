@@ -47,6 +47,7 @@ libc = "0.2"
 dirs = "5"
 percent-encoding = "2"
 uniffi = { version = "0.29" }
+tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fuser = { version = "0.15", optional = true, default-features = false }

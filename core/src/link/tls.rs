@@ -54,18 +54,17 @@ impl Identity {
     pub fn load_or_create(dir: &Path, common_name: &str) -> Result<Self> {
         let c = dir.join("identity.crt.der");
         let k = dir.join("identity.key.der");
-        if let (Ok(cert_der), Ok(key_der)) = (std::fs::read(&c), std::fs::read(&k)) {
+        // L9: a new identity breaks every pairing, so only make one when neither file
+        // exists; any other read problem is an error, not a reason to start over.
+        if c.exists() || k.exists() {
+            let cert_der = std::fs::read(&c).map_err(|e| CoreError::link(format!("can't read {}: {e}", c.display())))?;
+            let key_der = std::fs::read(&k).map_err(|e| CoreError::link(format!("can't read {}: {e}", k.display())))?;
             return Ok(Self { cert_der, key_der });
         }
         std::fs::create_dir_all(dir)?;
         let id = Self::generate(common_name)?;
-        std::fs::write(&c, &id.cert_der)?;
-        std::fs::write(&k, &id.key_der)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&k, std::fs::Permissions::from_mode(0o600));
-        }
+        write_private(&k, &id.key_der)?;
+        write_private(&c, &id.cert_der)?;
         Ok(id)
     }
 
@@ -180,4 +179,22 @@ pub fn server_name() -> ServerName<'static> {
 
 pub fn peer_fingerprint(conn: &rustls::CommonState) -> Option<String> {
     conn.peer_certificates().and_then(|c| c.first()).map(|c| fingerprint(c.as_ref()))
+}
+
+/// Write through a temp file created 0600, then rename (L9).
+fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }

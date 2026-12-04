@@ -114,6 +114,10 @@ pub fn thumbnail(fs: &dyn PhoneFs, cache_dir: &Path, item: &PhotoItem) -> Result
             }
         }
     }
+    // C20: don't pull huge images (panoramas, RAW) into memory for a thumbnail.
+    if item.size > 64 * 1024 * 1024 {
+        return Ok(None);
+    }
     let mut data = Vec::with_capacity(item.size as usize);
     fs.read_to(&item.path, &mut data, &mut |_, _| true)?;
     Ok(make_thumbnail(&data, &out, 320).ok().map(|_| out))

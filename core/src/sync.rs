@@ -95,8 +95,14 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
         match dir {
             SyncDirection::PhoneToDesktop => {
                 if let Some(r) = r {
-                    if l.map(|l| l.size != r.size).unwrap_or(true) {
-                        out.push(act(SyncActionKind::CopyToDesktop, r.size, false));
+                    match (l, p) {
+                        (None, _) => out.push(act(SyncActionKind::CopyToDesktop, r.size, false)),
+                        // C10: copy only when the phone side changed, so a desktop edit of
+                        // an imported file isn't overwritten.
+                        (Some(_), Some(p)) if same(r, p) => {}
+                        (Some(l), Some(_)) if l.size != r.size => out.push(act(SyncActionKind::CopyToDesktop, r.size, false)),
+                        (Some(l), None) if l.size != r.size => out.push(act(SyncActionKind::Conflict, r.size, true)),
+                        _ => {}
                     }
                 }
             }
@@ -153,7 +159,7 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
 }
 
 fn skip_name(name: &str) -> bool {
-    name == ".DS_Store" || name.starts_with("._") || name.ends_with(".droiddeck-part") || name == ".thumbnails" || name.starts_with(".pending-") || name.starts_with(".trashed-")
+    name == ".DS_Store" || name.starts_with("._") || name.ends_with(".droiddeck-part") || name == ".thumbnails" || name.starts_with(".pending-") || name.starts_with(".trashed-") || name == ".droiddeck-trash"
 }
 
 pub fn scan_local(root: &Path) -> Result<Snapshot> {
@@ -214,9 +220,19 @@ pub fn save_snapshot(p: &Path, s: &Snapshot) -> Result<()> {
 
 /// Plan a sync for a configured pair.
 pub fn plan(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, dir: SyncDirection, snapshot: &Path) -> Result<Vec<SyncAction>> {
+    let mut last = load_snapshot(snapshot);
+    // C10: a folder that was synced before and is now missing (an unplugged disk, an
+    // ejected SD card) is an error, not "everything was deleted".
+    if !last.is_empty() {
+        if !local_root.is_dir() {
+            return Err(crate::error::CoreError::device(format!("{} is missing; is the disk connected?", local_root.display())));
+        }
+        if fs.stat(remote_root)?.is_none() {
+            return Err(crate::error::CoreError::device(format!("{remote_root} is missing on the phone")));
+        }
+    }
     let local = scan_local(local_root)?;
     let remote = scan_remote(fs, remote_root)?;
-    let mut last = load_snapshot(snapshot);
     let mut actions = plan_actions(dir, &local, &remote, &last);
     if dir == SyncDirection::TwoWay {
         // SY2: files on both sides with no history and the same size are compared
@@ -242,6 +258,20 @@ pub fn plan(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, dir: SyncDir
         });
         if matched {
             save_snapshot(snapshot, &last)?;
+        }
+    }
+    // C10: a pair that is already in sync records that, so a later delete is seen as one.
+    if actions.is_empty() {
+        let mut snap = Snapshot::new();
+        for (k, l) in &local {
+            if let Some(r) = remote.get(k) {
+                if same(l, r) || last.contains_key(k) {
+                    snap.insert(k.clone(), last.get(k).copied().unwrap_or(*r));
+                }
+            }
+        }
+        if snap != last {
+            save_snapshot(snapshot, &snap)?;
         }
     }
     Ok(actions)
@@ -280,11 +310,34 @@ fn same_content(fs: &dyn PhoneFs, remote: &str, local: &Path) -> bool {
     matches!(cmp.f.read(&mut rest), Ok(0))
 }
 
+/// Download through a part file that is removed on failure (C10); keeps the phone's date.
+fn pull_into(fs: &dyn PhoneFs, remote: &str, local: &Path) -> Result<()> {
+    let part = crate::transfers::part_path(local);
+    let r = (|| -> Result<()> {
+        let mut f = std::fs::File::create(&part)?;
+        fs.read_to(remote, &mut f, &mut |_, _| true)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    std::fs::rename(&part, local)?;
+    if let Ok(Some(e)) = fs.stat(remote) {
+        if e.mtime > 0 {
+            crate::transfers::set_mtime(local, e.mtime);
+        }
+    }
+    Ok(())
+}
+
 /// Apply approved actions. Desktop-side deletes move files into
 /// `.droiddeck-trash` inside the synced folder instead of removing them.
 pub fn apply(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, actions: &[SyncAction], snapshot: &Path) -> Result<Vec<String>> {
     let mut errors = Vec::new();
     let mut failed = BTreeSet::new();
+    let run_stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).to_string();
     for a in actions {
         let lp = local_root.join(&a.rel_path);
         let rp = join(remote_root, &a.rel_path);
@@ -304,15 +357,12 @@ pub fn apply(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, actions: &[
                     if let Some(parent) = lp.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
-                    let part = crate::transfers::part_path(&lp);
-                    let mut f = std::fs::File::create(&part)?;
-                    fs.read_to(&rp, &mut f, &mut |_, _| true)?;
-                    drop(f);
-                    std::fs::rename(&part, &lp)?;
+                    pull_into(fs, &rp, &lp)?;
                 }
                 SyncActionKind::DeleteOnPhone => fs.delete(&rp)?,
                 SyncActionKind::DeleteOnDesktop => {
-                    let trash = local_root.join(".droiddeck-trash").join(&a.rel_path);
+                    // C9: a time-stamped folder per run, so a second delete of the same path doesn't replace the first.
+                    let trash = local_root.join(".droiddeck-trash").join(&run_stamp).join(&a.rel_path);
                     if let Some(parent) = trash.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
@@ -323,14 +373,16 @@ pub fn apply(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, actions: &[
                     if lp.exists() {
                         let stem = lp.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                         let ext = lp.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-                        let renamed = lp.with_file_name(format!("{stem} (desktop conflict){ext}"));
+                        // C10: never over an earlier conflict copy.
+                        let mut renamed = lp.with_file_name(format!("{stem} (desktop conflict){ext}"));
+                        let mut n = 2;
+                        while renamed.exists() {
+                            renamed = lp.with_file_name(format!("{stem} (desktop conflict {n}){ext}"));
+                            n += 1;
+                        }
                         std::fs::rename(&lp, &renamed)?;
                     }
-                    let part = crate::transfers::part_path(&lp);
-                    let mut f = std::fs::File::create(&part)?;
-                    fs.read_to(&rp, &mut f, &mut |_, _| true)?;
-                    drop(f);
-                    std::fs::rename(&part, &lp)?;
+                    pull_into(fs, &rp, &lp)?;
                 }
             }
             Ok(())
@@ -438,5 +490,30 @@ mod tests {
         std::fs::write(local.join("same.txt"), b"hello, world").unwrap();
         let after = plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).unwrap();
         assert!(after.iter().any(|x| x.rel_path == "same.txt" && x.kind == SyncActionKind::CopyToPhone), "{after:?}");
+    }
+
+    #[test]
+    fn import_keeps_desktop_edits_and_missing_roots_fail() {
+        // Phone unchanged since the snapshot, desktop edited: nothing to copy.
+        let last = fs(&[("a.jpg", 10, 100)]);
+        let a = plan_actions(SyncDirection::PhoneToDesktop, &fs(&[("a.jpg", 12, 200)]), &fs(&[("a.jpg", 10, 100)]), &last);
+        assert!(a.is_empty(), "{a:?}");
+        // Phone changed: copied.
+        let a = plan_actions(SyncDirection::PhoneToDesktop, &fs(&[("a.jpg", 12, 200)]), &fs(&[("a.jpg", 11, 300)]), &last);
+        assert_eq!(a[0].kind, SyncActionKind::CopyToDesktop);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("local");
+        std::fs::create_dir_all(local.join(".droiddeck-trash/1")).unwrap();
+        std::fs::write(local.join(".droiddeck-trash/1/old.txt"), b"x").unwrap();
+        std::fs::write(local.join("a.txt"), b"a").unwrap();
+        let mem = MemFs::default();
+        mem.mkdir("/sdcard/S").unwrap();
+        let snap = tmp.path().join("snap.json");
+        let a = plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).unwrap();
+        assert_eq!(a.iter().map(|x| x.rel_path.as_str()).collect::<Vec<_>>(), vec!["a.txt"], "trash is not synced");
+        apply(&mem, &local, "/sdcard/S", &a, &snap).unwrap();
+        std::fs::remove_dir_all(&local).unwrap();
+        assert!(plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).is_err(), "missing root after a sync is an error");
     }
 }

@@ -52,6 +52,8 @@ pub struct LinkManager {
     stop: Arc<AtomicBool>,
     /// adb serial → companion device id (read from the phone's device-id file)
     serial_map: Mutex<HashMap<String, String>>,
+    /// adb serials without the companion's device id, and when that was checked (L8).
+    no_id: Mutex<HashMap<String, Instant>>,
 }
 
 impl LinkManager {
@@ -68,6 +70,7 @@ impl LinkManager {
             adb_devices,
             stop: Arc::new(AtomicBool::new(false)),
             serial_map: Mutex::new(HashMap::new()),
+            no_id: Mutex::new(HashMap::new()),
         })
     }
 
@@ -139,9 +142,23 @@ impl LinkManager {
 
     /// Force an immediate reconnect attempt (e.g. on wake from sleep).
     pub fn kick(&self) {
-        for s in self.slots.lock().unwrap().values_mut() {
-            s.next_try = Instant::now();
-            s.backoff = Duration::from_secs(2);
+        let live: Vec<Arc<LinkConn>> = {
+            let mut slots = self.slots.lock().unwrap();
+            for s in slots.values_mut() {
+                s.next_try = Instant::now();
+                s.backoff = Duration::from_secs(2);
+            }
+            slots.values().filter_map(|s| s.conn.clone()).filter(|c| c.is_alive()).collect()
+        };
+        // L6: after sleep or a network change a connection can look alive but be
+        // dead; one that doesn't answer a ping within 3 s is closed and reopened.
+        for c in live {
+            std::thread::spawn(move || {
+                if c.request(Body::Ping(pb::Ping { ts: crate::db::now_ms() }), Duration::from_secs(3)).is_err() {
+                    log::info!("link to {} didn't answer a ping; reconnecting", c.hello.name);
+                    c.close();
+                }
+            });
         }
     }
 
@@ -154,23 +171,38 @@ impl LinkManager {
             if *state != DeviceState::Device || self.serial_map.lock().unwrap().contains_key(serial) {
                 continue;
             }
+            // L8: a phone without the companion is asked once a minute, not every tick.
+            if self.no_id.lock().unwrap().get(serial).map(|t| t.elapsed() < Duration::from_secs(60)).unwrap_or(false) {
+                continue;
+            }
             if let Ok(out) = self.adb.shell(serial, &format!("cat {DEVICE_ID_FILE} 2>/dev/null")) {
                 let id = out.stdout_str().trim().to_string();
                 if !id.is_empty() && !id.contains(' ') {
                     self.serial_map.lock().unwrap().insert(serial.clone(), id.clone());
+                    self.no_id.lock().unwrap().remove(serial);
                     if let Ok(pairs) = self.db.pairings() {
-                        if let Some(mut p) = pairs.into_iter().find(|p| p.device_id == id) {
+                        if let Some(mut p) = pairs.iter().find(|p| p.device_id == id).cloned() {
                             if p.adb_serial != *serial {
                                 p.adb_serial = serial.clone();
                                 let _ = self.db.save_pairing(&p);
                             }
+                        } else if let Some(old) = pairs.iter().find(|p| p.adb_serial == *serial) {
+                            // WP2 2 / L2: this phone was paired, but its app now has another
+                            // id: it was reinstalled or its data cleared.
+                            log::warn!("{} reports a new DroidDeck id; it was reinstalled", old.name);
+                            if let Some(s) = self.slots.lock().unwrap().get_mut(&old.device_id) {
+                                s.last_error = REINSTALLED.to_string();
+                            }
                         }
                     }
+                } else {
+                    self.no_id.lock().unwrap().insert(serial.clone(), Instant::now());
                 }
             }
         }
         let live: Vec<String> = adb_devices.iter().map(|d| d.0.clone()).collect();
         self.serial_map.lock().unwrap().retain(|k, _| live.contains(k));
+        self.no_id.lock().unwrap().retain(|k, _| live.contains(k));
     }
 
     fn tick(self: &Arc<Self>) {
@@ -245,10 +277,13 @@ impl LinkManager {
                 Err(e) => {
                     let mut slots = self.slots.lock().unwrap();
                     if let Some(s) = slots.get_mut(&p.device_id) {
-                        if s.last_error != e.to_string() {
+                        if s.last_error != e.to_string() && s.last_error != REINSTALLED {
                             log::warn!("link to {} failed: {e}", p.name);
                         }
-                        s.last_error = e.to_string();
+                        // The reinstall notice is more useful than the pin error it causes.
+                        if s.last_error != REINSTALLED {
+                            s.last_error = e.to_string();
+                        }
                         s.next_try = Instant::now() + s.backoff;
                         s.backoff = (s.backoff * 2).min(Duration::from_secs(30));
                     }
@@ -307,16 +342,24 @@ impl LinkManager {
             let me2 = Arc::clone(self);
             let on_event: super::EventFn = Arc::new(move |env| (me.on_event)(LinkEvent::Message { device_id: id.clone(), env }));
             let on_closed: super::ClosedFn = Arc::new(move |reason| {
-                {
+                // L7: when a route change replaced this connection, the slot already
+                // holds the new one; only a slot without a live connection is cleared.
+                let cleared = {
                     let mut slots = me2.slots.lock().unwrap();
-                    if let Some(s) = slots.get_mut(&id2) {
-                        s.conn = None;
-                        s.next_try = Instant::now() + Duration::from_secs(1);
-                        s.last_error = reason.clone();
+                    match slots.get_mut(&id2) {
+                        Some(s) if s.conn.as_ref().map(|c| !c.is_alive()).unwrap_or(true) => {
+                            s.conn = None;
+                            s.next_try = Instant::now() + Duration::from_secs(1);
+                            s.last_error = reason.clone();
+                            true
+                        }
+                        _ => false,
                     }
-                }
+                };
                 log::info!("link to {id2} dropped: {reason}");
-                (me2.on_event)(LinkEvent::Disconnected { device_id: id2.clone(), reason });
+                if cleared {
+                    (me2.on_event)(LinkEvent::Disconnected { device_id: id2.clone(), reason });
+                }
             });
             let hello = pb::Hello {
                 device_id: self.desktop_id.clone(),
@@ -355,6 +398,30 @@ pub fn fxhash(s: &str) -> u32 {
 }
 
 /// adb over Wi-Fi or Tailscale ("ip:port" or an mDNS name), as opposed to USB.
+/// Shown when a paired phone's app comes back with a different id.
+pub const REINSTALLED: &str = "DroidDeck on this phone was reinstalled or its data cleared. Pair again.";
+
+/// A short kind for a link error, for the UI (WP2 1): reinstalled, pin_mismatch,
+/// refused, unreachable, timeout or other; empty when there is no error.
+pub fn error_kind(err: &str) -> &'static str {
+    let e = err.to_lowercase();
+    if err.is_empty() {
+        ""
+    } else if err == REINSTALLED {
+        "reinstalled"
+    } else if e.contains("pin") || e.contains("certificate") || e.contains("fingerprint") || e.contains("unknownissuer") || e.contains("bad certificate") {
+        "pin_mismatch"
+    } else if e.contains("refused") {
+        "refused"
+    } else if e.contains("timed out") || e.contains("timeout") || e.contains("would block") {
+        "timeout"
+    } else if e.contains("unreachable") || e.contains("no route") || e.contains("no address") || e.contains("not found") {
+        "unreachable"
+    } else {
+        "other"
+    }
+}
+
 pub fn is_network_serial(serial: &str) -> bool {
     serial.contains(':') || serial.contains("._adb-tls-connect.")
 }

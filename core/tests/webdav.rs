@@ -64,6 +64,9 @@ fn webdav_finder_flow() {
     let (c, head, _) = req(port, "OPTIONS", "/", &[], b"");
     assert_eq!(c, 200);
     assert!(head.contains("DAV: 1, 2"));
+    // C5: browsers (Origin) are refused.
+    let (c, _, _) = req(port, "PROPFIND", "/", &[("Depth", "0"), ("Origin", "http://evil.example")], b"");
+    assert_eq!(c, 403);
 
     let (c, _, body) = req(port, "PROPFIND", "/", &[("Depth", "1")], b"");
     assert_eq!(c, 207);

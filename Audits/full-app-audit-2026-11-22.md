@@ -155,6 +155,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   `adb_ready(serial)` and the link otherwise. Details in WP1.
 
 **L2 · High · A reset phone identity is invisible on both sides**
+- **Partly fixed** (2026-12-04): the core spots a paired phone whose app comes back with another id ("reinstalled … Pair again", kept over the pin error it causes) and `LinkStatus.error_kind` classifies errors. Device-card display and Pair again on the desktops: see the Mac/Fedora rows.
 - Where: `LinkService.kt:190-193`; `core/src/link/manager.rs:236-243`; `mac/DroidDeck/Views/SettingsView.swift:48`.
 - Problem: see P2. A pin mismatch is retried for ever with 30 s backoff and shown nowhere the
   user looks.
@@ -192,6 +193,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   pairing is replaced.
 
 **L6 · Medium · Reconnect after wake does not test connections that look alive**
+- **Partly fixed** (2026-12-04): `kick()`/`reconnect()` pings every live link and closes it after 3 s without a pong. Network-change hooks: see the Mac/Fedora rows.
 - Where: `core/src/link/manager.rs:136-141`; `core/src/link/mod.rs:227-236`; `mac/DroidDeck/AppModel.swift:124`.
 - Problem: `kick()` only resets backoff on empty slots. A dead socket is noticed by the 35 s
   receive timeout or a failed ping write. Until then sends are queued and reported as sent,
@@ -202,6 +204,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   change on Fedora.
 
 **L7 · Medium · An old connection's close handler clears the slot of its replacement**
+- **Fixed** (2026-12-04): a closing connection clears the slot only when the slot has no live connection, and only then emits Disconnected.
 - Where: `core/src/link/manager.rs:288-298` with `:199-203`.
 - Problem: when the route changes (cable plugged in) the old connection is closed and a new one
   opened. The old I/O thread's `on_closed` sets `s.conn = None` for the device without checking
@@ -211,6 +214,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: give each connection an id and clear the slot only when the ids match.
 
 **L8 · Medium · The link manager works serially and polls adb for ever**
+- **Partly fixed** (2026-12-04): a phone without the companion id is asked once a minute, not every 2 s. Connecting per device on its own thread is not done.
 - Where: `core/src/link/manager.rs:147-166`, `:191-246`.
 - Problem: one tick connects to each pairing in turn, each candidate with a 5 s connect plus
   handshake plus Hello timeout, so one unreachable phone delays every other. For any adb device
@@ -219,6 +223,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: connect per device on its own thread; cache a negative result for 60 s.
 
 **L9 · Low · The desktop identity is regenerated on any read error**
+- **Fixed** (2026-12-04): a new identity only when both files are missing (otherwise an error); files written 0600 through a temp file and rename.
 - Where: `core/src/link/tls.rs:57-68`.
 - Problem: if either file fails to read for any reason, a new identity is written over both.
   Every phone pairing then goes stale. The key is written with default permissions and
@@ -227,12 +232,14 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   with mode 0600 and write through a temp file plus rename.
 
 **L10 · Low · No log survives a restart**
+- **Fixed** (2026-12-04): log also goes to `droiddeck.log` (0600, 2 MB plus `.log.1`); diagnostics include its last 800 lines.
 - Where: `core/src/ffi.rs:216-223`.
 - Problem: logs live in a ring buffer in memory. Yesterday's failures left no trace.
 - Fix: also append to `<data dir>/droiddeck.log`, capped at about 2 MB with one rotated copy.
   Include it in the diagnostics export.
 
 **L11 · Low · Pairing server details**
+- **Fixed** (2026-12-04): each pairing attempt on its own thread (at most 8, 5 s timeouts); `pair-qr.png` deleted on pairing, on stop and at start.
 - Where: `core/src/link/pairing.rs:136`, `:160-178`, `:200`; `core/src/ffi.rs:1577`.
 - Problem: one accept loop handles one connection at a time with a 15 s read timeout, so any
   LAN host can stall pairing by connecting and staying silent. `pair-qr.png`, which holds the
@@ -241,6 +248,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   PNG in `stop_pairing` and when pairing completes.
 
 **L12 · Low · 64 MiB frames are allocated up front on both sides**
+- **Fixed** (2026-12-04, desktop side): frames grow with the data that arrives instead of allocating the claimed length. The 64 MiB limit stays because contact exports with photos can be large.
 - Where: `core/src/link/mod.rs:31`, `:54`; `link/Store.kt:53`, `:58`.
 - Fix: 8 MiB for control frames (images up to 8 MB still fit).
 
@@ -292,6 +300,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   connection is aborted, and answer 416 for ranges that cannot be satisfied.
 
 **C4 · Medium · WebDAV paths accept `.` and `..`**
+- **Fixed** (2026-12-04): `resolve()` rejects empty, `.` and `..` segments (URL and Destination); tests.
 - Where: `core/src/webdav.rs:43-46`, `:62-71`.
 - Problem: paths are percent-decoded and joined without rejecting dot segments, in both the URL
   and the `Destination` header. A request can leave the volume and reach anything the shell
@@ -300,6 +309,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   normalised paths in the root checks; add tests.
 
 **C5 · Medium · The WebDAV server has no secret and does not check Host or Origin**
+- **Partly fixed** (2026-12-04): requests whose Host isn't loopback (with our port) and any request with Origin get 403 (test added). The random path prefix is not done: every href would need it.
 - Where: `core/src/webdav.rs:193`, `:263-325`.
 - Problem: it binds 127.0.0.1 on a random port, which keeps the LAN out. Any local process can
   use it, and a web page using DNS rebinding could reach it from a browser (NV).
@@ -319,6 +329,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   authenticates both sides.
 
 **C7 · Medium · Link-only and MTP devices vanish from the device list**
+- **Fixed** (2026-12-04): `link:`/`mtp:` rows survive `merge_entries` and the stream restart; test `synthetic_rows_survive_adb_changes`.
 - Where: `core/src/tracker.rs:169`, `:314`.
 - Problem: `merge_entries` drops every serial that is not in the adb list, including the
   synthetic `link:` and `mtp:` rows, and the track loop clears the whole map when the adb
@@ -337,12 +348,14 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   branches; make the test filesystem use real mtimes.
 
 **C9 · Medium · The sync trash folder is synced**
+- **Fixed** (2026-12-04): `.droiddeck-trash` is skipped; trash entries go under a per-run time-stamped folder; test.
 - Where: `core/src/sync.rs:139-141`, `:238-242`.
 - Problem: files moved to `.droiddeck-trash` are scanned as new local files and uploaded to the
   phone. A second trashed file with the same path overwrites the first.
 - Fix: skip `.droiddeck-trash` in `skip_name`; add a timestamp to trash entries.
 
 **C10 · Medium · More sync data-loss edges**
+- **Fixed** (2026-12-04): import copies only when the phone side changed (a desktop edit with no history is a reviewed conflict); a missing root after a sync is an error; an in-sync plan saves its snapshot; conflict copies are numbered; part files removed on failure and downloads keep the phone date; auto-sync errors are logged; a vanished route follows the phone id (`Inner::best`). Tests.
 - `core/src/sync.rs:81-87`: phone-to-desktop compares size only and needs no review, so a local
   edit of an imported file is overwritten. Copy only when the phone side changed against the
   snapshot.
@@ -380,12 +393,14 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: advance the marker only on success and retry with backoff while an error is set.
 
 **C15 · Medium · MTP deletes the old object before the new one exists**
+- **Fixed** (2026-12-04): `write_from` sends the new object first and deletes the old one after; `move_replace` checks the folder before deleting.
 - Where: `core/src/mtp.rs:442-447`, `:495`, `:517-520`.
 - Problem: `write_from` deletes the target before reading the source. `move_replace` deletes
   the destination and then calls a rename that refuses cross-folder moves.
 - Fix: send first, then delete the old object; check the parents match before deleting.
 
 **C16 · Medium · adb sockets have no timeouts and shutdown waits for them**
+- **Fixed** (2026-12-04): adb sockets get 30 s read/write timeouts (shell 10 min; streams none); `AdbServer::run` has a deadline (connect 20 s, others 15 min); `shutdown()` stops the adb server before joining threads.
 - Where: `core/src/adb/mod.rs:47-52`, `:125-166`; `core/src/tracker.rs:260-268`; `core/src/ffi.rs:966-970`; `core/src/adb/server.rs:148-153`; `core/src/webdav.rs:668-672`.
 - Problem: only `sync()` sets a read timeout. `shell`, `host_query`, `exec_stream` and the
   external `adb` and `mount_webdav` commands can block for ever. `shutdown()` joins threads
@@ -398,15 +413,15 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 | ID | Where | Problem | Fix |
 | --- | --- | --- | --- |
 | C17 | `core/src/files.rs:160` | Delete guard misses SD card roots and aliases (`/storage/XXXX-XXXX`, `/storage/self/primary`, `/mnt/sdcard`) | Refuse any `/storage/<one component>`, `/storage/emulated/<n>` and the known aliases |
-| C18 | `core/src/db.rs:160-165`, `:211-214`; `core/src/ffi.rs:1698` | Clipboard and notification history, pairings and `contacts-last.vcf` are plaintext, mode 0644 in a 0755 folder. Nothing reads the vcf. Clip images, `edit/` copies and `thumbs/` are never cleaned | Create the folder 0700 and files 0600; stop writing the vcf; delete clip images with their rows; clean `edit/` when a session ends; cap `thumbs/` |
+| C18 | `core/src/db.rs:160-165`, `:211-214`; `core/src/ffi.rs:1698` | Clipboard and notification history, pairings and `contacts-last.vcf` are plaintext, mode 0644 in a 0755 folder. Nothing reads the vcf. Clip images, `edit/` copies and `thumbs/` are never cleaned | Create the folder 0700 and files 0600; stop writing the vcf; delete clip images with their rows; clean `edit/` when a session ends; cap `thumbs/` **Mostly fixed (2026-12-04):** data folder 0700, database and log 0600, `contacts-last.vcf` no longer written and removed, `pair-qr.png` removed, `thumbs/` capped at 300 MB at start. Clip images are gone with D1 (text only). `edit/` is not cleaned (it can hold unsaved local changes). |
 | C19 | `core/src/adb/server.rs:93-96` | **Files deleted 2026-11-22; code part open.** An empty `adb-trace` file from 17 Nov is still in this Mac's data folder, so adb runs with `ADB_TRACE=all`. `$TMPDIR/adb.502.log` is 61 MB and growing and holds shell and clipboard traffic | Delete both (WP0); show the tracing state in Settings and diagnostics; use the configured data dir, not the default one |
-| C20 | `core/src/adb/mod.rs:255-257`, `:312-315`; `core/src/mirror.rs:487`; `core/src/photos.rs:88` | Buffers are sized from device-supplied lengths, up to 4 GiB | Cap names at 4096, sync data at 64 KiB, video packets at 16 MiB; skip thumbnails over 64 MB |
+| C20 | `core/src/adb/mod.rs:255-257`, `:312-315`; `core/src/mirror.rs:487`; `core/src/photos.rs:88` | Buffers are sized from device-supplied lengths, up to 4 GiB | Cap names at 4096, sync data at 64 KiB, video packets at 16 MiB; skip thumbnails over 64 MB **Fixed (2026-12-04):** names over 4096 bytes refused, video packets over 16 MiB end the stream, no thumbnail for images over 64 MB, link frames not pre-allocated. |
 | C21 | `core/src/mirror.rs:379-382`, `:413-418`, `:462-465`, `:497-502` | The video thread keeps the session alive after the UI drops it; `stop()` can block on a stalled write; the handshake has no timeout; over the link, touch and key calls return `Ok` and do nothing since the Accessibility service was removed | Give the thread a `Weak`; add a write timeout and a separate shutdown handle; return `Unsupported` for link input **Input part fixed (2026-12-04, WP11): no input API left; thread, stop and handshake timeout still open (WP5)** |
 | C22 | `core/src/tracker.rs:226-244`, `:368-369` | Device-list callbacks run outside the lock from several threads and can arrive out of order | Serialise emits or add a generation counter |
-| C23 | `core/src/webdav.rs:198-221` | `stop()` wakes one of six workers; the rest keep the socket and leak on each mount | Call `unblock()` once per worker or loop on `recv_timeout` |
-| C24 | `core/src/mtp.rs:376-381`; `core/src/device.rs:333`; `core/src/adb/server.rs:42-51`; `core/src/mirror.rs:35-42`; `core/src/webdav.rs:665`; `core/src/fusefs.rs:485`; `core/src/adb/mod.rs:174` | Predictable MTP temp file; one unquoted `df -k`; adb and scrcpy-server fall back to `vendor/` in any parent folder; the mount point is the phone's name (`..` or empty mounts over a parent, two phones with one name collide); `shell_ok` errors log the full command | Use `tempfile`; quote; debug-only fallbacks; sanitise and de-duplicate mount names; trim commands in errors |
+| C23 | `core/src/webdav.rs:198-221` | `stop()` wakes one of six workers; the rest keep the socket and leak on each mount | Call `unblock()` once per worker or loop on `recv_timeout` **Fixed (2026-12-04):** `stop()` unblocks every worker. |
+| C24 | `core/src/mtp.rs:376-381`; `core/src/device.rs:333`; `core/src/adb/server.rs:42-51`; `core/src/mirror.rs:35-42`; `core/src/webdav.rs:665`; `core/src/fusefs.rs:485`; `core/src/adb/mod.rs:174` | Predictable MTP temp file; one unquoted `df -k`; adb and scrcpy-server fall back to `vendor/` in any parent folder; the mount point is the phone's name (`..` or empty mounts over a parent, two phones with one name collide); `shell_ok` errors log the full command | Use `tempfile`; quote; debug-only fallbacks; sanitise and de-duplicate mount names; trim commands in errors **Partly fixed (2026-12-04):** MTP temp file is an unnamed `tempfile`. The rest is open. |
 | C25 | see list | Smaller correctness items | see list |
-| C26 | `core/src/fusefs.rs:331`; `core/src/webdav.rs:198`, `:546` | FUSE `open()` downloads the whole file while the mount waits; six WebDAV workers; each range request re-reads from byte 0; mounts stay after the device leaves | Download in the background; raise the worker count; cache the open file; unmount on disconnect |
+| C26 | `core/src/fusefs.rs:331`; `core/src/webdav.rs:198`, `:546` | FUSE `open()` downloads the whole file while the mount waits; six WebDAV workers; each range request re-reads from byte 0; mounts stay after the device leaves | Download in the background; raise the worker count; cache the open file; unmount on disconnect **Partly fixed (2026-12-04):** 12 WebDAV workers. The rest is open. |
 | C27 | `core/tests/` | No tests for: sync protocol against a fake server, WebDAV traversal and move/copy edges, truncated PUT and failing GET, `merge_entries` with synthetic rows, sync with real mtimes, transfer cancel, `fusefs.rs` (none at all), `mtp.rs` (layout only) | Add with each fix |
 
 C25 in full:
@@ -941,3 +956,4 @@ Releases: Mac build, APK, Fedora RPM.
 | 2026-12-04 | Claude (fix session) | WP11: A19, F11, M26, C21 (input part), D4 | Removed every input path: scrcpy always `control=false` (no control socket, `msg` encoders, touch/scroll/key/press/text/paste/display power/rotate/notification panel exports); `InputEvent` and `PhoneCommand.LOCK` removed from the proto (tags reserved); "Phone apps in their own windows" removed on Mac and Fedora with `launchable_apps` / `open_app` (D4 says all remote control goes, and an app window you can't touch is useless); Mac and Fedora mirror windows lose mouse, scroll, keyboard and nav buttons; phone drops `SYSTEM_ALERT_WINDOW` and its Setup row, links and Wi-Fi mirror consent always use a notification; USB pairing now resets the overlay app-op to `default` instead of granting it; docs updated. | `cargo test -p droiddeck-core --locked`; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; grep finds no `InputEvent`, `control=true`, `SYSTEM_ALERT_WINDOW allow` | Remove remote control: mirroring is view only | Mirroring not yet re-tried on the phone; Hardus to confirm the banking app; `appops get za.co.hbit.droiddeck SYSTEM_ALERT_WINDOW` shows `default` after the next USB pairing. |
 | 2026-12-04 | Claude (fix session, 2026-12-03 audit P2) | L1, L3, L4, L13, M3, M4, M6, M9, A13, F1, F2; WP1 items 1–4, 6–11 | See the 2026-12-03 audit's Fix notes (P2). | `cargo test -p droiddeck-core --locked`; Mac and APK builds; Fedora `cargo check` in fedora-builder:45 | Clipboard sync that just works: text only, one push per phone, helper supervisor, GNOME extension | Real-phone checks of WP1's done-list; F1 on the laptop by Hardus. |
 | 2026-12-04 | Claude (fix session, P4 of the 2026-12-03 fix list) | C1, C2, C3, C11, C12, C13, C14 | **C1:** `files::is_protected_root` / `is_same_or_ancestor` / `check_move` used by adb rename, move_replace, copy, delete, `MemFs`, WebDAV MOVE/COPY (403) and the phone's `FileOps`; `move_replace` never `rm -rf`s first (file over file: `mv -f`; otherwise move aside, move, then remove); case-only renames go through a temporary name. **C2:** adb uploads go to `.<name>.droiddeck-part`, byte count checked, then `mv -f`; part removed on error; new files the queue knows are new are written directly and removed on failure; the phone's bulk write replaces with an atomic move instead of delete + rename. **C3:** the WebDAV GET channel carries data / end / error, a failed or short phone read cuts the connection; 416 for unsatisfiable ranges. **C11:** FUSE streams the save from the cache file and clears `dirty` only after the upload worked. **C12:** FUSE `rmdir` uses a real `rmdir` (ENOTEMPTY). **C13:** pulls never overwrite: conflict policy, default Keep both. **C14:** edit in place advances its marker only after a successful save and retries with 2–60 s backoff. | `cargo test -p droiddeck-core --locked` (new: `move_guards`, `push_conflict_policies`, `pull_keeps_both_and_dates`, `retry_continues_where_it_stopped`, `junk_is_skipped`, WebDAV `short_reads_are_errors`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. On the S25 over Wi-Fi adb with `droiddeck-cli` (old build = commit 77d2d4f): push 1,000 × 100 KB 67.9 s → 13.8 s, pull 77.2 s → 8.8 s (one 100 MB file: 9.6 s); all 1,000 files arrived, checksums match, phone dates kept on pull, no part files left. | Safe, fast copying: conflict prompt, resume, dates, pipelined adb transfers | C4–C10, C15–C17 and the rest of WP3 are still open. |
+| 2026-12-04 | Claude (fix session, old work packages) | C4, C7, C9, C10, C15, C16, C20, C23, L7, L9, L10, L11, L12; C5, C18, C24, C26, L2, L6, L8 partly | Core part of WP2, WP3 leftovers, WP4 and WP5: WebDAV dot segments and Host/Origin checks, 12 workers, all woken on stop; synthetic device rows kept; sync trash skipped and time-stamped, import keeps desktop edits, missing roots are errors, in-sync snapshot saved, numbered conflict copies, part cleanup, phone dates, auto-sync errors logged, pairs follow the phone id; MTP send-before-delete and unnamed temp file; adb timeouts and command deadlines, adb stopped before joins; device lengths capped; private data folder and leftovers removed, thumbs capped; link ping on reconnect, slot guarded against stale close handlers, negative device-id cache, reinstall detection and `error_kind`; identity never silently regenerated; `droiddeck.log`; pairing attempts in parallel and QR removed. | `cargo test -p droiddeck-core --locked` (71 unit, 4 + 6 + 1 integration, new tests for C4, C5, C7, C9/C10); Mac build and Fedora check after the merge; RPM via `scripts/release-linux.sh`. Not tried on the phone. | Core: WebDAV, sync, MTP, adb timeouts, link robustness, private data folder, log file | C5 path prefix, C6 serial check, C19, C22, C24 rest, C25, C26 rest, C27 (fusefs/mtp tests), L5, L8 threads, L14. |

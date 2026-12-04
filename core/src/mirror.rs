@@ -291,6 +291,10 @@ impl MirrorSession {
                     sink.on_session(width, height);
                 }
                 StreamHeader::Packet { pts, config, key_frame, size } => {
+                    // C20: no H.264 packet is this big; a bad length would allocate GBs.
+                    if size > 16 * 1024 * 1024 {
+                        return format!("stream ended: packet of {size} bytes");
+                    }
                     let mut data = vec![0u8; size as usize];
                     if let Err(e) = video.read_exact(&mut data) {
                         return format!("stream ended: {e}");

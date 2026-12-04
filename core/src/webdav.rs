@@ -64,6 +64,10 @@ pub fn resolve(volumes: &[StorageVolume], dav_path: &str) -> Option<Target> {
     if p.is_empty() {
         return Some(Target::Root);
     }
+    // C4: no empty, `.` or `..` segments (they could leave the volume).
+    if p.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+        return None;
+    }
     let (first, rest) = p.split_once('/').unwrap_or((p, ""));
     let v = volumes.iter().find(|v| v.label == first)?;
     let phone = if rest.is_empty() { v.path.clone() } else { format!("{}/{}", v.path, rest) };
@@ -185,7 +189,11 @@ struct Ctx {
     provider: Arc<dyn FsProvider>,
     junk: Mutex<HashMap<String, Vec<u8>>>,
     name: String,
+    port: u16,
 }
+
+/// Worker threads; Finder opens several connections at once (C26 raised it from 6).
+const WORKERS: usize = 12;
 
 impl WebDavServer {
     /// Start on 127.0.0.1:`port` (0 = any free port).
@@ -194,8 +202,8 @@ impl WebDavServer {
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(port);
         let server = Arc::new(server);
         let stop = Arc::new(AtomicBool::new(false));
-        let ctx = Arc::new(Ctx { provider, junk: Mutex::new(HashMap::new()), name: name.to_string() });
-        for i in 0..6 {
+        let ctx = Arc::new(Ctx { provider, junk: Mutex::new(HashMap::new()), name: name.to_string(), port });
+        for i in 0..WORKERS {
             let srv = Arc::clone(&server);
             let ctx = Arc::clone(&ctx);
             let stop = Arc::clone(&stop);
@@ -217,7 +225,10 @@ impl WebDavServer {
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        self.server.unblock();
+        // C23: `unblock` wakes one waiting worker; there are WORKERS of them.
+        for _ in 0..WORKERS {
+            self.server.unblock();
+        }
     }
 }
 
@@ -260,7 +271,28 @@ fn status_for(e: &CoreError) -> u16 {
     }
 }
 
+/// C5: only this machine's WebDAV client may talk to us: the Host must be our
+/// loopback address and port (no DNS rebinding), and browsers (which send
+/// Origin) are refused.
+fn allowed(ctx: &Ctx, req: &Request) -> bool {
+    if req_header(req, "Origin").is_some() {
+        return false;
+    }
+    match req_header(req, "Host") {
+        Some(h) => {
+            let h = h.to_ascii_lowercase();
+            let host = h.strip_suffix(&format!(":{}", ctx.port)).unwrap_or(&h);
+            host == "127.0.0.1" || host == "localhost" || host == "[::1]"
+        }
+        None => true, // HTTP/1.0 clients
+    }
+}
+
 fn handle(ctx: &Ctx, req: Request) {
+    if !allowed(ctx, &req) {
+        log::warn!("webdav: refused a request for Host {:?}", req_header(&req, "Host"));
+        return respond_status(req, 403);
+    }
     let method = req.method().as_str().to_ascii_uppercase();
     let path = decode_path(req.url());
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| route(ctx, req, &method, &path)));
@@ -791,6 +823,10 @@ mod tests {
         assert_eq!(resolve(&v, "/Internal storage/DCIM/a b.jpg"), Some(Target::Phone("Internal storage".into(), "/storage/emulated/0/DCIM/a b.jpg".into())));
         assert_eq!(resolve(&v, "/Internal storage/"), Some(Target::Phone("Internal storage".into(), "/storage/emulated/0".into())));
         assert_eq!(resolve(&v, "/Nope/x"), None);
+        assert_eq!(resolve(&v, "/Internal storage/DCIM/.."), None);
+        assert_eq!(resolve(&v, "/Internal storage/../../data"), None);
+        assert_eq!(resolve(&v, "/Internal storage/./x"), None);
+        assert_eq!(resolve(&v, "/Internal storage//x"), None);
     }
 
     #[test]

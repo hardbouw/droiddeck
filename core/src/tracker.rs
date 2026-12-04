@@ -163,12 +163,18 @@ pub struct DeviceTracker {
 
 /// Merge a fresh `devices -l` list into the current map. Returns true on change.
 /// Kept as a free function so it's unit-testable without a server.
+/// Rows added by the link (`link:<id>`) or MTP (`mtp:<bus>:<dev>`) layer.
+fn is_synthetic(serial: &str) -> bool {
+    serial.starts_with("link:") || serial.starts_with("mtp:")
+}
+
 pub fn merge_entries(current: &mut BTreeMap<String, DeviceInfo>, entries: &[DeviceEntry]) -> (bool, Vec<String>) {
     let mut changed = false;
     let mut need_enrich = Vec::new();
     let seen: std::collections::BTreeSet<&str> = entries.iter().map(|e| e.serial.as_str()).collect();
     let before = current.len();
-    current.retain(|k, _| seen.contains(k.as_str()));
+    // C7: rows the link or MTP layer added aren't in adb's list; keep them.
+    current.retain(|k, _| seen.contains(k.as_str()) || is_synthetic(k));
     if current.len() != before {
         changed = true;
     }
@@ -313,7 +319,7 @@ impl DeviceTracker {
             // Stream dropped: server died. Clear list so UI doesn't show stale rows.
             {
                 let mut st = self.state.lock().unwrap();
-                st.devices.clear();
+                st.devices.retain(|k, _| is_synthetic(k));
                 st.enriched.clear();
             }
             self.emit();
@@ -427,6 +433,18 @@ impl DeviceTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synthetic_rows_survive_adb_changes() {
+        let mut cur = BTreeMap::new();
+        let link = DeviceEntry { serial: "link:abc".into(), state: DeviceState::Device, transport: Transport::Link, model: None, product: None, device: None, usb: None, transport_id: None };
+        cur.insert("link:abc".to_string(), DeviceInfo::from_entry(&link));
+        let usb = DeviceEntry { serial: "R5C".into(), state: DeviceState::Device, transport: Transport::Usb, model: None, product: None, device: None, usb: None, transport_id: None };
+        merge_entries(&mut cur, &[usb]);
+        merge_entries(&mut cur, &[]);
+        assert!(cur.contains_key("link:abc"));
+        assert!(!cur.contains_key("R5C"));
+    }
 
     #[test]
     fn routes_prefer_usb() {
