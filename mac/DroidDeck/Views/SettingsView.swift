@@ -70,7 +70,7 @@ struct SettingsView: View {
                         Circle().fill(p.connected ? .green : .gray).frame(width: 8)
                         VStack(alignment: .leading) {
                             Text(p.name)
-                            Text("\(p.connected ? (p.viaUsb ? "USB" : "Wi-Fi") + " · " + p.address : (p.lastError.isEmpty ? "not connected" : p.lastError)) · cert \(p.fingerprint)")
+                            Text("\(p.connected ? p.route : (p.lastError.isEmpty ? "not connected" : p.lastError)) · cert \(p.fingerprint)\(p.appVersion.isEmpty ? "" : " · app \(p.appVersion)")")
                                 .font(.caption).foregroundStyle(.secondary)
                             if !p.permissions.isEmpty {
                                 Text("Phone allows: \(p.permissions.joined(separator: ", "))").font(.caption2).foregroundStyle(.secondary)
@@ -87,7 +87,7 @@ struct SettingsView: View {
                 Toggle("Switch to Wi-Fi automatically when USB is unplugged", isOn: Binding(
                     get: { model.core?.getSetting(key: "wifi_fallback") != "0" },
                     set: { try? model.core?.setSetting(key: "wifi_fallback", value: $0 ? "1" : "0") }))
-                Text("While the phone is on USB, DroidDeck turns on adb over Wi-Fi (port 5555) and remembers its Wi-Fi and Tailscale addresses. Unplugging then continues over Wi-Fi; plugging back in switches to USB. This lasts until the phone restarts; plug it in once after a restart.")
+                Text("While the phone is on USB, DroidDeck turns on adb over Wi-Fi (port 5555) and remembers its Wi-Fi and Tailscale addresses. Unplugging then continues over Wi-Fi; plugging back in switches to USB. This lasts until the phone restarts; plug it in once after a restart. Turning this off disconnects those Wi-Fi routes, but the phone keeps port 5555 open until it restarts.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     TextField("host:port", text: $wifiHost)

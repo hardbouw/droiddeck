@@ -97,7 +97,7 @@ object SelfUpdate {
         val mine = pm.getPackageInfo(ctx.packageName, flags)
         fun certs(p: PackageInfo): Set<String> = p.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet() ?: emptySet()
         if (certs(info).isEmpty() || certs(info) != certs(mine)) {
-            throw IllegalStateException("APK is signed with a different key (debug vs release?). Uninstall DroidDeck first, or send a matching build.")
+            throw IllegalStateException("APK is signed with a different key (debug vs release?). Send a build signed with the same key; don't uninstall DroidDeck, that removes every pairing.")
         }
         if (info.longVersionCode < mine.longVersionCode) {
             throw IllegalStateException("APK is older (version code ${info.longVersionCode}) than the installed app (${mine.longVersionCode})")

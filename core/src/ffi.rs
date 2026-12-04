@@ -52,6 +52,9 @@ pub struct LinkStatus {
     pub fingerprint: String,
     pub connected: bool,
     pub via_usb: bool,
+    /// How the link runs, e.g. "USB", "Wi-Fi adb 192.168.0.27", "Tailscale adb 100.x",
+    /// "Wi-Fi 192.168.0.27" (direct), "Tailscale 100.x" (direct). Empty when down.
+    pub route: String,
     pub address: String,
     pub adb_serial: String,
     pub last_error: String,
@@ -230,11 +233,15 @@ pub(crate) struct Inner {
     best_route: Mutex<HashMap<String, String>>,
     /// Sync pairs being planned or applied right now (SY1).
     sync_busy: Mutex<HashSet<i64>>,
+    /// device id → the serial its link Connected event used (DV10).
+    link_serials: Mutex<HashMap<String, String>>,
     started: AtomicBool,
     stopping: Arc<AtomicBool>,
     identity: tls::Identity,
     desktop_id: String,
 }
+
+const NO_CONTACTS: &str = "DroidDeck on the phone may not read contacts. Allow Contacts in its permissions.";
 
 struct SyncGuard<'a>(&'a Inner, i64);
 
@@ -537,20 +544,27 @@ impl Inner {
                     continue;
                 }
                 next.insert(phone_id.clone(), Instant::now() + Duration::from_secs(10));
-                // LAN addresses first, then Tailscale (100.64.0.0/10).
-                let mut ips: Vec<&str> = addrs.split(',').filter(|s| !s.is_empty()).collect();
-                ips.sort_by_key(|ip| is_tailscale(ip));
-                for ip in ips {
-                    let Ok(addr) = format!("{ip}:5555").parse::<std::net::SocketAddr>() else { continue };
-                    if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
-                        if phone::connect_wireless(&self.srv(), &addr.to_string()).is_ok() {
-                            log::info!("switched {phone_id} to Wi-Fi ({addr})");
-                            break;
-                        }
-                    }
+                if let Some(addr) = self.probe_wifi(&addrs) {
+                    log::info!("switched {phone_id} to Wi-Fi ({addr})");
                 }
             }
         }
+    }
+
+    /// Connects Wi-Fi adb to the first known address that answers: LAN addresses
+    /// first, then Tailscale (100.64.0.0/10). Returns adb's answer.
+    fn probe_wifi(&self, addrs: &str) -> Option<String> {
+        let mut ips: Vec<&str> = addrs.split(',').filter(|s| !s.is_empty()).collect();
+        ips.sort_by_key(|ip| is_tailscale(ip));
+        for ip in ips {
+            let Ok(addr) = format!("{ip}:5555").parse::<std::net::SocketAddr>() else { continue };
+            if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1500)).is_ok() {
+                if let Ok(r) = phone::connect_wireless(&self.srv(), &addr.to_string()) {
+                    return Some(r);
+                }
+            }
+        }
+        None
     }
 
     /// A copy on a phone. `manual` (the phone's Send button, or the answer to a
@@ -688,7 +702,9 @@ impl Inner {
                         t.update(&serial, |d| d.link_connected = true);
                     }
                 }
-                self.listener.link_changed(serial, true, if via_usb { "USB".into() } else { "Wi-Fi".into() });
+                self.link_serials.lock().unwrap().insert(device_id.clone(), serial.clone());
+                let route = if via_usb { link_route(true, "", Some(serial.clone())) } else { "Wi-Fi".into() };
+                self.listener.link_changed(serial, true, route);
             }
             LinkEvent::Disconnected { device_id, reason } => {
                 let synthetic = format!("link:{device_id}");
@@ -700,7 +716,8 @@ impl Inner {
                         }
                     }
                 }
-                self.listener.link_changed(synthetic, false, reason);
+                let serial = self.link_serials.lock().unwrap().remove(&device_id).unwrap_or(synthetic);
+                self.listener.link_changed(serial, false, reason);
             }
             LinkEvent::Message { device_id, env } => self.on_link_message(&device_id, env),
         }
@@ -785,6 +802,17 @@ impl Inner {
             }
         }
         self.link_send(serial, Body::Clipboard(pb::ClipboardUpdate { text: text.to_string(), image_png: vec![], ts: db::now_ms() }))
+    }
+
+    /// The phone's best adb route, or a clear error when only the companion link
+    /// is up (AP3: install, uninstall, backup and open need adb).
+    fn adb_serial_for_apps(&self, serial: &str) -> std::result::Result<String, CoreError> {
+        let s = self.best(serial);
+        if self.adb_ready(&s) {
+            Ok(s)
+        } else {
+            Err(CoreError::unsupported("This needs USB or wireless debugging (adb); the Wi-Fi link alone can't install, uninstall, back up or open apps"))
+        }
     }
 
     /// Marks a sync pair busy until the guard is dropped; `None` if it already is.
@@ -896,6 +924,7 @@ impl DroidDeck {
             known_devices: Mutex::new(HashMap::new()),
             best_route: Mutex::new(HashMap::new()),
             sync_busy: Mutex::new(HashSet::new()),
+            link_serials: Mutex::new(HashMap::new()),
             started: AtomicBool::new(false),
             stopping: Arc::new(AtomicBool::new(false)),
             identity,
@@ -1030,7 +1059,7 @@ impl DroidDeck {
     }
 
     pub fn version(&self) -> String {
-        env!("CARGO_PKG_VERSION").to_string()
+        build_version()
     }
 
     pub fn data_dir(&self) -> String {
@@ -1646,7 +1675,7 @@ impl DroidDeck {
     // ---------- apps ----------
 
     pub fn install_apk(&self, serial: String, apk_path: String) -> std::result::Result<String, CoreError> {
-        let serial = self.inner.best(&serial);
+        let serial = self.inner.adb_serial_for_apps(&serial)?;
         let server = self.inner.srv();
         let r = apps::install(&server, &serial, Path::new(&apk_path));
         let _ = self.inner.db.log_transfer(&TransferLogEntry {
@@ -1700,12 +1729,12 @@ impl DroidDeck {
         if package == crate::link::manager::COMPANION_PACKAGE {
             return Err(CoreError::unsupported("DroidDeck can't uninstall its own phone app: that would delete the phone's key and every pairing"));
         }
-        let serial = self.inner.best(&serial);
+        let serial = self.inner.adb_serial_for_apps(&serial)?;
         apps::uninstall(&self.inner.adb, &serial, &package)
     }
 
     pub fn backup_app(&self, serial: String, package: String, dest_dir: String) -> std::result::Result<String, CoreError> {
-        let serial = self.inner.best(&serial);
+        let serial = self.inner.adb_serial_for_apps(&serial)?;
         Ok(apps::backup(&self.inner.adb, &serial, &package, Path::new(&dest_dir))?.to_string_lossy().into_owned())
     }
 
@@ -1738,6 +1767,7 @@ impl DroidDeck {
     }
 
     pub fn launch_app(&self, serial: String, package: String) -> std::result::Result<(), CoreError> {
+        let serial = self.inner.adb_serial_for_apps(&serial)?;
         apps::launch(&self.inner.adb, &serial, &package)
     }
 
@@ -1835,6 +1865,17 @@ impl DroidDeck {
                 out.push(r);
             }
         }
+        // DV6: the addresses learnt over USB, as the background loop uses them.
+        let present: Vec<String> = self.devices().into_iter().filter(|d| d.state == DeviceState::Device && d.transport != Transport::Link).map(|d| d.phone_id).collect();
+        for (key, addrs) in self.inner.db.settings_with_prefix("wifi_addrs.") {
+            if present.iter().any(|p| key.ends_with(p.as_str()) && !p.is_empty()) {
+                continue;
+            }
+            if let Some(r) = self.inner.probe_wifi(&addrs) {
+                out.push(r);
+            }
+        }
+        out.dedup();
         out
     }
 
@@ -1920,6 +1961,7 @@ impl DroidDeck {
                     fingerprint: tls::short_fingerprint(&p.fingerprint),
                     connected: conn.is_some(),
                     via_usb: conn.as_ref().map(|c| c.via_usb).unwrap_or(false),
+                    route: conn.as_ref().map(|c| link_route(c.via_usb, &c.addr.ip().to_string(), l.as_ref().and_then(|l| l.tunnel_serial(&p.device_id)))).unwrap_or_default(),
                     address: conn.as_ref().map(|c| c.addr.to_string()).unwrap_or_else(|| format!("{}:{}", p.last_host, p.last_port)),
                     adb_serial: p.adb_serial.clone(),
                     last_error: l.as_ref().map(|l| l.last_error(&p.device_id)).unwrap_or_default(),
@@ -1946,6 +1988,7 @@ impl DroidDeck {
     pub fn contacts(&self, serial: String) -> std::result::Result<Vec<ContactInfo>, CoreError> {
         let r = self.inner.link_request(&serial, Body::ContactsRequest(pb::ContactsRequest {}), Duration::from_secs(60))?;
         match r.body {
+            Some(Body::ContactsReply(c)) if c.no_permission => Err(CoreError::link(NO_CONTACTS)),
             Some(Body::ContactsReply(c)) => {
                 let _ = std::fs::write(self.inner.data_dir.join("contacts-last.vcf"), &c.vcard);
                 Ok(c.contacts.into_iter().map(|c| ContactInfo { name: c.name, phones: c.phones, emails: c.emails, organization: c.organization }).collect())
@@ -1954,10 +1997,11 @@ impl DroidDeck {
         }
     }
 
-    /// Export the phone's contacts as a .vcf file.
+    /// Export the phone's contacts as a .vcf file (Android's own vCard export).
     pub fn export_contacts(&self, serial: String, dest_path: String) -> std::result::Result<u32, CoreError> {
         let r = self.inner.link_request(&serial, Body::ContactsRequest(pb::ContactsRequest {}), Duration::from_secs(60))?;
         match r.body {
+            Some(Body::ContactsReply(c)) if c.no_permission => Err(CoreError::link(NO_CONTACTS)),
             Some(Body::ContactsReply(c)) => {
                 std::fs::write(&dest_path, c.vcard.as_bytes())?;
                 Ok(c.contacts.len() as u32)
@@ -2021,7 +2065,7 @@ impl DroidDeck {
         if let Some(l) = self.inner.link() {
             if let Some(c) = l.conn_for_serial(&best) {
                 let id = l.device_id_for_serial(&best).unwrap_or_else(|| c.hello.device_id.clone());
-                let detail = if c.via_usb { "through adb (USB/Wi-Fi tunnel)".to_string() } else { format!("direct to {}", c.addr.ip()) };
+                let detail = link_route(c.via_usb, &c.addr.ip().to_string(), l.tunnel_serial(&id));
                 out.push(SpeedRoute { id: format!("link:{id}"), kind: "Companion link".into(), detail });
             }
         }
@@ -2167,7 +2211,18 @@ impl DroidDeck {
         if key == "language" {
             crate::i18n::set_lang(if value == "af" { crate::i18n::Lang::Af } else { crate::i18n::Lang::En });
         }
-        self.inner.db.set_setting(&key, &value)
+        self.inner.db.set_setting(&key, &value)?;
+        if key == "wifi_fallback" && value == "0" {
+            // DV18: drop the Wi-Fi adb routes DroidDeck opened to the addresses it learnt.
+            let known: Vec<String> = self.inner.db.settings_with_prefix("wifi_addrs.").into_iter().flat_map(|(_, a)| a.split(',').map(str::to_string).collect::<Vec<_>>()).collect();
+            for d in self.devices() {
+                let host = d.serial.rsplit_once(':').map(|(h, _)| h.to_string()).unwrap_or_default();
+                if d.serial.ends_with(":5555") && known.contains(&host) {
+                    let _ = self.inner.srv().run(&["disconnect", &d.serial]);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn tr(&self, key: String) -> String {
@@ -2181,7 +2236,7 @@ impl DroidDeck {
             r.push_str(&s);
             r.push('\n');
         };
-        line(&mut r, format!("DroidDeck diagnostics — core {}", env!("CARGO_PKG_VERSION")));
+        line(&mut r, format!("DroidDeck diagnostics — core {} on {}", build_version(), std::env::consts::OS));
         line(&mut r, format!("Generated: {} (unix)", db::now()));
         line(&mut r, format!("OS: {} {}", std::env::consts::OS, std::env::consts::ARCH));
         line(&mut r, format!("Data dir: {}", i.data_dir.display()));
@@ -2212,7 +2267,14 @@ impl DroidDeck {
         line(&mut r, String::new());
         line(&mut r, "Companion links:".into());
         for s in self.link_status() {
-            line(&mut r, format!("  {} ({}) cert {} connected={} usb={} addr={} serial={} err={} perms={}", s.name, s.device_id, s.fingerprint, s.connected, s.via_usb, s.address, s.adb_serial, s.last_error, s.permissions.join(",")));
+            line(&mut r, format!("  {} ({}) cert {} connected={} usb={} route={} addr={} serial={} app={} err={} perms={}", s.name, s.device_id, s.fingerprint, s.connected, s.via_usb, s.route, s.address, s.adb_serial, s.app_version, s.last_error, s.permissions.join(",")));
+        }
+        line(&mut r, format!("Wi-Fi fallback: {}", i.setting_bool("wifi_fallback", true)));
+        for (key, addrs) in i.db.settings_with_prefix("wifi_addrs.") {
+            line(&mut r, format!("  {key}: {addrs}"));
+        }
+        for (hidden, best) in i.best_route.lock().unwrap().iter() {
+            line(&mut r, format!("  standby route {hidden} → {best}"));
         }
         if let Some(l) = i.link() {
             for f in l.discovered() {
@@ -2260,6 +2322,25 @@ fn sha2_short(s: &str) -> Vec<u8> {
 impl DroidDeck {
     pub fn new_native(data_dir: Option<String>, listener: Arc<dyn EventListener>) -> Result<Arc<Self>> {
         Self::new(data_dir, listener)
+    }
+}
+
+/// The version, with the RPM release when the build script passes it in (DV20).
+pub fn build_version() -> String {
+    option_env!("DROIDDECK_RELEASE").map(str::to_string).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+}
+
+/// A readable name for a link's route (DV2).
+fn link_route(tunnelled: bool, ip: &str, serial: Option<String>) -> String {
+    if !tunnelled {
+        return if is_tailscale(ip) { format!("Tailscale {ip}") } else { format!("Wi-Fi {ip}") };
+    }
+    match serial {
+        Some(s) if crate::link::manager::is_network_serial(&s) => {
+            let host = s.rsplit_once(':').map(|(h, _)| h.to_string()).unwrap_or(s.clone());
+            if is_tailscale(&host) { format!("Tailscale adb {host}") } else { format!("Wi-Fi adb {host}") }
+        }
+        _ => "USB".into(),
     }
 }
 

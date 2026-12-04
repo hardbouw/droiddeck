@@ -70,14 +70,30 @@ pub fn list_apps(adb: &AdbClient, serial: &str, include_system: bool) -> Result<
     Ok(apps)
 }
 
+/// Install an APK, or a folder of split APKs (as `backup` writes them) with
+/// `install-multiple` (AP4).
 pub fn install(server: &AdbServer, serial: &str, apk: &Path) -> Result<String> {
-    if !apk.is_file() {
-        return Err(CoreError::device(format!("{} is not a file", apk.display())));
-    }
-    let p = apk.to_string_lossy();
     // `--user current`: a plain `adb install` installs for every user on the phone,
     // which on Samsung includes the Dual Messenger profile and leaves a second copy.
-    let out = server.run(&["-s", serial, "install", "-r", "--user", "current", &p])?;
+    let out = if apk.is_dir() {
+        let mut parts: Vec<String> = std::fs::read_dir(apk)?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().map(|x| x.eq_ignore_ascii_case("apk")).unwrap_or(false))
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        if parts.is_empty() {
+            return Err(CoreError::device(format!("{} holds no APK files", apk.display())));
+        }
+        parts.sort();
+        let mut args = vec!["-s", serial, "install-multiple", "-r", "--user", "current"];
+        args.extend(parts.iter().map(String::as_str));
+        server.run(&args)?
+    } else if apk.is_file() {
+        server.run(&["-s", serial, "install", "-r", "--user", "current", &apk.to_string_lossy()])?
+    } else {
+        return Err(CoreError::device(format!("{} is not a file", apk.display())));
+    };
     if out.contains("Success") {
         Ok(out.trim().to_string())
     } else {

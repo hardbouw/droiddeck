@@ -22,6 +22,12 @@ pub const PHOTO_DIRS: &[(&str, &str)] = &[
     ("Screenshots", "/storage/emulated/0/DCIM/Screenshots"),
     ("Screenshots", "/storage/emulated/0/Pictures/Screenshots"),
     ("Screen recordings", "/storage/emulated/0/DCIM/Screen recordings"),
+    // PH10: other places photos and videos land.
+    ("Pictures", "/storage/emulated/0/Pictures"),
+    ("WhatsApp", "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images"),
+    ("WhatsApp", "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video"),
+    ("Download", "/storage/emulated/0/Download"),
+    ("Movies", "/storage/emulated/0/Movies"),
 ];
 
 pub fn is_image(name: &str) -> bool {
@@ -54,10 +60,21 @@ pub fn list_photos(fs: &dyn PhoneFs, extra_dirs: &[(String, String)]) -> Result<
     let mut out = Vec::new();
     let mut dirs: Vec<(String, String)> = PHOTO_DIRS.iter().map(|(a, p)| (a.to_string(), p.to_string())).collect();
     dirs.extend(extra_dirs.iter().cloned());
+    let mut read_any = false;
+    let mut last_err = None;
     for (album, dir) in dirs {
-        if let Ok(entries) = fs.list(&dir) {
-            out.extend(to_items(&album, &entries));
+        match fs.list(&dir) {
+            Ok(entries) => {
+                read_any = true;
+                out.extend(to_items(&album, &entries));
+            }
+            Err(e) => last_err = Some(e),
         }
+    }
+    // PH6: say why the gallery is empty instead of showing nothing.
+    if !read_any {
+        let why = last_err.map(|e| e.to_string()).unwrap_or_default();
+        return Err(crate::error::CoreError::device(format!("No photo folder could be read on this phone (DCIM/Camera and the others). {why}")));
     }
     out.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name)));
     out.dedup_by(|a, b| a.path == b.path);

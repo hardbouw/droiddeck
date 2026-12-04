@@ -32,6 +32,7 @@
 "label.descending" = "Descending";
 "action.select" = "Select";
 "action.select_all" = "Select all";
+"action.select_none" = "Select none";
 "label.selected" = "selected";
 "msg.conflict" = "Some items are already there";
 "action.replace" = "Replace";
@@ -61,6 +62,8 @@
 "action.clip_pull" = "Pull clipboard from phone";
 "action.open_files" = "Open phone in file manager";
 "action.install_apk" = "Install APK…";
+"action.install_apk_folder" = "Install split APK folder…";
+"label.apk_or_folder" = "Choose an APK, or a folder of split APKs saved by Backup";
 "action.mirror" = "Mirror screen";
 "action.pair" = "Pair companion app…";
 "action.refresh" = "Refresh";

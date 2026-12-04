@@ -27,13 +27,14 @@ if ! file -L "$pt/adb" 2>/dev/null | grep -q 'ELF 64-bit.*x86-64'; then
 fi
 scripts/fetch-scrcpy-server.sh
 
-echo "build-rpm: cargo build (release)"
-cargo build --release --locked -p droiddeck-gtk
-
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "bad workspace version '$version'"
 # The commit count, so newer builds upgrade; never guess one (a worktree's .git points outside /src).
 release=$(git rev-list --count HEAD 2>/dev/null) || die "no git history here; build from a clone or the main checkout"
+
+echo "build-rpm: cargo build (release $version-$release)"
+# Built into the app: About, --version and diagnostics show it (DV20).
+DROIDDECK_RELEASE="$version-$release" cargo build --release --locked -p droiddeck-gtk
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

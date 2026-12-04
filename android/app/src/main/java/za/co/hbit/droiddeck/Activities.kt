@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Perm(val title: Int, val desc: Int, val granted: Boolean, val action: (() -> Unit)?)
+/** [required] permissions count towards the red "needs attention" card; the others are optional features. */
+private data class Perm(val title: Int, val desc: Int, val granted: Boolean, val required: Boolean = true, val action: (() -> Unit)?)
 
 private enum class Screen { HOME, SETTINGS, PERMISSIONS, ABOUT }
 
@@ -130,8 +131,8 @@ private fun MainScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (screen) {
-                Screen.HOME -> HomeContent(tick, perms.count { !it.granted }, { tick++ }) { screen = Screen.PERMISSIONS }
-                Screen.SETTINGS -> SettingsContent(perms.count { !it.granted }) { screen = it }
+                Screen.HOME -> HomeContent(tick, perms.count { it.required && !it.granted }, { tick++ }) { screen = Screen.PERMISSIONS }
+                Screen.SETTINGS -> SettingsContent(perms.count { it.required && !it.granted }) { screen = it }
                 Screen.PERMISSIONS -> PermissionsContent(perms)
                 Screen.ABOUT -> AboutContent()
             }
@@ -143,7 +144,7 @@ private fun permissions(ctx: ComponentActivity, ask: (String) -> Unit): List<Per
     Perm(R.string.perm_files, R.string.perm_files_desc, Environment.isExternalStorageManager()) {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
     },
-    Perm(R.string.perm_contacts, R.string.perm_contacts_desc, granted(ctx, Manifest.permission.READ_CONTACTS)) {
+    Perm(R.string.perm_contacts, R.string.perm_contacts_desc, granted(ctx, Manifest.permission.READ_CONTACTS), required = false) {
         ask(Manifest.permission.READ_CONTACTS)
     },
     Perm(R.string.perm_post, R.string.perm_post_desc, granted(ctx, Manifest.permission.POST_NOTIFICATIONS)) {
@@ -153,7 +154,7 @@ private fun permissions(ctx: ComponentActivity, ask: (String) -> Unit): List<Per
         @Suppress("BatteryLife")
         ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
     },
-    Perm(R.string.perm_installs, R.string.perm_installs_desc, ctx.packageManager.canRequestPackageInstalls()) {
+    Perm(R.string.perm_installs, R.string.perm_installs_desc, ctx.packageManager.canRequestPackageInstalls(), required = false) {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
     },
 )
@@ -163,7 +164,24 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
     val ctx = LocalContext.current
     val app = ctx.applicationContext as DroidDeckApp
     val desktops = remember(tick) { app.store.desktops() }
-    val connected = remember(tick) { LinkService.connectedNames() }
+    // DV13: the link state changes while this screen is open.
+    var connected by remember(tick) { mutableStateOf(LinkService.connectedNames()) }
+    LaunchedEffect(tick) {
+        while (true) {
+            kotlinx.coroutines.delay(3000)
+            connected = LinkService.connectedNames()
+        }
+    }
+    var removing by remember { mutableStateOf<String?>(null) }
+    desktops.firstOrNull { it.id == removing }?.let { d ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(stringResource(R.string.remove_desktop_title, d.name)) },
+            text = { Text(stringResource(R.string.remove_desktop_body)) },
+            confirmButton = { TextButton(onClick = { app.store.removeDesktop(d.id); removing = null; changed() }) { Text(stringResource(R.string.remove)) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(android.R.string.cancel)) } },
+        )
+    }
     Text(
         if (connected.isEmpty()) stringResource(R.string.service_running) else stringResource(R.string.service_connected, connected.distinct().joinToString()),
         color = MaterialTheme.colorScheme.primary,
@@ -191,7 +209,7 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
                     Text(d.name, style = MaterialTheme.typography.titleSmall)
                     Text(Identity.shortFingerprint(d.fingerprint), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { app.store.removeDesktop(d.id); changed() }) { Text(stringResource(R.string.remove)) }
+                TextButton(onClick = { removing = d.id }) { Text(stringResource(R.string.remove)) }
             }
         }
     }

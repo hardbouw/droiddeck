@@ -18,7 +18,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.WindowManager
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
@@ -59,63 +58,103 @@ object ScreenMirror {
         val mpm = svc.getSystemService(MediaProjectionManager::class.java)
         val projection: MediaProjection = mpm.getMediaProjection(code, data) ?: return fail("Screen capture unavailable")
 
-        val bounds = svc.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val dm = svc.getSystemService(DisplayManager::class.java)
+        val screen = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
         val maxSize = if (open.size > 0) open.size.toInt() else 1600
-        val scale = minOf(1.0, maxSize.toDouble() / maxOf(bounds.width(), bounds.height()))
-        val w = ((bounds.width() * scale).toInt() / 8) * 8
-        val h = ((bounds.height() * scale).toInt() / 8) * 8
         val bitRate = if (open.mtime > 0) open.mtime.toInt() else 6_000_000
-
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
+        /** Encoder size for the current rotation (the natural size, swapped when sideways). */
+        fun size(): Pair<Int, Int> {
+            val mode = screen.mode
+            val sideways = screen.rotation == android.view.Surface.ROTATION_90 || screen.rotation == android.view.Surface.ROTATION_270
+            val nw = minOf(mode.physicalWidth, mode.physicalHeight)
+            val nh = maxOf(mode.physicalWidth, mode.physicalHeight)
+            val (bw, bh) = if (sideways) nh to nw else nw to nh
+            val scale = minOf(1.0, maxSize.toDouble() / maxOf(bw, bh))
+            return ((bw * scale).toInt() / 8) * 8 to ((bh * scale).toInt() / 8) * 8
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+
         var display: VirtualDisplay? = null
+        var codec: MediaCodec? = null
         val handler = Handler(Looper.getMainLooper())
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { runCatching { sock.close() } }
         }, handler)
+        // MI1: when the phone turns, the encoder is rebuilt at the new size and a new
+        // session header tells the desktop (Android allows one virtual display per
+        // projection, so that display is resized rather than recreated).
+        val rotated = java.util.concurrent.atomic.AtomicBoolean(false)
+        var current = size()
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) {}
+            override fun onDisplayRemoved(id: Int) {}
+            override fun onDisplayChanged(id: Int) {
+                if (id == android.view.Display.DEFAULT_DISPLAY && size() != current) rotated.set(true)
+            }
+        }
+        dm.registerDisplayListener(listener, handler)
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = codec.createInputSurface()
-            display = projection.createVirtualDisplay("DroidDeck", w, h, svc.resources.displayMetrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
-            codec.start()
             Frames.write(out, Envelope.newBuilder().setFileReply(FileReply.newBuilder().setOk(true)).build())
             out.writeInt(CODEC_H264)
-            out.writeInt((FLAG_SESSION ushr 32).toInt())
-            out.writeInt(w)
-            out.writeInt(h)
-            out.flush()
             val info = MediaCodec.BufferInfo()
             val buf = ByteArray(512 * 1024)
             while (!sock.isClosed) {
-                val idx = codec.dequeueOutputBuffer(info, 100_000)
-                if (idx < 0) continue
-                val bb: ByteBuffer = codec.getOutputBuffer(idx) ?: continue
-                val len = info.size
-                val bytes = if (len <= buf.size) buf else ByteArray(len)
-                bb.position(info.offset)
-                bb.get(bytes, 0, len)
-                val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                var pts = if (config) FLAG_CONFIG else info.presentationTimeUs
-                if (key && !config) pts = pts or FLAG_KEY
-                out.writeLong(pts)
-                out.writeInt(len)
-                out.write(bytes, 0, len)
+                current = size()
+                val (w, h) = current
+                rotated.set(false)
+                val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
+                }
+                val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                codec = enc
+                enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = enc.createInputSurface()
+                val d = display
+                if (d == null) {
+                    display = projection.createVirtualDisplay("DroidDeck", w, h, svc.resources.displayMetrics.densityDpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+                } else {
+                    d.resize(w, h, svc.resources.displayMetrics.densityDpi)
+                    d.surface = surface
+                }
+                enc.start()
+                out.writeInt((FLAG_SESSION ushr 32).toInt())
+                out.writeInt(w)
+                out.writeInt(h)
                 out.flush()
-                codec.releaseOutputBuffer(idx, false)
+                while (!sock.isClosed && !rotated.get()) {
+                    val idx = enc.dequeueOutputBuffer(info, 100_000)
+                    if (idx < 0) continue
+                    val bb: ByteBuffer = enc.getOutputBuffer(idx) ?: continue
+                    val len = info.size
+                    val bytes = if (len <= buf.size) buf else ByteArray(len)
+                    bb.position(info.offset)
+                    bb.get(bytes, 0, len)
+                    val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                    val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    var pts = if (config) FLAG_CONFIG else info.presentationTimeUs
+                    if (key && !config) pts = pts or FLAG_KEY
+                    out.writeLong(pts)
+                    out.writeInt(len)
+                    out.write(bytes, 0, len)
+                    out.flush()
+                    enc.releaseOutputBuffer(idx, false)
+                }
+                display?.surface = null
+                runCatching { enc.stop() }
+                runCatching { enc.release() }
+                runCatching { surface.release() }
+                codec = null
             }
         } catch (e: Exception) {
             Log.i(LinkService.TAG, "mirroring ended: $e")
         } finally {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
+            runCatching { dm.unregisterDisplayListener(listener) }
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
             runCatching { display?.release() }
             runCatching { projection.stop() }
             runCatching { sock.close() }

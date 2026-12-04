@@ -45,6 +45,8 @@ impl DeviceInfo {
         let hint = match e.state {
             DeviceState::Unauthorized => "Accept the USB debugging prompt on the phone".to_string(),
             DeviceState::NoPermissions => "No USB permission: check udev rules (see docs/BUILD.md)".to_string(),
+            // DV9: a hint that fits the route.
+            DeviceState::Offline if e.serial.contains(':') => "Wi-Fi connection lost: DroidDeck reconnects when the phone is reachable again".to_string(),
             DeviceState::Offline => "Device offline: unplug and plug in again".to_string(),
             DeviceState::Authorizing => "Waiting for authorisation…".to_string(),
             _ => String::new(),

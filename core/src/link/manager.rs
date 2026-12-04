@@ -124,6 +124,11 @@ impl LinkManager {
         self.slots.lock().unwrap().get(device_id).map(|s| s.last_error.clone()).unwrap_or_default()
     }
 
+    /// The adb serial a tunnelled link goes through (USB, Wi-Fi or Tailscale adb).
+    pub fn tunnel_serial(&self, device_id: &str) -> Option<String> {
+        self.slots.lock().unwrap().get(device_id).and_then(|s| s.route.clone())
+    }
+
     pub fn disconnect(&self, device_id: &str) {
         if let Some(s) = self.slots.lock().unwrap().remove(device_id) {
             if let Some(c) = s.conn {
@@ -226,6 +231,7 @@ impl LinkManager {
                         p2.last_port = conn.addr.port();
                         let _ = self.db.save_pairing(&p2);
                     }
+                    log::info!("link to {} up via {}", p.name, if via_usb { serial.clone().unwrap_or_default() } else { conn.addr.to_string() });
                     let mut slots = self.slots.lock().unwrap();
                     if let Some(s) = slots.get_mut(&p.device_id) {
                         s.route = if via_usb { serial.clone() } else { None };
@@ -239,6 +245,9 @@ impl LinkManager {
                 Err(e) => {
                     let mut slots = self.slots.lock().unwrap();
                     if let Some(s) = slots.get_mut(&p.device_id) {
+                        if s.last_error != e.to_string() {
+                            log::warn!("link to {} failed: {e}", p.name);
+                        }
                         s.last_error = e.to_string();
                         s.next_try = Instant::now() + s.backoff;
                         s.backoff = (s.backoff * 2).min(Duration::from_secs(30));
@@ -306,6 +315,7 @@ impl LinkManager {
                         s.last_error = reason.clone();
                     }
                 }
+                log::info!("link to {id2} dropped: {reason}");
                 (me2.on_event)(LinkEvent::Disconnected { device_id: id2.clone(), reason });
             });
             let hello = pb::Hello {

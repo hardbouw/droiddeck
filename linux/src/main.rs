@@ -540,7 +540,7 @@ fn main() -> glib::ExitCode {
             Ok(p) => p.display().to_string(),
             Err(e) => format!("not found ({e})"),
         };
-        println!("droiddeck {}", env!("CARGO_PKG_VERSION"));
+        println!("droiddeck {}", droiddeck_core::ffi::build_version());
         println!("adb: {}", found(droiddeck_core::adb::server::find_adb()));
         println!("scrcpy-server: {}", found(droiddeck_core::mirror::find_server()));
         return glib::ExitCode::SUCCESS;

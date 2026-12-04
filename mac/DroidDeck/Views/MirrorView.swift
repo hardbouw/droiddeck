@@ -58,21 +58,24 @@ struct MirrorView: View {
             HStack {
                 if isCamera {
                     Button { state.rotate() } label: { Image(systemName: "rotate.right") }.help("Rotate 90°")
-                    Button { state.takePhoto() } label: { Image(systemName: "camera") }.help("Take photo (saved to Pictures/DroidDeck)")
+                }
+                // MI4: screenshot and recording work for the screen as well as the camera.
+                Button { state.takePhoto() } label: { Image(systemName: "camera") }.help(isCamera ? "Take photo (saved to Pictures/DroidDeck)" : "Screenshot (saved to Pictures/DroidDeck)")
                     Button { state.toggleRecording() } label: {
                         Label(state.recording ? "Stop" : "Record", systemImage: state.recording ? "stop.circle.fill" : "record.circle")
                             .foregroundStyle(state.recording ? .red : .primary)
                     }
                     .help("Record video (saved to Movies/DroidDeck)")
+                if !isCamera {
+                    // MI2: the camera ignores quality, so the picker is only shown for the screen.
                     Divider().frame(height: 16)
+                    Picker("", selection: $quality) {
+                        ForEach([MirrorQuality.fast, .balanced, .sharp], id: \.self) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                    .help("Fast suits Wi-Fi and Tailscale; Sharp suits USB")
                 }
-                Picker("", selection: $quality) {
-                    ForEach([MirrorQuality.fast, .balanced, .sharp], id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 210)
-                .help("Fast suits Wi-Fi and Tailscale; Sharp suits USB")
-                .onChange(of: quality) { _, q in state.restart(core: model.core, target: current(), quality: q) }
                 Spacer()
                 Text(state.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -83,6 +86,7 @@ struct MirrorView: View {
         }
         .frame(minWidth: 320, minHeight: 500)
         .navigationTitle(title)
+        .onChange(of: quality) { _, q in state.restart(core: model.core, target: current(), quality: q) }
         .onAppear {
             route = model.core?.bestRoute(serial: target.serial) ?? target.serial
             phoneId = model.devices.first(where: { $0.serial == route || $0.otherRoutes.contains(target.serial) })?.phoneId ?? ""
@@ -138,6 +142,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     @Published var videoSize = CGSize(width: 1080, height: 2340)
     var session: MirrorSession?
     let layer = AVSampleBufferDisplayLayer()
+    private var filePrefix = "Phone camera"
     private var format: CMVideoFormatDescription?
     private let queue = DispatchQueue(label: "dd.mirror.decode")
 
@@ -148,6 +153,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
 
     func start(core: DroidDeck?, target: MirrorTarget, quality: MirrorQuality) {
         guard let core, session == nil else { return }
+        if case .camera = target.mode { filePrefix = "Phone camera" } else { filePrefix = "Phone screen" }
         let serial = target.serial
         if serial.hasPrefix("link:") { status = "Approve the screen-capture prompt on the phone…" } else { status = "Starting…" }
         DispatchQueue.global(qos: .userInitiated).async {
@@ -208,7 +214,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
         }
         let orientation: CGImagePropertyOrientation = [0: .up, 90: .right, 180: .down, 270: .left][rotation] ?? .up
         let image = CIImage(cvPixelBuffer: pb).oriented(orientation)
-        let url = outputFolder(.picturesDirectory).appendingPathComponent("Phone camera \(stamp()).jpg")
+        let url = outputFolder(.picturesDirectory).appendingPathComponent("\(filePrefix) \(stamp()).jpg")
         do {
             let ctx = CIContext()
             try ctx.writeJPEGRepresentation(of: image, to: url, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [:])
@@ -247,11 +253,11 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
             }
             return
         }
-        let url = outputFolder(.moviesDirectory).appendingPathComponent("Phone camera \(stamp()).mov")
+        let url = outputFolder(.moviesDirectory).appendingPathComponent("\(filePrefix) \(stamp()).mov")
         let rot = rotation
         queue.async {
             guard let format = self.format, let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else {
-                DispatchQueue.main.async { self.status = "Recording needs a running camera" }
+                DispatchQueue.main.async { self.status = "Recording needs a running picture" }
                 return
             }
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
@@ -278,6 +284,8 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
 
     func onSession(width: UInt32, height: UInt32) {
         DispatchQueue.main.async {
+            // A new size (the phone turned) can't continue the same recording.
+            if self.recording { self.toggleRecording() }
             self.videoSize = CGSize(width: Int(width), height: Int(height))
             self.status = "\(width)×\(height)"
         }

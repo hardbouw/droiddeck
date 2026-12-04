@@ -569,7 +569,7 @@ private fun LinkService.bulk(sock: SSLSocket, input: DataInputStream, open: Bulk
 object Contacts {
     fun read(ctx: Context): ContactsReply {
         val reply = ContactsReply.newBuilder()
-        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return reply.build()
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return reply.setNoPermission(true).build()
         data class C(var name: String = "", val phones: MutableList<String> = mutableListOf(), val emails: MutableList<String> = mutableListOf(), var org: String = "")
         val map = LinkedHashMap<Long, C>()
         val proj = arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Contacts.DISPLAY_NAME)
@@ -596,7 +596,26 @@ object Contacts {
             if (c.org.isNotBlank()) vcf.append("ORG:").append(esc(c.org)).append("\r\n")
             vcf.append("END:VCARD\r\n")
         }
-        return reply.setVcard(vcf.toString()).build()
+        // Android's own export keeps names, all number types, addresses, birthdays,
+        // notes, websites and photos; the simple cards above are only a fallback.
+        val full = runCatching { systemVcards(ctx) }.getOrNull()
+        return reply.setVcard(if (!full.isNullOrBlank()) full else vcf.toString()).build()
+    }
+
+    /** All contacts as vCards from the contacts provider, in batches of lookup keys. */
+    private fun systemVcards(ctx: Context): String {
+        val keys = mutableListOf<String>()
+        ctx.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts.LOOKUP_KEY), null, null, ContactsContract.Contacts.DISPLAY_NAME + " ASC")?.use { c ->
+            while (c.moveToNext()) c.getString(0)?.let { keys += it }
+        }
+        val out = StringBuilder()
+        for (batch in keys.chunked(100)) {
+            val uri = android.net.Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_MULTI_VCARD_URI, android.net.Uri.encode(batch.joinToString(":")))
+            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { fd ->
+                fd.createInputStream().use { out.append(String(it.readBytes(), Charsets.UTF_8)) }
+            }
+        }
+        return out.toString()
     }
 }
 

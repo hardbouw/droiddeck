@@ -58,6 +58,8 @@
     <string name="about_licences">Personal use. Uses AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) and ML Kit barcode scanning (ML Kit Terms).</string>
     <string name="perm_installs">Install updates</string>
     <string name="perm_installs_desc">Lets DroidDeck install updates sent from the desktop.</string>
+    <string name="remove_desktop_title">Remove %1$s?</string>
+    <string name="remove_desktop_body">This computer can no longer connect until you pair it again.</string>
     <plurals name="perms_missing">
         <item quantity="one">%d permission needs attention</item>
         <item quantity="other">%d permissions need attention</item>

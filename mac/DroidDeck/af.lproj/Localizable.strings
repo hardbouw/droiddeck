@@ -32,6 +32,7 @@
 "label.descending" = "Dalend";
 "action.select" = "Kies";
 "action.select_all" = "Kies alles";
+"action.select_none" = "Kies niks";
 "label.selected" = "gekies";
 "msg.conflict" = "Party items is reeds daar";
 "action.replace" = "Vervang";
@@ -61,6 +62,8 @@
 "action.clip_pull" = "Haal knipbord van foon";
 "action.open_files" = "Maak foon in lêerbestuurder oop";
 "action.install_apk" = "Installeer APK…";
+"action.install_apk_folder" = "Installeer verdeelde APK-gids…";
+"label.apk_or_folder" = "Kies 'n APK, of 'n gids met verdeelde APK's wat Rugsteun gestoor het";
 "action.mirror" = "Spieël skerm";
 "action.pair" = "Koppel metgesel-toep…";
 "action.refresh" = "Verfris";

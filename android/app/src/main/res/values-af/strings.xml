@@ -57,6 +57,8 @@
     <string name="about_licences">Persoonlike gebruik. Gebruik AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) en ML Kit-strepieskodeskandering (ML Kit-bepalings).</string>
     <string name="perm_installs">Installeer opdaterings</string>
     <string name="perm_installs_desc">Laat DroidDeck opdaterings installeer wat van die rekenaar gestuur word.</string>
+    <string name="remove_desktop_title">Verwyder %1$s?</string>
+    <string name="remove_desktop_body">Hierdie rekenaar kan nie meer koppel voor jy dit weer saambind nie.</string>
     <plurals name="perms_missing">
         <item quantity="one">%d toestemming het aandag nodig</item>
         <item quantity="other">%d toestemmings het aandag nodig</item>

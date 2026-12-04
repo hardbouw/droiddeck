@@ -712,7 +712,7 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func enableWireless(serial: String) throws  -> String
     
     /**
-     * Export the phone's contacts as a .vcf file.
+     * Export the phone's contacts as a .vcf file (Android's own vCard export).
      */
     func exportContacts(serial: String, destPath: String) throws  -> UInt32
     
@@ -1337,7 +1337,7 @@ open func enableWireless(serial: String)throws  -> String  {
 }
     
     /**
-     * Export the phone's contacts as a .vcf file.
+     * Export the phone's contacts as a .vcf file (Android's own vCard export).
      */
 open func exportContacts(serial: String, destPath: String)throws  -> UInt32  {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -4306,6 +4306,11 @@ public struct LinkStatus {
     public var fingerprint: String
     public var connected: Bool
     public var viaUsb: Bool
+    /**
+     * How the link runs, e.g. "USB", "Wi-Fi adb 192.168.0.27", "Tailscale adb 100.x",
+     * "Wi-Fi 192.168.0.27" (direct), "Tailscale 100.x" (direct). Empty when down.
+     */
+    public var route: String
     public var address: String
     public var adbSerial: String
     public var lastError: String
@@ -4317,7 +4322,11 @@ public struct LinkStatus {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(deviceId: String, name: String, fingerprint: String, connected: Bool, viaUsb: Bool, address: String, adbSerial: String, lastError: String, permissions: [String], 
+    public init(deviceId: String, name: String, fingerprint: String, connected: Bool, viaUsb: Bool, 
+        /**
+         * How the link runs, e.g. "USB", "Wi-Fi adb 192.168.0.27", "Tailscale adb 100.x",
+         * "Wi-Fi 192.168.0.27" (direct), "Tailscale 100.x" (direct). Empty when down.
+         */route: String, address: String, adbSerial: String, lastError: String, permissions: [String], 
         /**
          * DroidDeck version on the phone (empty when not connected).
          */appVersion: String) {
@@ -4326,6 +4335,7 @@ public struct LinkStatus {
         self.fingerprint = fingerprint
         self.connected = connected
         self.viaUsb = viaUsb
+        self.route = route
         self.address = address
         self.adbSerial = adbSerial
         self.lastError = lastError
@@ -4356,6 +4366,9 @@ extension LinkStatus: Equatable, Hashable {
         if lhs.viaUsb != rhs.viaUsb {
             return false
         }
+        if lhs.route != rhs.route {
+            return false
+        }
         if lhs.address != rhs.address {
             return false
         }
@@ -4380,6 +4393,7 @@ extension LinkStatus: Equatable, Hashable {
         hasher.combine(fingerprint)
         hasher.combine(connected)
         hasher.combine(viaUsb)
+        hasher.combine(route)
         hasher.combine(address)
         hasher.combine(adbSerial)
         hasher.combine(lastError)
@@ -4402,6 +4416,7 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
                 fingerprint: FfiConverterString.read(from: &buf), 
                 connected: FfiConverterBool.read(from: &buf), 
                 viaUsb: FfiConverterBool.read(from: &buf), 
+                route: FfiConverterString.read(from: &buf), 
                 address: FfiConverterString.read(from: &buf), 
                 adbSerial: FfiConverterString.read(from: &buf), 
                 lastError: FfiConverterString.read(from: &buf), 
@@ -4416,6 +4431,7 @@ public struct FfiConverterTypeLinkStatus: FfiConverterRustBuffer {
         FfiConverterString.write(value.fingerprint, into: &buf)
         FfiConverterBool.write(value.connected, into: &buf)
         FfiConverterBool.write(value.viaUsb, into: &buf)
+        FfiConverterString.write(value.route, into: &buf)
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterString.write(value.adbSerial, into: &buf)
         FfiConverterString.write(value.lastError, into: &buf)
@@ -7965,7 +7981,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_enable_wireless() != 31992) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_export_contacts() != 16650) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_export_contacts() != 63907) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_export_diagnostics() != 61117) {

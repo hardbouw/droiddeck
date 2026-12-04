@@ -23,6 +23,9 @@ struct AppsView: View {
                 Button("action.install_apk") {
                     let p = NSOpenPanel()
                     p.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data]
+                    // A folder of split APKs (as Backup saves them) installs together (AP4).
+                    p.canChooseDirectories = true
+                    p.message = String(localized: "label.apk_or_folder")
                     if p.runModal() == .OK, let u = p.url { model.installApk(u) }
                 }
                 Button("action.refresh") { load() }
@@ -169,7 +172,10 @@ struct TransfersView: View {
             let eta = t.etaSecs > 0 ? " · \(formatDuration(t.etaSecs)) \(String(localized: "label.left"))" : ""
             let cur = t.currentFile.isEmpty || t.filesTotal <= 1 ? "" : " · \(t.currentFile)"
             return "\(formatBytes(t.doneBytes)) of \(formatBytes(t.totalBytes)) · \(formatBytes(t.bytesPerSec))/s\(eta)\(files)\(cur)"
-        case .done: return "Done · \(formatBytes(t.doneBytes))\(files)\(skipped)"
+        case .done:
+            // PH5: nothing copied because everything was already there.
+            if t.filesDone == 0 && t.filesSkipped > 0 { return "Already there · \(t.filesSkipped) \(String(localized: "label.skipped"))" }
+            return "Done · \(formatBytes(t.doneBytes))\(files)\(skipped)"
         case .failed: return "Failed: \(t.error)"
         case .cancelled: return "Cancelled"
         }
@@ -245,6 +251,8 @@ struct SyncView: View {
                         Text("\(actions.count) change(s)").font(.headline)
                         Text("label.review_deletes").font(.caption).foregroundStyle(.orange)
                         Spacer()
+                        Button("action.select_all") { approved = Set(actions.map(\.relPath)) }
+                        Button("action.select_none") { approved = [] }
                         Button("action.cancel") { review = nil }
                         if applying { ProgressView().controlSize(.small) }
                         Button("action.apply") { apply(id, actions) }.buttonStyle(.borderedProminent).disabled(applying)

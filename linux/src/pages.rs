@@ -1928,6 +1928,18 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
     let load = button(&tr("action.refresh"));
     bar.append(&hint);
     bar.append(&install);
+    // A folder of split APKs (as Backup saves them) installs together (AP4).
+    let install_dir = button(&tr("action.install_apk_folder"));
+    let me = app.clone();
+    install_dir.connect_clicked(move |_| {
+        let me2 = me.clone();
+        gtk::FileDialog::new().select_folder(me.window.borrow().as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Some(p) = r.ok().and_then(|f| f.path()) {
+                me2.install_apk(p.to_string_lossy().into_owned());
+            }
+        });
+    });
+    bar.append(&install_dir);
     bar.append(&load);
     b.append(&bar);
     let list = gtk::ListBox::new();
@@ -2030,6 +2042,8 @@ fn transfer_status(t: &TransferInfo) -> String {
             let cur = if t.files_total > 1 && !t.current_file.is_empty() { format!(" · {}", t.current_file) } else { String::new() };
             format!("{} of {} · {}/s{eta}{files}{cur}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec))
         }
+        // PH5: nothing copied because everything was already there.
+        TransferState::Done if t.files_done == 0 && t.files_skipped > 0 => format!("Already there · {} {}", t.files_skipped, tr("label.skipped")),
         TransferState::Done => format!("Done · {}{files}{skipped}", fmt_bytes(t.done_bytes)),
         TransferState::Failed => format!("Failed: {}", t.error),
         TransferState::Cancelled => "Cancelled".into(),
@@ -2339,11 +2353,20 @@ fn speed_test_page(app: &Rc<App>) -> gtk::Widget {
     load_routes();
     let lr = load_routes.clone();
     refresh.connect_clicked(move |_| lr());
+    // ST1: the phone may connect after the window opens; reload whenever the page is shown.
+    let lr = load_routes.clone();
+    b.connect_map(move |_| lr());
 
     let (me, routes2) = (app.clone(), routes.clone());
     run_btn.connect_clicked(move |btn| {
-        let Some(serial) = me.serial() else { return };
-        let Some(route) = routes2.borrow().get(route_dd.selected() as usize).cloned() else { return };
+        let Some(serial) = me.serial() else {
+            me.toast("Connect a phone first");
+            return;
+        };
+        let Some(route) = routes2.borrow().get(route_dd.selected() as usize).cloned() else {
+            me.toast("No connection to test yet: press Refresh");
+            return;
+        };
         let size = [10u32, 50, 200, 500][size_dd.selected() as usize % 4];
         let label = note.text().to_string();
         btn.set_sensitive(false);
@@ -2485,6 +2508,15 @@ fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
         checks.borrow_mut().push((cb, a));
         list.append(&row);
     }
+    // SY5: tick or untick everything at once.
+    let sel = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    for (label, on) in [(tr("action.select_all"), true), (tr("action.select_none"), false)] {
+        let b = button(&label);
+        let checks = checks.clone();
+        b.connect_clicked(move |_| checks.borrow().iter().for_each(|(c, _)| c.set_active(on)));
+        sel.append(&b);
+    }
+    bx.append(&sel);
     bx.append(&scrolled(&list));
     let apply = button(&tr("action.apply"));
     apply.add_css_class("suggested-action");
@@ -2583,7 +2615,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     for s in app.core.link_status() {
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&s.name).as_str())
-            .subtitle(glib::markup_escape_text(&format!("{} · cert {}{}", if s.connected { format!("connected via {}", if s.via_usb { "USB" } else { "Wi-Fi" }) } else { "not connected".into() }, s.fingerprint, if s.app_version.is_empty() { String::new() } else { format!(" · app {}", s.app_version) })).as_str())
+            .subtitle(glib::markup_escape_text(&format!("{} · cert {}{}", if s.connected { format!("connected via {}", s.route) } else if s.last_error.is_empty() { "not connected".into() } else { format!("not connected: {}", s.last_error) }, s.fingerprint, if s.app_version.is_empty() { String::new() } else { format!(" · app {}", s.app_version) })).as_str())
             .build();
         let un = gtk::Button::with_label("Unpair");
         un.set_valign(gtk::Align::Center);
@@ -2636,7 +2668,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     let wifi = adw::PreferencesGroup::builder().title("Wireless adb").description("Phone: Developer options › Wireless debugging › Pair device with pairing code").build();
     let fallback = adw::SwitchRow::builder()
         .title("Switch to Wi-Fi automatically when USB is unplugged")
-        .subtitle("While on USB, adb over Wi-Fi (port 5555) is turned on; lasts until the phone restarts")
+        .subtitle("While on USB, adb over Wi-Fi (port 5555) is turned on until the phone restarts. Off disconnects those routes; port 5555 stays open until the phone restarts.")
         .active(app.core.get_setting("wifi_fallback".into()).as_deref() != Some("0"))
         .build();
     let me = app.clone();
@@ -2681,7 +2713,8 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
     let export = adw::ButtonRow::builder().title(tr("action.diagnostics")).build();
     let me = app.clone();
     export.connect_activated(move |_| {
-        let path = glib::home_dir().join("DroidDeck-diagnostics.txt").to_string_lossy().into_owned();
+        let stamp = glib::DateTime::now_local().ok().and_then(|t| t.format("%Y-%m-%d-%H%M%S").ok()).map(|s| s.to_string()).unwrap_or_default();
+        let path = glib::home_dir().join(format!("DroidDeck-diagnostics-{stamp}.txt")).to_string_lossy().into_owned();
         me.run("Diagnostics", move |c| c.export_diagnostics(path), |me, p| me.toast(&format!("Saved {p}")));
     });
     diag.add(&export);
@@ -2689,7 +2722,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
 
     // About
     let about = adw::PreferencesGroup::builder().title(tr("label.about")).build();
-    let version = format!("{} (core {})", env!("CARGO_PKG_VERSION"), app.core.version());
+    let version = droiddeck_core::ffi::build_version();
     about.add(&adw::ActionRow::builder().title(tr("label.version")).subtitle(&version).subtitle_selectable(true).build());
     about.add(&adw::ActionRow::builder().title("adb").subtitle(glib::markup_escape_text(&app.core.adb_path()).as_str()).subtitle_selectable(true).build());
     let more = adw::ButtonRow::builder().title(format!("{}…", tr("label.about_app"))).build();
@@ -2698,7 +2731,7 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
         let d = adw::AboutDialog::builder()
             .application_name("DroidDeck")
             .application_icon("za.co.hbit.droiddeck")
-            .version(env!("CARGO_PKG_VERSION"))
+            .version(droiddeck_core::ffi::build_version())
             .developer_name("Hardus")
             .comments("Your Android phone on this computer: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network.")
             .license("Personal use. Bundles Android SDK Platform-Tools and scrcpy-server (Apache 2.0); MTP via libmtp (LGPL 2.1, loaded dynamically).")

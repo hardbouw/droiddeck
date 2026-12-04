@@ -113,6 +113,7 @@ message Contact {
 message ContactsReply {
   repeated Contact contacts = 1;
   string vcard = 2;
+  bool no_permission = 3;  // the phone app may not read contacts
 }
 
 message FileOffer {

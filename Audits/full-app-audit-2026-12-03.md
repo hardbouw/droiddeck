@@ -386,12 +386,14 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
   tunnels only when no direct link connects.
 
 **DV2 · Medium · A link over Wi-Fi or Tailscale adb is shown as "USB · 127.0.0.1:47xxx"**
+- **Fixed** (2026-12-04): `LinkStatus.route` names the route ("USB", "Wi-Fi adb 192.168.0.27", "Tailscale adb 100.x", "Wi-Fi 192.168.0.27", "Tailscale 100.x"); shown on both desktops, in the speed test and diagnostics.
 - Where: `core/src/link/manager.rs:260-264` (every tunnel candidate is `via_usb = true`); `core/src/ffi.rs:581`; `mac/DroidDeck/Views/SettingsView.swift:48`; `linux/src/pages.rs:1722`; diagnostics `core/src/ffi.rs:1988`.
 - Problem: the troubleshooting screen names the wrong route.
 - Fix: store the real route (USB, Wi-Fi adb, Tailscale adb, direct) and the phone's address in
   `LinkConn` and show those.
 
 **DV3 · Medium · Fedora never shows why a link is down**
+- **Fixed** (2026-12-04): Fedora shows "not connected: <last error>".
 - Where: `linux/src/pages.rs:1719-1723` (no `last_error`; the Mac shows it, `SettingsView.swift:48`).
 - Fix: show `last_error` when not connected.
 
@@ -414,19 +416,19 @@ FT2, which also hits photo import, `core/src/ffi.rs:1341-1345`) and were merged 
 
 | ID | Sev | Where | Problem | Fix |
 | --- | --- | --- | --- | --- |
-| DV6 | Low | `core/src/ffi.rs:1535-1549` | "Reconnect now" ignores `wifi_addrs.*` and says "No wireless phones found" while the background loop would connect | Share the loop's probing; reset its timer |
+| DV6 | Low | `core/src/ffi.rs:1535-1549` | "Reconnect now" ignores `wifi_addrs.*` and says "No wireless phones found" while the background loop would connect | Share the loop's probing; reset its timer **Fixed (2026-12-04):** Reconnect now also probes the learnt `wifi_addrs` (shared `probe_wifi`). |
 | DV7 | Low (NV) | `NotificationService.kt:209-219` | Now Playing never clears after the music app closes; Play/Next stay in the menu bar | Send an empty `MediaState` when no session is left (matters if D6 keeps media) **Won't fix (2026-12-04): Now Playing was removed (D6 b)** |
 | DV8 | Low | `core/src/tracker.rs:103-121`; `core/src/ffi.rs:494-503` | A Tailscale adb route ties with LAN, wins on sort order and is never upgraded back to LAN at home | Rank LAN above 100.64.0.0/10; probe LAN while on Tailscale |
-| DV9 | Low | `core/src/tracker.rs:48` | A Wi-Fi row that goes offline says "unplug and plug in again" | Hint per transport |
-| DV10 | Low | `core/src/ffi.rs:581` vs `:593` | Link Connected and Disconnected events use different serials, so a link badge (WP2 item 9) would stick | Remember and reuse the Connected serial |
-| DV11 | Low | `core/src/link/manager.rs:216-244`, `:288-298` | No log line for link up, drop or failed connect; the Mac diagnostics hold no link history | `log::info` / `log::warn` when the state or error changes |
-| DV12 | Low | `SelfUpdate.kt:100` | A failed phone update says "Uninstall DroidDeck first", which wipes every pairing | Reword: send a build signed with the same key; don't uninstall |
-| DV13 | Low | `Activities.kt:176-181` | Phone Home's "connected" status is a snapshot; it doesn't update while open | Refresh while visible |
-| DV14 | Low | `Activities.kt:205` | Removing a desktop on the phone is one tap, no confirmation | Confirm with the desktop's name |
-| DV15 | Low | `Activities.kt:145-169`, `:182-191` | The missing-permissions count double-counts and includes optional grants; after WP11 the red card stays for ever | Count required permissions only |
+| DV9 | Low | `core/src/tracker.rs:48` | A Wi-Fi row that goes offline says "unplug and plug in again" | Hint per transport **Fixed (2026-12-04):** Wi-Fi rows say the connection was lost and reconnects by itself. |
+| DV10 | Low | `core/src/ffi.rs:581` vs `:593` | Link Connected and Disconnected events use different serials, so a link badge (WP2 item 9) would stick | Remember and reuse the Connected serial **Fixed (2026-12-04):** Disconnected reuses the serial Connected used (`link_serials`). |
+| DV11 | Low | `core/src/link/manager.rs:216-244`, `:288-298` | No log line for link up, drop or failed connect; the Mac diagnostics hold no link history | `log::info` / `log::warn` when the state or error changes **Fixed (2026-12-04):** `log::info`/`log::warn` on link up, drop and a changed connect error. |
+| DV12 | Low | `SelfUpdate.kt:100` | A failed phone update says "Uninstall DroidDeck first", which wipes every pairing | Reword: send a build signed with the same key; don't uninstall **Fixed (2026-12-04):** message says send a build signed with the same key; don't uninstall. |
+| DV13 | Low | `Activities.kt:176-181` | Phone Home's "connected" status is a snapshot; it doesn't update while open | Refresh while visible **Fixed (2026-12-04):** connected status refreshes every 3 s while the screen is open. |
+| DV14 | Low | `Activities.kt:205` | Removing a desktop on the phone is one tap, no confirmation | Confirm with the desktop's name **Fixed (2026-12-04):** confirmation dialog with the desktop's name. |
+| DV15 | Low | `Activities.kt:145-169`, `:182-191` | The missing-permissions count double-counts and includes optional grants; after WP11 the red card stays for ever | Count required permissions only **Fixed (2026-12-04):** only required permissions (files, notifications, battery) count. |
 | DV16 | Low (NV) | `NotificationsView.swift:120`, `:152`; `LinkService.kt:324-339` | The volume slider goes stale; the phone never reports hardware volume key changes | `.onChange` on the Mac; a volume receiver on the phone **Won't fix (2026-12-04): Now Playing was removed (D6 b)** |
 | DV17 | Low | `linux/src/pages.rs:474-558` | The Fedora device dialog is a frozen snapshot and lacks Mirror and Volume | Update on `devices_changed`; add both |
-| DV18 | Low | `core/src/ffi.rs:429`, `:491-493` | Turning off "Switch to Wi-Fi automatically" leaves existing Wi-Fi adb routes up | Disconnect the routes DroidDeck opened; say port 5555 stays open until reboot |
+| DV18 | Low | `core/src/ffi.rs:429`, `:491-493` | Turning off "Switch to Wi-Fi automatically" leaves existing Wi-Fi adb routes up | Disconnect the routes DroidDeck opened; say port 5555 stays open until reboot **Fixed (2026-12-04):** turning it off disconnects the Wi-Fi routes to learnt addresses; both apps say port 5555 stays open until the phone restarts. |
 
 Gaps: **DV19 (Medium) — Fixed 2026-12-04** (Start at login on both desktops) no start at login on either desktop (nothing uses `SMAppService` or
 `~/.config/autostart`), so after each login clipboard sync and the link are off until DroidDeck is
@@ -435,11 +437,11 @@ say which build it is (`CARGO_PKG_VERSION` is always 0.1.0, `linux/src/pages.rs:
 the RPM release isn't passed in, `scripts/build-rpm.sh:36`), and diagnostics leave out
 `wifi_addrs`, the Wi-Fi fallback setting, standby routes, phone id and phone app version; Fedora
 overwrites one fixed diagnostics file: build the release number in, show it in About,
-`--version` and diagnostics. **DV21 (Low)** Find phone works over the link only, has no Stop from
+`--version` and diagnostics. **Fixed** 2026-12-04: `build-rpm.sh` passes `DROIDDECK_RELEASE` (e.g. 0.1.0-52), shown in About, `--version` and diagnostics; diagnostics add the phone app version, route, Wi-Fi fallback, `wifi_addrs` and standby routes; Fedora writes a time-stamped file. **DV21 (Low)** Find phone works over the link only, has no Stop from
 the desktop, and has no button on Fedora. **DV22 (Low)** volume can only be changed while something
 plays. **DV23 (Low)** device cards don't say LAN or Tailscale or list standby routes. **DV24 (Low,
 NV)** Pair is offered only on USB rows although `adb reverse` should work over Wi-Fi adb too.
-**DV25 (Low)** the Mac doesn't show the phone app version (Fedora does). **DV26 (Low)** hotkeys
+**DV25 (Low)** the Mac doesn't show the phone app version (Fedora does) — **fixed** 2026-12-04. **DV26 (Low)** hotkeys
 aren't shown in Settings or the menus; Fedora shortcut setup is in the docs only. **DV27 (Low)** a
 downloaded phone update can't be retried once its notification is gone (`SelfUpdate.kt:159`,
 `:206-209`). **DV28 (Low)** the Mac menu bar media block has no Previous or volume and shows any
@@ -468,12 +470,13 @@ shows "disconnected" after a USB → Wi-Fi switch, even after its own Wireless a
 - Fix: no Uninstall for the companion, or a second confirmation that says what it destroys.
 
 **AP3 · Low · App actions on a Wi-Fi-only phone fail with an adb error**
+- **Partly fixed** (2026-12-04): install, uninstall, backup and open use the best adb route and otherwise say "needs USB or wireless debugging" instead of an adb error. Buttons are still shown; no companion `ACTION_DELETE` yet.
 - Where: `core/src/ffi.rs:1400-1408`, `:1438-1440` (Uninstall, Backup, Open need adb; `launch_app` doesn't call `best()`); buttons always shown (`ManageViews.swift:49-51`).
 - Fix: disable with "needs USB or wireless debugging"; for Uninstall the companion can open the
   phone's own uninstall prompt (`ACTION_DELETE`).
 
 Gaps: **AP4 (Medium)** split-APK backups (a folder of APKs, `core/src/apps.rs:111-120`) can't be
-restored: Install takes one file; accept a folder and run `adb install-multiple -r --user current`.
+restored: Install takes one file; accept a folder and run `adb install-multiple -r --user current`. **Fixed** 2026-12-04 (Mac picker accepts a folder, Fedora has "Install split APK folder…").
 **AP5 (Low)** Mac: no sort, size or install date (`AppInfo`, `core/src/apps.rs:9-19`), no spinner
 during the up-to-60 s companion request, no refresh after Install. Fedora: no search, system apps
 always hidden (`linux/src/pages.rs:1286`), no Open, no refresh after Uninstall (`:1322`), Backup
@@ -507,16 +510,16 @@ always to Downloads (`:1306`).
 
 **PH4 · Low** Mac: "8 selected" counts selections in other albums but Import copies only the
 current album's (`PhotosView.swift:21`, `:24`) — **fixed** 2026-12-04 (counts only what is shown). **PH5 · Low** Skipped imports show as
-"Done · Zero KB" (`core/src/transfers.rs:362-370`); show "Already on computer". **PH6 · Low**
+"Done · Zero KB" (`core/src/transfers.rs:362-370`); show "Already on computer" — **fixed** 2026-12-04 ("Already there · N skipped"). **PH6 · Low**
 Photos is empty for an MTP device with no explanation (`core/src/photos.rs:20-25`, errors
-swallowed at `:57-61`). **PH7 · Low** Fedora gallery spins for ever after a failed download
+swallowed at `:57-61`) — **fixed** 2026-12-04 (an error when no photo folder can be read). **PH7 · Low** Fedora gallery spins for ever after a failed download
 (`linux/src/pages.rs:1097-1104`, `:1133`) — **fixed** 2026-12-04 (shows the error).
 
 Gaps: **PH8 (Medium)** no video or HEIC thumbnails, and each thumbnail downloads the full original
 (`core/src/photos.rs:79-90`; old M16, F5): ask the companion for MediaStore thumbnails
 (`ContentResolver.loadThumbnail`), a few KB each, adb as fallback — **partly fixed** 2026-12-04: for JPEGs only the first 256 KB is read and the EXIF preview used; videos and HEIC still show icons, no companion thumbnails yet. **PH9 (Medium)** no "Import
 new": the folder is chosen every time and nothing remembers what was imported; remember the folder
-per phone, record imported items, mark them in the grid — **fixed** 2026-12-04 (Import new, folder remembered per phone, imported items marked by name and size in that folder). **PH10 (Low)** only Camera, Screenshots and
+per phone, record imported items, mark them in the grid — **fixed** 2026-12-04 (Import new, folder remembered per phone, imported items marked by name and size in that folder). **PH10 (Low)** (**partly fixed** 2026-12-04: Pictures, WhatsApp images and video, Download, Movies added; no MediaStore albums) only Camera, Screenshots and
 Screen recordings (`core/src/photos.rs:20-25`); add WhatsApp, Pictures, Download, Movies or albums
 from MediaStore. **PH11 (Low)** grid basics: select all and shift-select, date headers, sort and
 filter, zoom, Show in Finder; Fedora also lacks album filter, counts and a video placeholder.
@@ -543,7 +546,7 @@ Gaps: **SY3 (Medium)** sync and auto-import are invisible: no progress, last run
 counts (`core/src/db.rs:149-156`, `core/src/ffi.rs:757-765`), copies bypass the transfer queue,
 the interval is fixed at 5 min. **SY4 (Medium, NV)** auto-import has no "only on USB or home
 Wi-Fi" condition, so once pairs follow the phone (old C10) new videos could be pulled over
-Tailscale on mobile data. **SY5 (Low)** review has no select all/none (300 deletes = 300 clicks),
+Tailscale on mobile data. **SY5 (Low)** review has no select all/none (300 deletes = 300 clicks; **fixed** 2026-12-04),
 the phone folder is typed with no browser, Fedora has no computer-folder chooser and shows raw
 names like `DeleteOnPhone` (raw names fixed 2026-12-04), a pair can't be edited without losing its snapshot. Old **C10** (first
 bullet) is worse than it looked: any photo moved out of an auto-import folder is downloaded again
@@ -552,6 +555,7 @@ within 5 minutes, every time.
 ### MI — Mirroring and webcam (view-only after WP11)
 
 **MI1 · Medium · Wi-Fi (link) mirroring does not follow phone rotation (NV)**
+- **Fixed** (2026-12-04): a `DisplayListener` notices the new size; the encoder is rebuilt, the virtual display resized (one per projection on Android 14+) and a new session header sent. Not yet tried on the phone.
 - Where: `ScreenMirror.kt:63-67` (size fixed once), `:86-93` (one session header, no display listener).
 - Problem: turn the phone sideways for a video and the desktop keeps a portrait frame with a small
   letterboxed picture. The adb (scrcpy) path handles rotation.
@@ -560,12 +564,12 @@ within 5 minutes, every time.
 
 **MI2 · Low** Mac camera window: the quality picker is shown but `start_camera` ignores it, and
 changing it restarts the camera and ends a recording (`MirrorView.swift:90-96`, `:196-209`;
-`core/src/ffi.rs:1761-1767`). Hide it in camera mode.
+`core/src/ffi.rs:1761-1767`). Hide it in camera mode. **Fixed** 2026-12-04.
 
 Gaps: **MI3 (Medium)** no sound: `core/src/mirror.rs:135` always sends `audio=false`; scrcpy
 forwards audio on Android 11+ (Opus, AudioToolbox on Mac, `opusdec` on Fedora, mute toggle).
 **MI4 (Medium)** no Record or Screenshot in screen mode (camera mode only, `MirrorView.swift:80-89`;
-Fedora passes `record: None`, `linux/src/mirror.rs:162`). **MI5 (Low)** Fedora mirror lives inside
+Fedora passes `record: None`, `linux/src/mirror.rs:162`) — **partly fixed** 2026-12-04: Mac screen mode has Screenshot and Record ("Phone screen …"; a rotation ends the recording); Fedora still has neither. **MI5 (Low)** Fedora mirror lives inside
 the main window: no separate window or fullscreen, and it doesn't follow USB ↔ Wi-Fi like the Mac.
 **MI6 (Low)** webcam fixed at 1280 px, 30 fps, front or back; no lens, size, fps or microphone
 choice although scrcpy supports them. Old **M12** matters more over Wi-Fi: the double start shows
@@ -575,6 +579,7 @@ once control is gone, "Phone apps" opens windows you can't touch; decide before 
 ### CT — Contacts
 
 **CT1 · Medium · Contacts export loses data**
+- **Fixed** (2026-12-04): the phone builds the file with Android's own export (`Contacts.CONTENT_MULTI_VCARD_URI`, 100 lookup keys per request); the old simple cards stay as a fallback. Not yet tried on the phone.
 - Where: `LinkService.kt:487-494`.
 - Problem: `N:` gets the whole display name as the surname (Apple Contacts and Gmail import
   "Jan Smit" with no first name); every number becomes `TEL;TYPE=CELL`; addresses, birthdays,
@@ -583,7 +588,7 @@ once control is gone, "Phone apps" opens windows you can't touch; decide before 
 
 **CT2 · Low** Without the contacts permission the phone returns an empty list, so the Mac exports
 an empty file and says "Exported 0 contacts" (`LinkService.kt:469`, `core/src/ffi.rs:1706-1714`);
-reply with an error instead. Gaps: **CT3 (Low)** Mac Contacts doesn't load on open or on phone
+reply with an error instead. **Fixed** 2026-12-04 (`ContactsReply.no_permission`; the core returns an error naming the permission). Gaps: **CT3 (Low)** Mac Contacts doesn't load on open or on phone
 change, search ignores email and organisation, the sort is case- and accent-sensitive, rows can
 collide on id, and there are no call, text or copy-number actions (`open_url_on_phone` with `tel:`
 exists). Fedora has no Contacts page at all (old F25).
@@ -591,7 +596,7 @@ exists). Fedora has no Contacts page at all (old F25).
 ### ST — Speed test
 
 **ST1 · Low** Fedora: the connection list is empty on first open and Run silently does nothing
-(`linux/src/pages.rs:1509-1529`); reload on device change. **ST2 · Low** adb "latency" times starting
+(`linux/src/pages.rs:1509-1529`); reload on device change. **Fixed** 2026-12-04 (reloads when shown; Run says why it can't start). **ST2 · Low** adb "latency" times starting
 a shell, not a round trip (`core/src/ffi.rs:1823`), so USB looks slower than the link; time a sync
 round trip or relabel it. **ST3 (gap, Low)** no Cancel (a 500 MB test on slow Wi-Fi can't be
 stopped, `core/src/speedtest.rs:174-192`) and history doesn't show which phone.
@@ -676,3 +681,5 @@ uninstall it; verify NV items on the device first). In addition:
 | 2026-12-04 | Claude (fix session) | Old C1, C2, C3, C11–C14; FT1–FT5, FT8–FT10, FM11; FT6 and FT7 partly | P4. **Core transfers:** `ConflictPolicy` (Replace, Skip, Keep both, Skip identical) per job, `push_conflicts` / `pull_conflicts` / `push_many` / `pull_many`; jobs find the phone's best route when they start, on Retry and after a failure (up to 30 s, FT2); Retry reuses the row and skips files already copied (FT3); pulled files and folders get the phone's dates, phone copies use `cp -rp` and the phone keeps dates on COPY (FT4); `TransferInfo` has `current_file`, `eta_secs`, `files_skipped` (FT9); Mac/Windows junk skipped (FT10); "Send to phone" keeps both, honours `send_folder` and tells the phone how many arrived and failed (FT8); shared files from the phone go through the queue and the outbox copy is deleted afterwards (FT7). **Speed (FT5):** adb `features` cached per device, sync sessions reused, all folders created in one `mkdir -p`, small new files pushed back to back with acknowledgements read in batches of 64, small files pulled with up to 16 requests ahead. **Phone:** file requests run off the control thread; long link operations wait up to 30 min (FT6). **Mac and Fedora:** Replace / Skip / Keep both prompt for uploads and downloads; default download folder in Settings (or ask every time); transfer rows with current file, time left and skipped count; Fedora rows updated in place with their own Cancel, Retry and Show in folder, a Clear button, and a searchable activity log with Clear log (Mac too); the folder reloads when a copy into it finishes (FM11). | `cargo test -p droiddeck-core --locked` (new: `move_guards`, `push_conflict_policies`, `pull_keeps_both_and_dates`, `retry_continues_where_it_stopped`, `junk_is_skipped`, WebDAV `short_reads_are_errors`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. On the S25 over Wi-Fi adb with `droiddeck-cli` (old build = commit 77d2d4f): push 1,000 × 100 KB 67.9 s → 13.8 s, pull 77.2 s → 8.8 s (one 100 MB file: 9.6 s); all 1,000 files arrived, checksums match, phone dates kept on pull, no part files left. | Safe, fast copying: conflict prompt, resume, dates, pipelined adb transfers | FT6: no progress for phone-side copy/move/delete yet. FT7: the phone still copies a shared file into its outbox first and USB-only sharing needs the link. FT5 over the link (Wi-Fi without adb): one bulk connection per file still. Not yet clicked through in either app on the real phone. |
 | 2026-12-04 | Claude (fix session) | FM5, FM6, FM7, FM8, FM9, FM10 | P5. **Core:** `copy_items` / `move_items` / `phone_conflicts` copy or move phone items between phone folders with Replace / Skip / Keep both (Replace copies next to the target first; a copy into its own folder is a duplicate); the phone moves across volumes by copy + delete; `open_copy` fetches a read-only copy through the transfer queue; edit in place remembers the phone file's size and date, re-opening after the phone changed starts from the phone's version and keeps unsaved local changes as "name (my changes)", and a save never replaces a phone file that changed meanwhile (it goes next to it as "name (copy)"); an old watcher no longer removes a newer session. **Mac:** Cut / Copy / Paste and Paste into folder in the context menu, a Paste button; folder rows take drops (from Finder: upload into that folder; rows dragged from the table: moved); double-click opens a fetched copy (Edit stays in the menu), space bar Quick Look; back / forward (⌘[ ⌘]), ⌘↑, ⌘⇧N, ⌫ delete, clickable path segments and a typed path (⌘L); status line with items, selection size and free space. **Fedora:** the same Cut / Copy / Paste (also in Select mode and Ctrl+X/C/V), folder rows take drops (from Nautilus: upload; from the mounted phone: move), activating a file opens a fetched copy, Back / Forward, an editable path (Ctrl+L), Delete, F2, Alt+Up/Left/Right, Ctrl+Shift+N, scroll position kept, Up focuses the folder you came from, type icons, status line. | `cargo test -p droiddeck-core --locked`; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. Not yet clicked through on the phone. | Files: move and copy on the phone, open vs edit, navigation, status line | Mac: dragging a row onto a folder pulls it to a temp folder first, then moves it on the phone (works, but wastes the pull for big files). Thumbnails (FM10) not added. Copy/move on the phone still has no progress (FT6). |
 | 2026-12-04 | Claude (fix session) | PH1, PH2, PH3, PH4, PH7, PH9, SY1, SY2; PH8 partly; SY5 partly | P6 (first part). **Photos:** `prune_cache` keeps the new file and part files; only photos are prefetched; thumbnails read the first 256 KB of a JPEG and use its EXIF preview, decoded upright (`ImageReader` orientation, cache key `o.jpg`); `import_photos` remembers the folder per phone and skips identical files; `import_folder` / `imported_flags`. Mac: Import new, imported badge, selection counts only shown items. Fedora: gallery rewritten as a `GridView` with multi-select, count, imported badge, Import new, error shown on failed downloads. **Sync:** per-pair lock (`Inner::sync_lock`); first two-way sync compares content; snapshot keeps the desktop mtime (`lmtime`); skipped conflicts not recorded; Apply disabled while running on both apps; Fedora action names readable. | `cargo test -p droiddeck-core --locked` (69 passed, new `prune_keeps_the_new_file`, `exif_preview_and_orientation`, `first_two_way_sync_of_matching_folders`); Mac `xcodebuild` Release succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not tried on the phone (offline). | Photos: upright cheap thumbnails, all items on Fedora, import new; sync lock and content compare | Video/HEIC thumbnails (PH8), video streaming, SY3–SY5. |
+| 2026-12-04 | Claude (fix session) | CT1, CT2, DV2, DV3, DV20, MI1 | P6. **Contacts:** phone uses Android's vCard export, `no_permission` in `ContactsReply` (proto field 3) gives a clear error. **Link route:** `LinkManager::tunnel_serial`, `ffi::link_route`, `LinkStatus.route`; Mac Settings and Fedora show it; Fedora shows the last error. **Version:** `ffi::build_version()` uses `DROIDDECK_RELEASE` from `build-rpm.sh`; diagnostics extended; Fedora diagnostics file time-stamped. **Mirroring:** `ScreenMirror` rebuilds the encoder on rotation and sends a new session header. | `cargo test -p droiddeck-core --locked` (69 passed); Mac `xcodebuild` Release succeeded; `scripts/build-apk.sh` succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not tried on the phone (offline). | Contacts via Android's vCard export; real link route; build number; mirroring follows rotation | Check vCard export and rotation on the S25. |
+| 2026-12-04 | Claude (fix session) | DV6, DV9, DV10, DV11, DV12, DV13, DV14, DV15, DV18, DV25, AP4, PH5, PH6, MI2, ST1; AP3, PH10, MI4, SY5 partly | P6 Low items and gaps. **Core:** `probe_wifi` shared by the loop and Reconnect now; offline hint per transport; `link_serials`; link log lines; `set_setting("wifi_fallback","0")` disconnects learnt Wi-Fi routes; `adb_serial_for_apps`; `apps::install` takes a split-APK folder (`install-multiple`); photos error when nothing is readable, more albums. **Phone:** live connected status, remove-desktop confirmation, required-permission count, update error wording. **Mac:** phone app version, folder install, "Already there", sync select all/none, screen screenshot/record, quality picker hidden for the camera. **Fedora:** "Install split APK folder…", "Already there", sync select all/none, speed test reloads on show. | `cargo test -p droiddeck-core --locked` (69 passed); Mac `xcodebuild` Release succeeded; `scripts/build-apk.sh` succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not tried on the phone (offline). | Low items: devices, phone screens, apps, photos, sync, mirroring, speed test | DV8, DV17, DV21–DV24, DV26, DV27, AP5, PH11, SY3, SY4, MI3, MI5, MI6, CT3, ST2, ST3. |
