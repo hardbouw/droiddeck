@@ -18,19 +18,20 @@ struct AppsView: View {
         VStack(spacing: 0) {
             HStack {
                 TextField("label.search", text: $query).textFieldStyle(.roundedBorder).frame(width: 260)
-                Toggle("System apps", isOn: $system).onChange(of: system) { _, _ in load() }
+                Toggle("apps.system", isOn: $system).onChange(of: system) { _, _ in load() }
                 Spacer()
                 Button("action.install_apk") {
                     let p = NSOpenPanel()
                     p.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data]
-                    if p.runModal() == .OK, let u = p.url { model.installApk(u) }
+                    // Picked here on purpose: no second confirmation.
+                    if p.runModal() == .OK, let u = p.url { model.installApk(u, confirm: false) }
                 }
                 Button("action.refresh") { load() }
             }
             .padding(8)
             Text("label.drop_apk").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
             Table(filtered) {
-                TableColumn("App") { a in
+                TableColumn("apps.app") { a in
                     HStack(spacing: 8) {
                         if !a.iconPng.isEmpty, let img = NSImage(data: a.iconPng) {
                             Image(nsImage: img).resizable().frame(width: 24, height: 24)
@@ -43,7 +44,7 @@ struct AppsView: View {
                         }
                     }
                 }
-                TableColumn("Version") { a in Text(a.versionName.isEmpty ? a.versionCode : "\(a.versionName) (\(a.versionCode))") }.width(120)
+                TableColumn("label.version") { a in Text(a.versionName.isEmpty ? a.versionCode : "\(a.versionName) (\(a.versionCode))") }.width(120)
                 TableColumn("") { a in
                     HStack {
                         Button("action.open") { run { try $0.launchApp(serial: $1, package: a.package) } }
@@ -57,24 +58,24 @@ struct AppsView: View {
             }
         }
         .task(id: model.selectedDevice?.serial) { load() }
-        .confirmationDialog("Uninstall \(confirm.map { $0.label.isEmpty ? $0.package : $0.label } ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
+        .confirmationDialog(L("apps.uninstall_q", confirm.map { $0.label.isEmpty ? $0.package : $0.label } ?? ""), isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button("action.uninstall", role: .destructive) {
                 if let a = confirm { run({ try $0.uninstallApp(serial: $1, package: a.package) }) { load() } }
             }
         } message: {
-            Text("\(confirm?.package ?? "") is removed for the phone's main user only, together with its data.")
+            Text(L("apps.uninstall_info", confirm?.package ?? ""))
         }
     }
 
     func run(_ f: @escaping @Sendable (DroidDeck, String) throws -> Void, done: (@MainActor () -> Void)? = nil) {
         guard let s = model.selectedDevice?.serial else { return }
-        model.run("Apps", { try f($0, s) }) { _ in done?() }
+        model.run(L("tab.apps"), { try f($0, s) }) { _ in done?() }
     }
 
     func load() {
         guard let s = model.selectedDevice?.serial else { apps = []; return }
         let sys = system
-        model.run("Apps", { try $0.listApps(serial: s, includeSystem: sys) }) { apps = $0 }
+        model.run(L("tab.apps"), { try $0.listApps(serial: s, includeSystem: sys) }) { apps = $0 }
     }
 
     func backup(_ a: AppInfo) {
@@ -84,7 +85,11 @@ struct AppsView: View {
         p.canChooseFiles = false
         p.canCreateDirectories = true
         guard p.runModal() == .OK, let dir = p.url?.path else { return }
-        model.run("Backup", { try $0.backupApp(serial: s, package: a.package, destDir: dir) }) { path in
+        model.run(L("action.backup"), { core -> String in
+            let p = try core.backupApp(serial: s, package: a.package, destDir: dir)
+            AppModel.quarantine(p)
+            return p
+        }) { path in
             NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
         }
     }
@@ -108,7 +113,7 @@ struct TransfersView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Queue").font(.headline)
+                Text("transfers.queue").font(.headline)
                 Spacer()
                 Button("action.clear") {
                     model.core?.clearFinishedTransfers()
@@ -142,36 +147,36 @@ struct TransfersView: View {
             .frame(minHeight: 160)
             Divider()
             HStack {
-                Text("Activity log").font(.headline)
+                Text("transfers.log").font(.headline)
                 Spacer()
                 TextField("label.search_log", text: $logQuery).textFieldStyle(.roundedBorder).frame(width: 200)
                 Button("action.refresh") { log = model.core?.transferLog(limit: 500) ?? [] }
                 Button("action.clear_log") { model.core?.clearTransferLog(); log = [] }
             }.padding(8)
             Table(shownLog) {
-                TableColumn("Time") { e in Text(formatDate(e.ts)) }.width(140)
+                TableColumn("col.time") { e in Text(formatDate(e.ts)) }.width(140)
                 TableColumn("") { e in Text(e.direction) }.width(60)
-                TableColumn("Local") { e in Text(e.localPath).lineLimit(1).truncationMode(.head) }
-                TableColumn("Phone") { e in Text(e.remotePath).lineLimit(1).truncationMode(.head) }
+                TableColumn("col.local") { e in Text(e.localPath).lineLimit(1).truncationMode(.head) }
+                TableColumn("col.phone") { e in Text(e.remotePath).lineLimit(1).truncationMode(.head) }
                 TableColumn("col.size") { e in Text(formatBytes(e.bytes)) }.width(80)
-                TableColumn("Status") { e in Text(e.error.isEmpty ? e.status : "\(e.status): \(e.error)").foregroundStyle(e.status == "failed" ? .red : .primary) }
+                TableColumn("col.status") { e in Text(e.error.isEmpty ? e.status : "\(e.status): \(e.error)").foregroundStyle(e.status == "failed" ? .red : .primary) }
             }
         }
         .onAppear { log = model.core?.transferLog(limit: 500) ?? [] }
     }
 
     func status(_ t: TransferInfo) -> String {
-        let files = t.filesTotal > 1 ? " · \(t.filesDone)/\(t.filesTotal) files" : ""
-        let skipped = t.filesSkipped > 0 ? " · \(t.filesSkipped) \(String(localized: "label.skipped"))" : ""
+        let files = t.filesTotal > 1 ? " · " + L("transfers.files", "\(t.filesDone)", "\(t.filesTotal)") : ""
+        let skipped = t.filesSkipped > 0 ? " · \(t.filesSkipped) \(L("label.skipped"))" : ""
         switch t.state {
-        case .queued: return "Queued"
+        case .queued: return L("transfers.queued")
         case .running:
-            let eta = t.etaSecs > 0 ? " · \(formatDuration(t.etaSecs)) \(String(localized: "label.left"))" : ""
+            let eta = t.etaSecs > 0 ? " · \(formatDuration(t.etaSecs)) \(L("label.left"))" : ""
             let cur = t.currentFile.isEmpty || t.filesTotal <= 1 ? "" : " · \(t.currentFile)"
-            return "\(formatBytes(t.doneBytes)) of \(formatBytes(t.totalBytes)) · \(formatBytes(t.bytesPerSec))/s\(eta)\(files)\(cur)"
-        case .done: return "Done · \(formatBytes(t.doneBytes))\(files)\(skipped)"
-        case .failed: return "Failed: \(t.error)"
-        case .cancelled: return "Cancelled"
+            return L("transfers.of", formatBytes(t.doneBytes), formatBytes(t.totalBytes)) + " · \(formatBytes(t.bytesPerSec))/s\(eta)\(files)\(cur)"
+        case .done: return L("transfers.done") + " · \(formatBytes(t.doneBytes))\(files)\(skipped)"
+        case .failed: return L("transfers.failed", t.error)
+        case .cancelled: return L("transfers.cancelled")
         }
     }
 }
@@ -189,9 +194,9 @@ func formatDuration(_ secs: UInt64) -> String {
 extension SyncDirection {
     var label: String {
         switch self {
-        case .phoneToDesktop: return "Phone → Mac (import)"
-        case .desktopToPhone: return "Mac → Phone"
-        case .twoWay: return "Two-way"
+        case .phoneToDesktop: return L("sync.phone_to_mac")
+        case .desktopToPhone: return L("sync.mac_to_phone")
+        case .twoWay: return L("sync.two_way")
         }
     }
 }
@@ -199,11 +204,11 @@ extension SyncDirection {
 extension SyncActionKind {
     var label: String {
         switch self {
-        case .copyToPhone: return "Copy to phone"
-        case .copyToDesktop: return "Copy to Mac"
-        case .deleteOnPhone: return "Delete on phone"
-        case .deleteOnDesktop: return "Delete on Mac"
-        case .conflict: return "Conflict (keep both)"
+        case .copyToPhone: return L("sync.copy_to_phone")
+        case .copyToDesktop: return L("sync.copy_to_mac")
+        case .deleteOnPhone: return L("sync.delete_on_phone")
+        case .deleteOnDesktop: return L("sync.delete_on_mac")
+        case .conflict: return L("sync.conflict")
         }
     }
 }
@@ -225,13 +230,13 @@ struct SyncView: View {
             HStack {
                 Text("tab.sync").font(.headline)
                 Spacer()
-                Button("Add…") { adding = true }
+                Button("action.add") { adding = true }
             }.padding(8)
             List(pairs) { p in
                 HStack {
                     VStack(alignment: .leading) {
                         Text("\(p.localDir)  ⇄  \(p.remoteDir)").lineLimit(1).truncationMode(.middle)
-                        Text("\(model.name(for: p.device)) · \(p.direction.label)\(p.autoRun ? " · auto every 5 min" : "")").font(.caption).foregroundStyle(.secondary)
+                        Text("\(model.name(for: p.device)) · \(p.direction.label)\(p.autoRun ? " · " + L("sync.auto_5min") : "")").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("action.plan") { plan(p) }
@@ -242,7 +247,7 @@ struct SyncView: View {
                 Divider()
                 VStack(alignment: .leading) {
                     HStack {
-                        Text("\(actions.count) change(s)").font(.headline)
+                        Text(L("sync.changes", "\(actions.count)")).font(.headline)
                         Text("label.review_deletes").font(.caption).foregroundStyle(.orange)
                         Spacer()
                         Button("action.cancel") { review = nil }
@@ -271,8 +276,8 @@ struct SyncView: View {
     var addSheet: some View {
         Form {
             HStack {
-                TextField("Mac folder", text: $newLocal)
-                Button("Choose…") {
+                TextField("sync.mac_folder", text: $newLocal)
+                Button("action.choose") {
                     let p = NSOpenPanel()
                     p.canChooseDirectories = true
                     p.canChooseFiles = false
@@ -280,11 +285,11 @@ struct SyncView: View {
                     if p.runModal() == .OK { newLocal = p.url?.path ?? "" }
                 }
             }
-            TextField("Phone folder", text: $newRemote)
-            Picker("Direction", selection: $newDir) {
+            TextField("sync.phone_folder", text: $newRemote)
+            Picker("sync.direction", selection: $newDir) {
                 ForEach([SyncDirection.phoneToDesktop, .desktopToPhone, .twoWay], id: \.self) { Text($0.label).tag($0) }
             }
-            Toggle("Run automatically (no deletes without review)", isOn: $newAuto)
+            Toggle("sync.auto_run", isOn: $newAuto)
             HStack {
                 Spacer()
                 Button("action.cancel") { adding = false }
@@ -303,24 +308,24 @@ struct SyncView: View {
     func reload() { pairs = model.core?.syncPairs() ?? [] }
 
     func plan(_ p: SyncPairInfo) {
-        model.run("Sync", { try $0.planSync(id: p.id) }) { actions in
+        model.run(L("tab.sync"), { try $0.planSync(id: p.id) }) { actions in
             review = (p.id, actions)
             approved = Set(actions.filter { !$0.needsReview }.map(\.relPath))
-            if actions.isEmpty { model.flash("Already in sync") }
+            if actions.isEmpty { model.flash(L("sync.in_sync")) }
         }
     }
 
     func apply(_ id: Int64, _ actions: [SyncAction]) {
         let chosen = actions.filter { approved.contains($0.relPath) }
         applying = true
-        model.run("Sync", { core in Result { try core.applySync(id: id, actions: chosen) } }) { r in
+        model.run(L("tab.sync"), { core in Result { try core.applySync(id: id, actions: chosen) } }) { r in
             applying = false
             switch r {
             case .success(let errors):
                 review = nil
-                model.flash(errors.isEmpty ? "Sync done (\(chosen.count) changes)" : "Sync finished with \(errors.count) error(s): \(errors.first ?? "")")
+                model.flash(errors.isEmpty ? L("sync.done", "\(chosen.count)") : L("sync.done_errors", "\(errors.count)", errors.first ?? ""))
             case .failure(let e):
-                model.flash("Sync: \(AppModel.describe(e))")
+                model.flash(L("tab.sync") + ": \(AppModel.describe(e))")
             }
         }
     }
@@ -343,18 +348,18 @@ struct ContactsView: View {
             HStack {
                 TextField("label.search", text: $query).textFieldStyle(.roundedBorder).frame(width: 260)
                 Spacer()
-                Button("Load from phone") { load() }
+                Button("contacts.load") { load() }
                 Button("action.export") { export() }
             }.padding(8)
             Table(filtered) {
                 TableColumn("col.name") { c in Text(c.name) }
-                TableColumn("Phone") { c in Text(c.phones.joined(separator: ", ")).textSelection(.enabled) }
-                TableColumn("Email") { c in Text(c.emails.joined(separator: ", ")).textSelection(.enabled) }
-                TableColumn("Organisation") { c in Text(c.organization) }
+                TableColumn("col.phone") { c in Text(c.phones.joined(separator: ", ")).textSelection(.enabled) }
+                TableColumn("col.email") { c in Text(c.emails.joined(separator: ", ")).textSelection(.enabled) }
+                TableColumn("col.organisation") { c in Text(c.organization) }
             }
             .overlay {
                 if loading { ProgressView() }
-                else if contacts.isEmpty { Text("Contacts come from the companion app (Contacts permission).").foregroundStyle(.secondary) }
+                else if contacts.isEmpty { Text("contacts.empty").foregroundStyle(.secondary) }
             }
         }
     }
@@ -362,11 +367,11 @@ struct ContactsView: View {
     func load() {
         guard let s = model.selectedDevice?.serial else { return }
         loading = true
-        model.run("Contacts", { try $0.contacts(serial: s) }) { c in
+        // The spinner stops at once when loading fails (M24).
+        model.run(L("tab.contacts"), { try $0.contacts(serial: s) }, done: { c in
             contacts = c.sorted { $0.name < $1.name }
             loading = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { loading = false }
+        }, onError: { loading = false })
     }
 
     func export() {
@@ -375,6 +380,6 @@ struct ContactsView: View {
         p.nameFieldStringValue = "Contacts.vcf"
         p.allowedContentTypes = [UTType(filenameExtension: "vcf") ?? .data]
         guard p.runModal() == .OK, let url = p.url else { return }
-        model.run("Export", { try $0.exportContacts(serial: s, destPath: url.path) }) { n in model.flash("Exported \(n) contacts") }
+        model.run(L("action.export"), { try $0.exportContacts(serial: s, destPath: url.path) }) { n in model.flash(L("contacts.exported", "\(n)")) }
     }
 }

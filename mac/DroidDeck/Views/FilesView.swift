@@ -84,9 +84,10 @@ struct FilesView: View {
             if let error {
                 Text(error).foregroundStyle(.red).padding(8)
             }
+            editBanner
             if results != nil {
                 HStack {
-                    Text(searching ? "Searching the phone for “\(filter)”…" : "\(String(localized: "label.search_results")): \(results?.count ?? 0) for “\(filter)” in \(displayPath)")
+                    Text(searching ? L("files.searching", filter) : "\(L("label.search_results")): " + L("files.results_for", "\(results?.count ?? 0)", filter, displayPath))
                         .font(.callout)
                     if searching { ProgressView().controlSize(.small) }
                     Spacer()
@@ -112,7 +113,7 @@ struct FilesView: View {
             for (id, local) in pendingOpen {
                 guard let t = new[id], t.state != .queued, t.state != .running else { continue }
                 pendingOpen[id] = nil
-                if t.state == .done { NSWorkspace.shared.open(URL(fileURLWithPath: local)) }
+                if t.state == .done { model.openLocal(URL(fileURLWithPath: local)) }
             }
             for (id, local) in pendingLook {
                 guard let t = new[id], t.state != .queued, t.state != .running else { continue }
@@ -133,7 +134,7 @@ struct FilesView: View {
                     Button("action.cancel") { renaming = nil }
                     Button("OK") {
                         let to = (e.path as NSString).deletingLastPathComponent + "/" + newName
-                        act("Rename") { try $0.rename(serial: $1, from: e.path, to: to) }
+                        act(L("action.rename")) { try $0.rename(serial: $1, from: e.path, to: to) }
                         renaming = nil
                     }.keyboardShortcut(.defaultAction)
                 }
@@ -142,10 +143,10 @@ struct FilesView: View {
         .confirmationDialog("msg.confirm_delete", isPresented: $confirmDelete) {
             Button("action.delete", role: .destructive) {
                 let paths = Array(selection)
-                act("Delete") { core, s in for p in paths { try core.delete(serial: s, path: p) } }
+                act(L("action.delete")) { core, s in for p in paths { try core.delete(serial: s, path: p) } }
             }
         } message: {
-            Text("\(selection.count) item(s)")
+            Text(L("files.n_items", "\(selection.count)"))
         }
     }
 
@@ -159,7 +160,7 @@ struct FilesView: View {
             .width(90)
         TableColumn("col.modified", value: \FileEntry.mtime) { e in Text(formatDate(e.mtime)) }
             .width(160)
-        TableColumn("col.kind", value: \FileEntry.kind, comparator: .localizedStandard) { e in Text(e.isDir ? "Folder" : e.kind.uppercased()).foregroundStyle(.secondary) }
+        TableColumn("col.kind", value: \FileEntry.kind, comparator: .localizedStandard) { e in Text(e.isDir ? L("col.folder") : e.kind.uppercased()).foregroundStyle(.secondary) }
             .width(70)
         if results != nil {
             TableColumn("col.folder", value: \FileEntry.folder, comparator: .localizedStandard) { e in
@@ -223,7 +224,7 @@ struct FilesView: View {
                 .frame(width: 200)
                 .onSubmit { searchPhone() }
                 .onChange(of: filter) { _, q in if q.isEmpty { closeSearch() } }
-                .help("Type to filter this folder; press Return to search this folder and everything in it on the phone")
+                .help(Text("files.filter_help"))
             Button { searchPhone() } label: { Image(systemName: "magnifyingglass") }
                 .help(Text("action.search_phone")).disabled(filter.trimmingCharacters(in: .whitespaces).isEmpty)
             Menu {
@@ -311,10 +312,13 @@ struct FilesView: View {
     func reloadVolumes() async {
         guard let core = model.core, let s = serial else { entries = []; volumes = []; return }
         let vols = await Task.detached { core.volumes(serial: s) }.value
+        guard s == serial else { return } // another phone was chosen meanwhile
         volumes = vols
-        if loadedSerial != s || !vols.contains(where: { path.hasPrefix($0.path) }) {
+        // Keyed by phone, so a USB ↔ Wi-Fi switch keeps the folder (M14).
+        let phone = model.selectedKey ?? s
+        if loadedSerial != phone || !vols.contains(where: { path.hasPrefix($0.path) }) {
             path = vols.first?.path ?? "/"
-            loadedSerial = s
+            loadedSerial = phone
         }
         reload()
     }
@@ -326,6 +330,9 @@ struct FilesView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result { try core.listDir(serial: s, path: p) }
             DispatchQueue.main.async {
+                // A slower, older listing must not replace the folder shown now,
+                // which New folder and Upload act on (M19).
+                guard p == path, s == serial else { return }
                 loading = false
                 switch r {
                 case .success(let list):
@@ -395,7 +402,7 @@ struct FilesView: View {
                     Button(c.label) { go(c.path) }.buttonStyle(.borderless).lineLimit(1)
                 }
                 Button { pathText = path; editingPath = true } label: { Image(systemName: "pencil") }
-                    .help("Type a path").keyboardShortcut("l", modifiers: .command)
+                    .help(Text("files.type_path")).keyboardShortcut("l", modifiers: .command)
             }
             .font(.callout)
         }
@@ -423,7 +430,7 @@ struct FilesView: View {
         let clashes = (try? core.phoneConflicts(serial: s, paths: clip.paths, destDir: dir)) ?? []
         guard let policy = FilesView.askConflict(clashes) else { return }
         let paths = clip.paths, cut = clip.cut
-        model.run(cut ? "Move" : "Copy", { core in
+        model.run(L(cut ? "action.cut" : "action.copy"), { core in
             cut ? try core.moveItems(serial: s, paths: paths, destDir: dir, policy: policy)
                 : try core.copyItems(serial: s, paths: paths, destDir: dir, policy: policy)
         }) { _ in
@@ -459,14 +466,14 @@ struct FilesView: View {
     /// Open: fetch a read-only copy through the queue, then open it (FM7).
     func openFile(_ e: FileEntry) {
         guard let s = serial else { return }
-        model.run("Open", { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
+        model.run(L("action.open"), { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
             pendingOpen[c.transferId] = c.localPath
         }
     }
 
     func quickLook(_ e: FileEntry) {
         guard let s = serial else { return }
-        model.run("Quick Look", { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
+        model.run(L("action.quick_look"), { try $0.openCopy(serial: s, remotePath: e.path) }) { c in
             pendingLook[c.transferId] = c.localPath
         }
     }
@@ -476,9 +483,9 @@ struct FilesView: View {
         let sel = shown.filter { selection.contains($0.path) }
         let selSize = sel.filter { !$0.isDir }.reduce(UInt64(0)) { $0 + $1.size }
         let vol = volumes.first { path == $0.path || path.hasPrefix($0.path + "/") }
-        var parts = ["\(shown.count) items"]
-        if !sel.isEmpty { parts.append("\(sel.count) selected (\(formatBytes(selSize)))") }
-        if let vol, vol.totalBytes > 0 { parts.append("\(formatBytes(vol.freeBytes)) free") }
+        var parts = [L("files.n_items", "\(shown.count)")]
+        if !sel.isEmpty { parts.append(L("files.n_selected", "\(sel.count)", formatBytes(selSize))) }
+        if let vol, vol.totalBytes > 0 { parts.append(L("files.free", formatBytes(vol.freeBytes))) }
         return Text(parts.joined(separator: " · "))
             .font(.caption).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -502,9 +509,42 @@ struct FilesView: View {
     /// Edit in place: pull to a temp copy, open it, push back on every save.
     func edit(_ e: FileEntry) {
         guard let s = serial else { return }
-        model.run("Edit", { try $0.editInPlace(serial: s, remotePath: e.path) }) { local in
-            NSWorkspace.shared.open(URL(fileURLWithPath: local))
-            model.flash("Editing \(e.name) — saves go back to the phone")
+        model.run(L("action.edit"), { try $0.editInPlace(serial: s, remotePath: e.path) }) { local in
+            model.openLocal(URL(fileURLWithPath: local))
+            model.flash(L("files.editing_one", e.name))
+        }
+    }
+
+    /// Files open for editing in place on this phone; a failed save shows up
+    /// here and as a message (M18).
+    @ViewBuilder var editBanner: some View {
+        let mine = model.editSessions.filter { e in
+            guard let d = model.selectedDevice else { return false }
+            return e.device == d.serial || d.otherRoutes.contains(e.device) || (!d.phoneId.isEmpty && e.device == d.phoneId)
+        }
+        if !mine.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: mine.contains { !$0.lastError.isEmpty } ? "exclamationmark.triangle.fill" : "pencil.circle")
+                    .foregroundStyle(mine.contains { !$0.lastError.isEmpty } ? Color.orange : Color.accentColor)
+                Text(L("files.editing", "\(mine.count)")).font(.callout)
+                Menu {
+                    ForEach(mine, id: \.localPath) { e in
+                        Menu {
+                            Text(L("files.saved_times", "\(e.uploads)"))
+                            if !e.lastError.isEmpty { Text(e.lastError) }
+                            Button("action.open") { NSWorkspace.shared.open(URL(fileURLWithPath: e.localPath)) }
+                            Button("action.show_in_finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: e.localPath)]) }
+                            Button("action.stop_editing") { model.stopEdit(e) }
+                        } label: {
+                            Text((e.lastError.isEmpty ? "" : "⚠︎ ") + (e.remotePath as NSString).lastPathComponent)
+                        }
+                    }
+                } label: { Text("files.edit_sessions") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(.quaternary.opacity(0.4))
         }
     }
 
@@ -513,15 +553,15 @@ struct FilesView: View {
             Button("action.open") { open(ids) }
             if results != nil { Button("action.show_in_folder") { showInFolder(e) } }
             if !e.isDir { Button("action.edit") { edit(e) } }
-            if !e.isDir { Button("Quick Look") { quickLook(e) } }
+            if !e.isDir { Button("action.quick_look") { quickLook(e) } }
             if e.isDir, phoneClip != nil { Button("action.paste_into") { paste(into: e.path) } }
             Button("action.rename") { newName = e.name; renaming = e }
-            Button("action.duplicate") { act("Duplicate") { _ = try $0.duplicate(serial: $1, path: e.path) } }
+            Button("action.duplicate") { act(L("action.duplicate")) { _ = try $0.duplicate(serial: $1, path: e.path) } }
             if e.name.lowercased().hasSuffix(".apk") {
                 Button("action.install_apk") {
                     guard let s = serial else { return }
                     let tmp = FileManager.default.temporaryDirectory.path
-                    model.run("Install", { core in
+                    model.run(L("action.install_apk"), { core in
                         let id = try core.pullMany(serial: s, remotePaths: [e.path], localDir: tmp, policy: .replace)[0]
                         while let t = core.transfers().first(where: { $0.id == id }), t.state == .queued || t.state == .running { Thread.sleep(forTimeInterval: 0.2) }
                         return try core.installApk(serial: s, apkPath: tmp + "/" + e.name)
@@ -541,11 +581,12 @@ struct FilesView: View {
     }
 
     func newFolder() {
-        var name = "New folder"
+        let base = L("action.new_folder")
+        var name = base
         var i = 2
-        while entries.contains(where: { $0.name == name }) { name = "New folder \(i)"; i += 1 }
+        while entries.contains(where: { $0.name == name }) { name = "\(base) \(i)"; i += 1 }
         let p = path + "/" + name
-        act("New folder") { try $0.mkdir(serial: $1, path: p) }
+        act(base) { try $0.mkdir(serial: $1, path: p) }
     }
 
     static func parent(_ p: String) -> String {
@@ -588,7 +629,7 @@ struct FilesView: View {
             dir = d
         }
         guard let policy = FilesView.askConflict(core.pullConflicts(remotePaths: paths, localDir: dir)) else { return }
-        model.run("Copy", { core in try core.pullMany(serial: s, remotePaths: paths, localDir: dir, policy: policy) }) { _ in
+        model.run(L("action.download"), { core in try core.pullMany(serial: s, remotePaths: paths, localDir: dir, policy: policy) }) { _ in
             model.section = .transfers
         }
     }
@@ -614,10 +655,11 @@ struct FilesView: View {
                         progress.completedUnitCount = Int64(t.doneBytes)
                         if t.state == .done { break }
                         if t.state == .failed || t.state == .cancelled {
-                            throw CoreError.Device(msg: t.error.isEmpty ? "copy failed" : t.error)
+                            throw CoreError.Device(msg: t.error.isEmpty ? L("msg.copy_failed") : t.error)
                         }
                         Thread.sleep(forTimeInterval: 0.1)
                     }
+                    AppModel.quarantine(dir.appendingPathComponent(name).path) // before Finder copies it (M10)
                     completion(dir.appendingPathComponent(name), false, nil)
                 } catch {
                     completion(nil, false, error)
@@ -651,6 +693,6 @@ struct FilesView: View {
         let here = Set(entries.map { $0.name.lowercased() })
         let clashes = urls.map(\.lastPathComponent).filter { here.contains($0.lowercased()) }
         guard let policy = FilesView.askConflict(clashes) else { return }
-        model.run("Copy", { core in try core.pushMany(serial: s, localPaths: urls.map(\.path), remoteDir: dir, policy: policy) }) { _ in }
+        model.run(L("action.upload"), { core in try core.pushMany(serial: s, localPaths: urls.map(\.path), remoteDir: dir, policy: policy) }) { _ in }
     }
 }

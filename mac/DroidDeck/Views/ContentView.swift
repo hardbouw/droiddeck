@@ -13,19 +13,19 @@ struct ContentView: View {
                         .font(.title2).foregroundStyle(Color.accentColor)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("DroidDeck").font(.headline)
-                        Text("Your phone, connected.").font(.caption).foregroundStyle(.secondary)
+                        Text("app.tagline").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(20)
                 List(selection: $model.section) {
-                    navGroup("Workspace", [.devices, .files, .photos, .clipboard])
-                    navGroup("Phone", [.contacts, .apps])
-                    navGroup("Tools", [.mirror, .webcam, .transfers, .sync, .speedTest])
-                    navGroup("Preferences", [.settings])
+                    navGroup("nav.workspace", [.devices, .files, .photos, .clipboard])
+                    navGroup("nav.phone", [.contacts, .apps])
+                    navGroup("nav.tools", [.mirror, .webcam, .transfers, .sync, .speedTest])
+                    navGroup("nav.preferences", [.settings])
                 }
                 .listStyle(.sidebar)
                 Divider().padding(.horizontal, 16)
-                Label(model.selectedDevice?.name ?? "Ready to connect",
+                Label(model.selectedDevice?.name ?? L("label.ready_to_connect"),
                       systemImage: model.selectedDevice == nil ? "circle.dotted" : "checkmark.circle.fill")
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).padding(18)
@@ -34,7 +34,7 @@ struct ContentView: View {
         } detail: {
             VStack(spacing: 0) {
                 if let err = model.startError {
-                    Text("DroidDeck core failed to start: \(err)").foregroundStyle(.red).padding()
+                    Text(L("msg.core_failed", err)).foregroundStyle(.red).padding()
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(model.section.titleKey).font(.system(size: 28, weight: .bold, design: .rounded))
@@ -91,7 +91,7 @@ struct ContentView: View {
         .animation(.default, value: model.toast)
     }
 
-    @ViewBuilder private func navGroup(_ title: String, _ items: [NavSection]) -> some View {
+    @ViewBuilder private func navGroup(_ title: LocalizedStringKey, _ items: [NavSection]) -> some View {
         Section(title) {
             ForEach(items) { s in
                 Label(s.titleKey, systemImage: s.icon).padding(.vertical, 4).tag(s)
@@ -102,11 +102,11 @@ struct ContentView: View {
     @ViewBuilder var detail: some View {
         if model.readyDevices.isEmpty && [.files, .photos, .apps, .contacts, .mirror, .webcam].contains(model.section) {
             ContentUnavailableView {
-                Label("Connect your phone", systemImage: model.section.icon)
+                Label("label.connect_phone", systemImage: model.section.icon)
             } description: {
-                Text("Connect your Android phone to start using this workspace.")
+                Text("hint.connect_workspace")
             } actions: {
-                Button("View devices") { model.section = .devices }.buttonStyle(.borderedProminent)
+                Button("action.view_devices") { model.section = .devices }.buttonStyle(.borderedProminent)
             }
         } else {
             connectedDetail
@@ -180,7 +180,7 @@ struct PairingSheet: View {
             if let img = NSImage(contentsOfFile: ticket.qrPngPath) {
                 Image(nsImage: img).interpolation(.none).resizable().frame(width: 300, height: 300)
             }
-            Text("Desktop certificate \(ticket.fingerprint)").font(.caption.monospaced())
+            Text(L("label.desktop_cert", ticket.fingerprint)).font(.caption.monospaced())
             Text(ticket.uri).font(.caption2.monospaced()).textSelection(.enabled).lineLimit(3).foregroundStyle(.secondary)
             HStack {
                 Button("action.cancel") {
@@ -197,18 +197,18 @@ struct PairingSheet: View {
 extension NavSection {
     var subtitle: String {
         switch self {
-        case .devices: return "A little closer to your phone. Everything starts here."
-        case .files: return "Browse, send, and open files across your devices."
-        case .photos: return "Your latest moments, on a bigger screen."
-        case .clipboard: return "Pick up a thought where you left it."
-        case .contacts: return "Your people, within reach."
-        case .apps: return "Manage the apps installed on your phone."
-        case .mirror: return "Your phone screen, with room to do more."
-        case .webcam: return "Put your phone’s camera to work."
-        case .transfers: return "Follow every file from here to there."
-        case .sync: return "Keep your folders moving together."
-        case .speedTest: return "See how fast your connection can go."
-        case .settings: return "Make DroidDeck feel like yours."
+        case .devices: return L("sub.devices")
+        case .files: return L("sub.files")
+        case .photos: return L("sub.photos")
+        case .clipboard: return L("sub.clipboard")
+        case .contacts: return L("sub.contacts")
+        case .apps: return L("sub.apps")
+        case .mirror: return L("sub.mirror")
+        case .webcam: return L("sub.webcam")
+        case .transfers: return L("sub.transfers")
+        case .sync: return L("sub.sync")
+        case .speedTest: return L("sub.speed_test")
+        case .settings: return L("sub.settings")
         }
     }
 }

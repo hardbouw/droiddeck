@@ -35,42 +35,42 @@ struct SpeedTestView: View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section {
-                    Picker("Connection", selection: $routeId) {
-                        if routes.isEmpty { Text("No phone connected").tag("") }
+                    Picker("col.connection", selection: $routeId) {
+                        if routes.isEmpty { Text("speed.no_phone").tag("") }
                         ForEach(routes, id: \.id) { r in Text("\(r.kind) — \(r.detail)").tag(r.id) }
                     }
                     .onChange(of: routeId) { _, _ in note = "" }
-                    Picker("Test size", selection: $sizeMb) {
+                    Picker("speed.size", selection: $sizeMb) {
                         Text("10 MB").tag(UInt32(10))
                         Text("50 MB").tag(UInt32(50))
                         Text("200 MB").tag(UInt32(200))
                         Text("500 MB").tag(UInt32(500))
                     }
                     .pickerStyle(.segmented)
-                    TextField("Label (cable or network name)", text: $note, prompt: Text(route?.detail ?? "e.g. Anker USB-C cable"))
+                    TextField("speed.label", text: $note, prompt: Text(route?.detail ?? L("speed.label_example")))
                     HStack {
-                        Button(running ? "Testing…" : "Run speed test") { run() }
+                        Button(LocalizedStringKey(running ? "speed.testing" : "speed.run")) { run() }
                             .buttonStyle(.borderedProminent)
                             .disabled(running || route == nil)
                         Button("action.refresh") { loadRoutes() }.disabled(running)
                         Spacer()
-                        Text("Upload then download of random data, plus 7 round trips for latency. 1 MB/s = 8 Mbit/s.")
+                        Text("speed.info")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if running {
                         VStack(alignment: .leading, spacing: 4) {
                             ProgressView(value: progress.fraction)
-                            Text("\(progress.phase.capitalized) \(Int(progress.fraction * 100))%  ·  \(String(format: "%.1f", progress.mbps)) MB/s")
+                            Text("\(phaseLabel(progress.phase)) \(Int(progress.fraction * 100))%  ·  \(String(format: "%.1f", progress.mbps)) MB/s")
                                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
                 }
                 if let r = last {
-                    Section("Result") {
+                    Section("speed.result") {
                         HStack(spacing: 28) {
-                            stat("Upload", String(format: "%.1f", r.uploadMbps), "MB/s")
-                            stat("Download", String(format: "%.1f", r.downloadMbps), "MB/s")
-                            stat("Latency", String(format: "%.0f", r.latencyMs), "ms")
+                            stat(L("speed.upload"), String(format: "%.1f", r.uploadMbps), "MB/s")
+                            stat(L("speed.download"), String(format: "%.1f", r.downloadMbps), "MB/s")
+                            stat(L("speed.latency"), String(format: "%.0f", r.latencyMs), "ms")
                             Spacer()
                             VStack(alignment: .trailing) {
                                 Text(r.routeKind).bold()
@@ -84,19 +84,19 @@ struct SpeedTestView: View {
             .frame(maxHeight: last == nil ? 300 : 420)
 
             HStack {
-                Text("History").font(.headline)
+                Text("speed.history").font(.headline)
                 Spacer()
-                Text("Right-click a row to delete it").font(.caption).foregroundStyle(.secondary)
+                Text("speed.history_hint").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12).padding(.top, 4)
             Table(history) {
-                TableColumn("When") { r in Text(formatDate(r.ts)) }.width(140)
-                TableColumn("Connection") { r in Text(r.routeKind) }.width(110)
-                TableColumn("Label") { r in Text(r.note.isEmpty ? r.routeDetail : r.note).help(r.routeDetail) }
-                TableColumn("Size") { r in Text(formatBytes(r.sizeBytes)) }.width(70)
-                TableColumn("Upload") { r in Text(String(format: "%.1f MB/s", r.uploadMbps)).monospacedDigit() }.width(90)
-                TableColumn("Download") { r in Text(String(format: "%.1f MB/s", r.downloadMbps)).monospacedDigit() }.width(90)
-                TableColumn("Latency") { r in Text(String(format: "%.0f ms", r.latencyMs)).monospacedDigit() }.width(70)
+                TableColumn("col.time") { r in Text(formatDate(r.ts)) }.width(140)
+                TableColumn("col.connection") { r in Text(r.routeKind) }.width(110)
+                TableColumn("speed.label_col") { r in Text(r.note.isEmpty ? r.routeDetail : r.note).help(r.routeDetail) }
+                TableColumn("col.size") { r in Text(formatBytes(r.sizeBytes)) }.width(70)
+                TableColumn("speed.upload") { r in Text(String(format: "%.1f MB/s", r.uploadMbps)).monospacedDigit() }.width(90)
+                TableColumn("speed.download") { r in Text(String(format: "%.1f MB/s", r.downloadMbps)).monospacedDigit() }.width(90)
+                TableColumn("speed.latency") { r in Text(String(format: "%.0f ms", r.latencyMs)).monospacedDigit() }.width(70)
             }
             .contextMenu(forSelectionType: Int64.self) { ids in
                 Button("action.delete", role: .destructive) {
@@ -106,6 +106,15 @@ struct SpeedTestView: View {
             }
         }
         .task(id: model.selectedDevice?.serial) { loadRoutes(); loadHistory() }
+    }
+
+    func phaseLabel(_ phase: String) -> String {
+        switch phase {
+        case "latency": return L("speed.latency")
+        case "upload": return L("speed.upload")
+        case "download": return L("speed.download")
+        default: return phase.capitalized
+        }
     }
 
     func stat(_ title: String, _ value: String, _ unit: String) -> some View {
@@ -120,7 +129,7 @@ struct SpeedTestView: View {
 
     func loadRoutes() {
         guard let s = model.selectedDevice?.serial else { routes = []; routeId = ""; return }
-        model.run("Speed test", { $0.speedRoutes(serial: s) }) { r in
+        model.run(L("tab.speed_test"), { $0.speedRoutes(serial: s) }) { r in
             routes = r
             if !r.contains(where: { $0.id == routeId }) { routeId = r.first?.id ?? "" }
         }
@@ -148,7 +157,7 @@ struct SpeedTestView: View {
                 let msg = AppModel.describe(error)
                 DispatchQueue.main.async {
                     running = false
-                    model.flash("Speed test: \(msg)")
+                    model.flash(L("tab.speed_test") + ": \(msg)")
                 }
             }
         }
