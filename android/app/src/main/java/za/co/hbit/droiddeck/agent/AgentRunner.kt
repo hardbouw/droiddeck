@@ -62,6 +62,24 @@ object AgentRunner {
     @Volatile private var answerLatch: CountDownLatch? = null
     private var thread: Thread? = null
     private lateinit var appContext: Context
+    private var restored = false
+
+    /** Puts back the conversation saved before the app was last closed (once per process). */
+    fun restore(ctx: Context) {
+        if (restored) return
+        restored = true
+        if (!::appContext.isInitialized) appContext = ctx.applicationContext
+        if (log.isEmpty()) log.addAll(HistoryStore.load(ctx))
+    }
+
+    /** "Clear conversation": empties the screen and the saved copy. */
+    fun clear(ctx: Context) {
+        log.clear()
+        status.value = Status.IDLE
+        HistoryStore.save(ctx, emptyList())
+    }
+
+    private fun persist() { if (::appContext.isInitialized) HistoryStore.save(appContext, log.toList()) }
 
     /** One tool result as sent to Claude: in full, and shortened once it is old. */
     private class Result(val id: String, val full: String, val short: String, val image: ByteArray?, val error: Boolean)
@@ -76,6 +94,7 @@ object AgentRunner {
     private fun ui(block: () -> Unit) = main.post(block)
     private fun add(kind: String, text: String) = ui {
         log.add(Entry(kind, text))
+        persist()
         // Show the step (or the agent's latest remark) in the notification while it works.
         if (kind == "step" || kind == "agent") AgentService.instance?.let { if (isBusy) it.showNotification(text) }
     }
@@ -87,12 +106,14 @@ object AgentRunner {
         AgentService.instance ?: return "Turn on agent control first."
         stopRequested = false
         appContext = ctx.applicationContext
+        restore(appContext)
         PhotoStore.clear(appContext)
         SheetStore.begin()
         // The conversation carries on until the owner chooses "Clear conversation": a new message
         // such as "just do November" refers to the earlier ones, so the run gets them as context.
         val earlier = earlierConversation()
         log.add(Entry("you", task))
+        persist()
         status.value = Status.RUNNING
         AgentService.instance?.showNotification(task)
         thread = Thread({ run(key, task, earlier) }, "droiddeck-agent").apply { start() }

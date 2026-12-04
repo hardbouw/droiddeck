@@ -98,6 +98,7 @@ private fun AgentScreen(onAnswered: () -> Unit) {
     val status by AgentRunner.status
     val question by AgentRunner.question
     val busy = status == AgentRunner.Status.RUNNING || status == AgentRunner.Status.ASKING
+    remember { AgentRunner.restore(ctx); true }
     val log = AgentRunner.log
     val rows = rows(log, status == AgentRunner.Status.DONE)
     val listState = rememberLazyListState()
@@ -137,7 +138,7 @@ private fun AgentScreen(onAnswered: () -> Unit) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.agent_clear)) },
                                 enabled = !busy && log.isNotEmpty(),
-                                onClick = { log.clear(); AgentRunner.status.value = AgentRunner.Status.IDLE; menu = false },
+                                onClick = { AgentRunner.clear(ctx); menu = false },
                             )
                             if (toolifyUser == null) {
                                 DropdownMenuItem(
