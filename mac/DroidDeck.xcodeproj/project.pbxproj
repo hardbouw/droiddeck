@@ -139,7 +139,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					9F39B715013FAF801DB3AA7C = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = 4CJC3Z3922;
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -195,7 +195,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nV=\"$PROJECT_DIR/../vendor\"\nif [ -x \"$V/platform-tools/adb\" ]; then\n  mkdir -p \"$RES/platform-tools\"\n  cp -f \"$V/platform-tools/adb\" \"$RES/platform-tools/adb\"\n  cp -f \"$V/platform-tools/NOTICE.txt\" \"$RES/platform-tools/NOTICE.txt\" 2>/dev/null || true\nelse\n  echo \"warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh\"\nfi\n# Build number = git commit count (same scheme as the Android app).\nif COUNT=$(git -C \"$PROJECT_DIR/..\" rev-list --count HEAD 2>/dev/null); then\n  /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $COUNT\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nfi\nif [ -f \"$V/scrcpy-server\" ]; then\n  cp -f \"$V/scrcpy-server\" \"$RES/scrcpy-server\"\nelse\n  echo \"warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh\"\nfi\n";
+			shellScript = "set -e\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nV=\"$PROJECT_DIR/../vendor\"\nif [ -x \"$V/platform-tools/adb\" ]; then\n  mkdir -p \"$RES/platform-tools\"\n  cp -f \"$V/platform-tools/adb\" \"$RES/platform-tools/adb\"\n  cp -f \"$V/platform-tools/NOTICE.txt\" \"$RES/platform-tools/NOTICE.txt\" 2>/dev/null || true\nelse\n  echo \"error: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh\"\n  exit 1\nfi\n# Build number = git commit count (same scheme as the Android app).\nif COUNT=$(git -C \"$PROJECT_DIR/..\" rev-list --count HEAD 2>/dev/null); then\n  /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $COUNT\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nfi\nif [ -f \"$V/scrcpy-server\" ]; then\n  cp -f \"$V/scrcpy-server\" \"$RES/scrcpy-server\"\nelse\n  echo \"error: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh\"\n  exit 1\nfi\n# Sign the bundled adb with the app's identity before Xcode seals the\n# bundle (scrcpy-server is a jar: it is sealed as a resource).\nif [ -n \"$EXPANDED_CODE_SIGN_IDENTITY\" ] && [ \"$CODE_SIGNING_ALLOWED\" != \"NO\" ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$RES/platform-tools/adb\"\nfi\n";
 		};
 		68CBD08B170641374B956DFD /* Build Rust core */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -260,11 +260,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DroidDeck/DroidDeck.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4CJC3Z3922;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/Generated";
@@ -346,11 +346,11 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = DroidDeck/DroidDeck.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4CJC3Z3922;
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/Generated";
