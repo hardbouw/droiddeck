@@ -25,10 +25,12 @@ targets:
         PRODUCT_NAME: DroidDeck
         INFOPLIST_FILE: DroidDeck/Info.plist
         CODE_SIGN_ENTITLEMENTS: DroidDeck/DroidDeck.entitlements
-        # "Sign to Run Locally". Switch to your free personal team in Xcode if you prefer.
-        CODE_SIGN_IDENTITY: "-"
+        # Signed with Hardus's free personal team (decision D5, audit M22), so macOS
+        # keeps privacy grants (Notifications, Local Network, USB) across builds.
+        # Team ID = the OU of the "Apple Development" certificate in the keychain.
+        CODE_SIGN_IDENTITY: "Apple Development"
         CODE_SIGN_STYLE: Manual
-        DEVELOPMENT_TEAM: ""
+        DEVELOPMENT_TEAM: 4CJC3Z3922
         ENABLE_HARDENED_RUNTIME: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_INCLUDE_PATHS: $(PROJECT_DIR)/Generated
@@ -58,7 +60,8 @@ targets:
             cp -f "$V/platform-tools/adb" "$RES/platform-tools/adb"
             cp -f "$V/platform-tools/NOTICE.txt" "$RES/platform-tools/NOTICE.txt" 2>/dev/null || true
           else
-            echo "warning: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh"
+            echo "error: vendor/platform-tools missing — run scripts/fetch-platform-tools.sh"
+            exit 1
           fi
           # Build number = git commit count (same scheme as the Android app).
           if COUNT=$(git -C "$PROJECT_DIR/.." rev-list --count HEAD 2>/dev/null); then
@@ -67,5 +70,11 @@ targets:
           if [ -f "$V/scrcpy-server" ]; then
             cp -f "$V/scrcpy-server" "$RES/scrcpy-server"
           else
-            echo "warning: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh"
+            echo "error: vendor/scrcpy-server missing — run scripts/fetch-scrcpy-server.sh"
+            exit 1
+          fi
+          # Sign the bundled adb with the app's identity before Xcode seals the
+          # bundle (scrcpy-server is a jar: it is sealed as a resource).
+          if [ -n "$EXPANDED_CODE_SIGN_IDENTITY" ] && [ "$CODE_SIGNING_ALLOWED" != "NO" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$RES/platform-tools/adb"
           fi

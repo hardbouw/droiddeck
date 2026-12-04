@@ -5727,16 +5727,28 @@ public struct SyncPairInfo {
     public var remoteDir: String
     public var direction: SyncDirection
     public var autoRun: Bool
+    /**
+     * SY3: when the pair last ran (unix seconds, 0 = never) and what happened, e.g.
+     * "auto: 3 copied" or "12 copied, 1 error: …".
+     */
+    public var lastRun: Int64
+    public var lastResult: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: Int64, device: String, localDir: String, remoteDir: String, direction: SyncDirection, autoRun: Bool) {
+    public init(id: Int64, device: String, localDir: String, remoteDir: String, direction: SyncDirection, autoRun: Bool, 
+        /**
+         * SY3: when the pair last ran (unix seconds, 0 = never) and what happened, e.g.
+         * "auto: 3 copied" or "12 copied, 1 error: …".
+         */lastRun: Int64, lastResult: String) {
         self.id = id
         self.device = device
         self.localDir = localDir
         self.remoteDir = remoteDir
         self.direction = direction
         self.autoRun = autoRun
+        self.lastRun = lastRun
+        self.lastResult = lastResult
     }
 }
 
@@ -5765,6 +5777,12 @@ extension SyncPairInfo: Equatable, Hashable {
         if lhs.autoRun != rhs.autoRun {
             return false
         }
+        if lhs.lastRun != rhs.lastRun {
+            return false
+        }
+        if lhs.lastResult != rhs.lastResult {
+            return false
+        }
         return true
     }
 
@@ -5775,6 +5793,8 @@ extension SyncPairInfo: Equatable, Hashable {
         hasher.combine(remoteDir)
         hasher.combine(direction)
         hasher.combine(autoRun)
+        hasher.combine(lastRun)
+        hasher.combine(lastResult)
     }
 }
 
@@ -5792,7 +5812,9 @@ public struct FfiConverterTypeSyncPairInfo: FfiConverterRustBuffer {
                 localDir: FfiConverterString.read(from: &buf), 
                 remoteDir: FfiConverterString.read(from: &buf), 
                 direction: FfiConverterTypeSyncDirection.read(from: &buf), 
-                autoRun: FfiConverterBool.read(from: &buf)
+                autoRun: FfiConverterBool.read(from: &buf), 
+                lastRun: FfiConverterInt64.read(from: &buf), 
+                lastResult: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -5803,6 +5825,8 @@ public struct FfiConverterTypeSyncPairInfo: FfiConverterRustBuffer {
         FfiConverterString.write(value.remoteDir, into: &buf)
         FfiConverterTypeSyncDirection.write(value.direction, into: &buf)
         FfiConverterBool.write(value.autoRun, into: &buf)
+        FfiConverterInt64.write(value.lastRun, into: &buf)
+        FfiConverterString.write(value.lastResult, into: &buf)
     }
 }
 

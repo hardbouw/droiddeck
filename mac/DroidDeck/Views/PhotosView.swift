@@ -23,19 +23,19 @@ struct PhotosView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("", selection: $album) { ForEach(albums, id: \.self) { Text($0) } }.frame(width: 200)
-                Text("\(shown.count) items · \(selectedShown.count) selected · \(shown.filter { imported.contains($0.path) }.count) on this Mac").foregroundStyle(.secondary)
+                Picker("", selection: $album) { ForEach(albums, id: \.self) { Text($0 == "All" ? L("photos.all") : $0).tag($0) } }.frame(width: 200)
+                Text(L("photos.counts", "\(shown.count)", "\(selectedShown.count)", "\(shown.filter { imported.contains($0.path) }.count)")).foregroundStyle(.secondary)
                 Spacer()
                 Button("action.refresh") { Task { await load() } }
                 Button("action.import") { importItems(selectedShown) }.disabled(selectedShown.isEmpty)
                 // Only what isn't on the Mac yet, into the remembered folder (PH9).
                 Button("action.import_new") { importItems(shown.filter { !imported.contains($0.path) }, ask: importFolder == nil) }
                     .disabled(shown.isEmpty)
-                    .help(importFolder.map { "Into \(($0 as NSString).abbreviatingWithTildeInPath)" } ?? "")
+                    .help(importFolder.map { L("photos.into", ($0 as NSString).abbreviatingWithTildeInPath) } ?? "")
                 Button("action.import_all") { importItems(shown) }.disabled(shown.isEmpty)
             }
             .padding(8)
-            Text("Import copies to your Mac and skips files already there. Nothing is deleted from the phone.")
+            Text("photos.import_info")
                 .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
             Divider()
             if let error { Text(error).foregroundStyle(.red).padding() }
@@ -91,7 +91,7 @@ struct PhotosView: View {
     /// Import into the remembered folder; `ask` (or none yet) shows the folder picker.
     func importItems(_ list: [PhotoItem], ask: Bool = true) {
         guard let s = model.selectedDevice?.serial, !list.isEmpty else {
-            if !list.isEmpty || !ask { model.flash("Everything here is already on this Mac") }
+            if !list.isEmpty || !ask { model.flash(L("photos.all_here")) }
             return
         }
         var dir = importFolder
@@ -107,9 +107,9 @@ struct PhotosView: View {
         }
         guard let dir else { return }
         let paths = list.map(\.path)
-        model.run("Import", { try $0.importPhotos(serial: s, remotePaths: paths, destDir: dir) }) { ids in
+        model.run(L("action.import"), { try $0.importPhotos(serial: s, remotePaths: paths, destDir: dir) }) { ids in
             importFolder = dir
-            model.flash("Importing \(ids.count) item(s)…")
+            model.flash(L("photos.importing", "\(ids.count)"))
             model.section = .transfers
         }
     }
@@ -139,14 +139,48 @@ struct Thumb: View {
             if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Color.accentColor).padding(4) }
         }
         .overlay(alignment: .bottomTrailing) {
-            if imported { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.white).shadow(radius: 2).padding(4).help("Already on this Mac") }
+            if imported { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.white).shadow(radius: 2).padding(4).help(Text("photos.on_mac")) }
         }
         .task {
             guard let core = model.core, let s = model.selectedDevice?.serial, !item.isVideo else { return }
-            let it = item
-            if let p = try? await Task.detached(priority: .utility, operation: { try core.photoThumbnail(serial: s, item: it) }).value {
+            if let p = await ThumbQueue.shared.thumbnail(core: core, serial: s, item: item) {
                 image = NSImage(contentsOfFile: p)
             }
+        }
+    }
+}
+
+/// Thumbnails load a few at a time on their own queue, so a big album can't
+/// tie up Swift's shared threads; ones scrolled away before their turn are
+/// skipped (M16).
+final class ThumbQueue: @unchecked Sendable {
+    static let shared = ThumbQueue()
+    private let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "dd.thumbs"
+        q.maxConcurrentOperationCount = 3
+        q.qualityOfService = .utility
+        return q
+    }()
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.lock(); value = true; lock.unlock() }
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    }
+
+    func thumbnail(core: DroidDeck, serial: String, item: PhotoItem) async -> String? {
+        let cancelled = Flag()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+                queue.addOperation {
+                    if cancelled.isSet { c.resume(returning: nil); return }
+                    c.resume(returning: (try? core.photoThumbnail(serial: serial, item: item)) ?? nil)
+                }
+            }
+        } onCancel: {
+            cancelled.set()
         }
     }
 }
@@ -186,17 +220,17 @@ struct GalleryView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name).font(.headline)
-                        Text("\(item.album) · \(formatDate(item.mtime)) · \(formatBytes(item.size)) · \(index + 1) of \(items.count)")
+                        Text("\(item.album) · \(formatDate(item.mtime)) · \(formatBytes(item.size)) · " + L("photos.n_of", "\(index + 1)", "\(items.count)"))
                             .font(.caption).foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer()
                     if let p = paths[item.path] {
-                        Button { saveCopy(p) } label: { Label("Save to Mac…", systemImage: "square.and.arrow.down") }
-                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
+                        Button { saveCopy(p) } label: { Label("photos.save", systemImage: "square.and.arrow.down") }
+                        Button { model.openLocal(URL(fileURLWithPath: p)) } label: { Label("action.open", systemImage: "arrow.up.forward.app") }
                     }
                     Button { onClose() } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
                         .keyboardShortcut(.cancelAction)
-                        .help("Close (Esc)")
+                        .help(Text("photos.close"))
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.white)
@@ -226,7 +260,7 @@ struct GalleryView: View {
             } else if let img = NSImage(contentsOfFile: p) {
                 Image(nsImage: img).resizable().scaledToFit()
             } else {
-                Text("Can't show this format").foregroundStyle(.white)
+                Text("photos.cant_show").foregroundStyle(.white)
             }
         } else if let error {
             Text(error).foregroundStyle(.red)
@@ -288,6 +322,9 @@ struct GalleryView: View {
         panel.nameFieldStringValue = item.name
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? FileManager.default.removeItem(at: url)
-        do { try FileManager.default.copyItem(at: URL(fileURLWithPath: p), to: url) } catch { model.flash("Save: \(error.localizedDescription)") }
+        do {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: p), to: url)
+            AppModel.quarantine(url.path)
+        } catch { model.flash(L("photos.save") + ": \(error.localizedDescription)") }
     }
 }

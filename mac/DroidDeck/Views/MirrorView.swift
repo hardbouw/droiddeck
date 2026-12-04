@@ -19,9 +19,9 @@ struct MirrorTarget: Hashable, Codable {
 extension MirrorQuality {
     var label: String {
         switch self {
-        case .fast: return "Fast"
-        case .balanced: return "Balanced"
-        case .sharp: return "Sharp"
+        case .fast: return L("mirror.fast")
+        case .balanced: return L("mirror.balanced")
+        case .sharp: return L("mirror.sharp")
         }
     }
 }
@@ -48,8 +48,8 @@ struct MirrorView: View {
 
     var title: String {
         switch target.mode {
-        case .screen: return "\(model.name(for: target.serial)) — Mirror"
-        case .camera(let facing): return "\(model.name(for: target.serial)) — \(facing == "front" ? "Front" : "Back") camera"
+        case .screen: return L("mirror.title", model.name(for: target.serial))
+        case .camera(let facing): return L(facing == "front" ? "mirror.title_front" : "mirror.title_back", model.name(for: target.serial))
         }
     }
 
@@ -57,15 +57,15 @@ struct MirrorView: View {
         VStack(spacing: 0) {
             HStack {
                 if isCamera {
-                    Button { state.rotate() } label: { Image(systemName: "rotate.right") }.help("Rotate 90°")
+                    Button { state.rotate() } label: { Image(systemName: "rotate.right") }.help(Text("mirror.rotate"))
                 }
                 // MI4: screenshot and recording work for the screen as well as the camera.
-                Button { state.takePhoto() } label: { Image(systemName: "camera") }.help(isCamera ? "Take photo (saved to Pictures/DroidDeck)" : "Screenshot (saved to Pictures/DroidDeck)")
+                Button { state.takePhoto() } label: { Image(systemName: "camera") }.help(Text(LocalizedStringKey(isCamera ? "mirror.photo_help" : "mirror.screenshot_help")))
                     Button { state.toggleRecording() } label: {
-                        Label(state.recording ? "Stop" : "Record", systemImage: state.recording ? "stop.circle.fill" : "record.circle")
+                        Label(LocalizedStringKey(state.recording ? "mirror.stop" : "mirror.record"), systemImage: state.recording ? "stop.circle.fill" : "record.circle")
                             .foregroundStyle(state.recording ? .red : .primary)
                     }
-                    .help("Record video (saved to Movies/DroidDeck)")
+                    .help(Text("mirror.record_help"))
                 if !isCamera {
                     // MI2: the camera ignores quality, so the picker is only shown for the screen.
                     Divider().frame(height: 16)
@@ -74,7 +74,7 @@ struct MirrorView: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(width: 210)
-                    .help("Fast suits Wi-Fi and Tailscale; Sharp suits USB")
+                    .help(Text("mirror.quality_help"))
                 }
                 Spacer()
                 Text(state.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -86,13 +86,18 @@ struct MirrorView: View {
         }
         .frame(minWidth: 320, minHeight: 500)
         .navigationTitle(title)
-        .onChange(of: quality) { _, q in state.restart(core: model.core, target: current(), quality: q) }
+        // Only a real change restarts: setting the default on appear is not one (M12).
+        .onChange(of: quality) { _, q in
+            guard q != state.quality else { return }
+            state.restart(core: model.core, target: current(), quality: q)
+        }
         .onAppear {
             route = model.core?.bestRoute(serial: target.serial) ?? target.serial
             phoneId = model.devices.first(where: { $0.serial == route || $0.otherRoutes.contains(target.serial) })?.phoneId ?? ""
             // USB starts Sharp; slow links (Wi-Fi adb, Tailscale, companion link) start Fast.
-            quality = defaultQuality(for: route)
-            state.start(core: model.core, target: current(), quality: quality)
+            let q = defaultQuality(for: route)
+            state.start(core: model.core, target: current(), quality: q)
+            quality = q
         }
         .onChange(of: model.devices) { _, devices in
             // Follow the phone when it switches between USB and Wi-Fi.
@@ -101,7 +106,7 @@ struct MirrorView: View {
             route = d.serial
             if phoneId.isEmpty { phoneId = d.phoneId }
             let q = d.transport == .usb ? MirrorQuality.sharp : .fast
-            state.status = d.transport == .usb ? "Switched to USB" : "Switched to Wi-Fi"
+            state.status = L(d.transport == .usb ? "mirror.switched_usb" : "mirror.switched_wifi")
             if q != quality {
                 quality = q // onChange(of: quality) restarts on the new route
             } else {
@@ -118,20 +123,29 @@ struct MirrorLauncher: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "rectangle.on.rectangle").font(.system(size: 48)).foregroundStyle(.secondary)
-            Text("Show your phone's screen in a window. View only: DroidDeck never taps or types on the phone.")
+            Text("mirror.launcher")
             Button("action.mirror") {
                 if let d = model.selectedDevice { openWindow(id: "mirror", value: MirrorTarget(serial: d.serial, mode: .screen)) }
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.selectedDevice == nil || model.selectedDevice?.transport == .mtp)
-            Text("With adb (USB or wireless debugging) DroidDeck uses scrcpy-server. Without adb it mirrors through the companion app: approve the screen-capture prompt on the phone. Both are view only.")
+            Text("mirror.launcher_info")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
         }
     }
 }
 
 final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
-    @Published var status = "Starting…"
+    @Published var status = L("mirror.starting")
+    /// Quality of the session running or starting (main thread).
+    private(set) var quality: MirrorQuality?
+    /// Bumped by every stop: a start that finishes after it is stale and its
+    /// session is stopped at once (window closed or restarted while
+    /// connecting; M12, M13).
+    private var generation = 0
+    private var starting = false
+    /// A start asked for while another is still connecting runs after it.
+    private var pendingStart: (() -> Void)?
     /// View rotation in degrees (0, 90, 180, 270) — camera mode.
     @Published var rotation = 0
     @Published var recording = false
@@ -152,22 +166,40 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     }
 
     func start(core: DroidDeck?, target: MirrorTarget, quality: MirrorQuality) {
-        guard let core, session == nil else { return }
+        guard let core else { return }
+        self.quality = quality
+        if starting {
+            // Never two sessions at once: start this one when the other is in.
+            pendingStart = { [weak self] in self?.start(core: core, target: target, quality: quality) }
+            return
+        }
+        guard session == nil else { return }
+        starting = true
+        let gen = generation
         if case .camera = target.mode { filePrefix = "Phone camera" } else { filePrefix = "Phone screen" }
         let serial = target.serial
-        if serial.hasPrefix("link:") { status = "Approve the screen-capture prompt on the phone…" } else { status = "Starting…" }
+        status = L(serial.hasPrefix("link:") ? "mirror.approve_on_phone" : "mirror.starting")
         DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let s: MirrorSession
+            let r = Result { () throws -> MirrorSession in
                 switch target.mode {
                 case .screen:
-                    s = try core.startMirror(serial: serial, options: mirrorPreset(quality: quality), sink: self)
+                    return try core.startMirror(serial: serial, options: mirrorPreset(quality: quality), sink: self)
                 case .camera(let facing):
-                    s = try core.startCamera(serial: serial, facing: facing, sink: self)
+                    return try core.startCamera(serial: serial, facing: facing, sink: self)
                 }
-                DispatchQueue.main.async { self.session = s }
-            } catch {
-                DispatchQueue.main.async { self.status = AppModel.describe(error) }
+            }
+            DispatchQueue.main.async {
+                self.starting = false
+                switch r {
+                case .success(let s):
+                    if gen == self.generation { self.session = s } else { s.stop() }
+                case .failure(let e):
+                    if gen == self.generation { self.status = AppModel.describe(e) }
+                }
+                if let next = self.pendingStart {
+                    self.pendingStart = nil
+                    next()
+                }
             }
         }
     }
@@ -183,6 +215,8 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     }
 
     func stop() {
+        generation += 1
+        pendingStart = nil
         if recording { toggleRecording() }
         session?.stop()
         session = nil
@@ -209,7 +243,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     /// Save the frame on screen (rotated as shown) as a JPEG.
     func takePhoto() {
         guard let pb = layer.sampleBufferRenderer.displayedPixelBuffer() else {
-            status = "No frame yet"
+            status = L("mirror.no_frame")
             return
         }
         let orientation: CGImagePropertyOrientation = [0: .up, 90: .right, 180: .down, 270: .left][rotation] ?? .up
@@ -218,10 +252,10 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
         do {
             let ctx = CIContext()
             try ctx.writeJPEGRepresentation(of: image, to: url, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, options: [:])
-            status = "Saved \(url.lastPathComponent)"
+            status = L("mirror.saved", url.lastPathComponent)
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch {
-            status = "Photo failed: \(error.localizedDescription)"
+            status = L("mirror.photo_failed", error.localizedDescription)
         }
     }
 
@@ -243,10 +277,10 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
                 w.finishWriting {
                     DispatchQueue.main.async {
                         if let url, w.status == .completed {
-                            self.status = "Saved \(url.lastPathComponent)"
+                            self.status = L("mirror.saved", url.lastPathComponent)
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         } else {
-                            self.status = "Recording failed: \(w.error?.localizedDescription ?? "unknown")"
+                            self.status = L("mirror.record_failed", w.error?.localizedDescription ?? L("state.unknown"))
                         }
                     }
                 }
@@ -257,7 +291,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
         let rot = rotation
         queue.async {
             guard let format = self.format, let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else {
-                DispatchQueue.main.async { self.status = "Recording needs a running picture" }
+                DispatchQueue.main.async { self.status = L("mirror.record_needs_camera") }
                 return
             }
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
@@ -271,7 +305,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
             self.recordURL = url
             DispatchQueue.main.async {
                 self.recording = true
-                self.status = "Recording…"
+                self.status = L("mirror.recording")
             }
         }
     }
@@ -279,7 +313,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     // MARK: MirrorSink (background thread)
 
     func onStarted(deviceName: String, codecId: UInt32) {
-        DispatchQueue.main.async { self.status = "Connected to \(deviceName)" }
+        DispatchQueue.main.async { self.status = L("mirror.connected_to", deviceName) }
     }
 
     func onSession(width: UInt32, height: UInt32) {
@@ -330,7 +364,7 @@ final class MirrorState: ObservableObject, MirrorSink, @unchecked Sendable {
     }
 
     func onStopped(reason: String) {
-        DispatchQueue.main.async { self.status = "Stopped: \(reason)" }
+        DispatchQueue.main.async { self.status = L("mirror.stopped", reason) }
     }
 
     private func makeFormat(sps: Data, pps: Data) {
@@ -435,25 +469,25 @@ struct WebcamView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Phone camera").font(.title2.bold())
-            Picker("Camera", selection: $facing) {
-                Text("Back camera").tag("back")
-                Text("Front camera").tag("front")
+            Text("webcam.title").font(.title2.bold())
+            Picker("webcam.camera", selection: $facing) {
+                Text("webcam.back").tag("back")
+                Text("webcam.front").tag("front")
             }
             .pickerStyle(.segmented)
             .frame(width: 300)
-            Button("Open camera window") {
+            Button("webcam.open") {
                 if let s = model.selectedDevice?.serial { openWindow(id: "mirror", value: MirrorTarget(serial: s, mode: .camera(facing))) }
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.selectedDevice == nil)
-            Text("Needs adb (USB or wireless debugging) and Android 12 or newer.").font(.callout).foregroundStyle(.secondary)
-            GroupBox("Use it as a webcam in Zoom, Meet or FaceTime") {
+            Text("webcam.needs").font(.callout).foregroundStyle(.secondary)
+            GroupBox("webcam.obs_title") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("macOS only accepts new system cameras from apps signed with a paid Apple developer account, so DroidDeck can't add one itself. OBS Studio (free) can:")
-                    Text("1. Open the camera window here.")
-                    Text("2. In OBS, add a source › macOS Screen Capture › Window, and pick the DroidDeck camera window.")
-                    Text("3. Click Start Virtual Camera in OBS, then choose \"OBS Virtual Camera\" in your video app.")
+                    Text("webcam.obs_info")
+                    Text("webcam.obs_1")
+                    Text("webcam.obs_2")
+                    Text("webcam.obs_3")
                 }
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)

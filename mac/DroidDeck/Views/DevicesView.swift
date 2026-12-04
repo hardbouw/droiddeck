@@ -4,11 +4,11 @@ extension DeviceState {
     var label: String {
         switch self {
         case .device: return String(localized: "label.connected")
-        case .unauthorized: return "unauthorized"
-        case .offline: return "offline"
-        case .authorizing: return "authorizing"
-        case .noPermissions: return "no permissions"
-        case .other: return "unknown"
+        case .unauthorized: return L("state.unauthorized")
+        case .offline: return L("state.offline")
+        case .authorizing: return L("state.authorizing")
+        case .noPermissions: return L("state.no_permissions")
+        case .other: return L("state.unknown")
         }
     }
 }
@@ -18,7 +18,7 @@ extension Transport {
         switch self {
         case .usb: return "USB"
         case .wifi: return "Wi-Fi"
-        case .link: return "Link (Wi-Fi)"
+        case .link: return L("transport.link")
         case .mtp: return "MTP"
         case .unknown: return "?"
         }
@@ -45,11 +45,9 @@ struct DevicesView: View {
                         .frame(width: 88, height: 100)
                         .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 22))
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.readyDevices.isEmpty ? "Bring your devices together" : "You’re all connected")
+                        Text(LocalizedStringKey(model.readyDevices.isEmpty ? "devices.hero_empty" : "devices.hero_ok"))
                             .font(.system(size: 24, weight: .semibold, design: .rounded))
-                        Text(model.readyDevices.isEmpty
-                             ? "Connect your Android phone with a USB cable, unlock it, and allow access to get started."
-                             : "Move files, share your clipboard, or bring your phone screen to your desktop.")
+                        Text(LocalizedStringKey(model.readyDevices.isEmpty ? "devices.hero_empty_body" : "devices.hero_ok_body"))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if let d = model.selectedDevice {
                             Label("\(d.name) · \(d.transport.label)", systemImage: "checkmark.circle.fill")
@@ -63,18 +61,18 @@ struct DevicesView: View {
                 .background(Color.accentColor.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
 
                 HStack {
-                    Text("Your devices").font(.headline)
+                    Text("devices.yours").font(.headline)
                     Spacer()
-                    Text("\(model.devices.count) discovered").font(.caption).foregroundStyle(.secondary)
+                    Text(L("devices.discovered", "\(model.devices.count)")).font(.caption).foregroundStyle(.secondary)
                 }
                 if model.devices.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
-                        Label("Connect with USB", systemImage: "cable.connector").font(.headline)
-                        Text("Unlock your phone and approve the connection prompt. Your device will appear here automatically.")
+                        Label("devices.usb_title", systemImage: "cable.connector").font(.headline)
+                        Text("devices.usb_body")
                             .foregroundStyle(.secondary)
                         Divider()
-                        Label("Go wireless", systemImage: "wifi").font(.headline)
-                        Text("Connect over USB first, then open your device details to pair the companion app for Wi-Fi.")
+                        Label("devices.wifi_title", systemImage: "wifi").font(.headline)
+                        Text("devices.wifi_body")
                             .foregroundStyle(.secondary)
                     }
                     .padding(22).frame(maxWidth: .infinity, alignment: .leading)
@@ -100,8 +98,15 @@ struct DevicesView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 if !d.hint.isEmpty {
-                                    Text(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.hint)
+                                    Text(d.state == .unauthorized ? L("hint.unauthorized") : d.hint)
                                         .font(.caption).foregroundStyle(.orange)
+                                }
+                                // Companion-link state and why it is down (M5).
+                                if let ls = model.linkStatus(for: d) {
+                                    Label(ls.connected ? L("label.link_up") : (ls.lastError.isEmpty ? L("label.link_down") : ls.lastError),
+                                          systemImage: ls.connected ? "link" : "link.badge.plus")
+                                        .font(.caption).lineLimit(2)
+                                        .foregroundStyle(ls.connected ? Color.secondary : Color.orange)
                                 }
                                 Divider()
                                 HStack {
@@ -110,7 +115,7 @@ struct DevicesView: View {
                                     Label(d.batteryText, systemImage: d.charging ? "battery.100percent.bolt" : "battery.100percent")
                                 }.font(.caption).foregroundStyle(.secondary)
                                 HStack {
-                                    Text("Device details").font(.caption.weight(.medium))
+                                    Text("devices.details").font(.caption.weight(.medium))
                                     Spacer()
                                     Image(systemName: "arrow.up.right").font(.caption)
                                 }.foregroundStyle(Color.accentColor)
@@ -123,7 +128,7 @@ struct DevicesView: View {
                     }
                 }
                 if !model.readyDevices.isEmpty {
-                    Text("Quick actions").font(.headline)
+                    Text("devices.quick").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 160))], spacing: 12) {
                         quickAction("action.send_file", "square.and.arrow.up") { model.sendFilesToPhone() }
                         quickAction("tab.files", "folder") { model.section = .files }
@@ -134,6 +139,7 @@ struct DevicesView: View {
             }.padding(24)
         }
         .sheet(item: $detail) { d in DeviceDetailSheet(serial: d.serial) }
+        .onAppear { model.refreshLinks() }
     }
 
     private func quickAction(_ title: LocalizedStringKey, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -165,22 +171,30 @@ struct DeviceDetailSheet: View {
                     }
                 }
                 if !d.hint.isEmpty {
-                    Label(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.hint, systemImage: "exclamationmark.triangle.fill")
+                    Label(d.state == .unauthorized ? L("hint.unauthorized") : d.hint, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
+                // Link down with a reason: offer to pair again (M5).
+                if let ls = model.linkStatus(for: d), !ls.connected, !ls.lastError.isEmpty {
+                    HStack {
+                        Label(ls.lastError, systemImage: "link.badge.plus").foregroundStyle(.orange).lineLimit(3)
+                        Spacer()
+                        Button("action.pair_again") { model.pairAgain(d) }
+                    }
+                }
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
-                    row("Serial", d.serial)
+                    row(L("label.serial"), d.serial)
                     row(String(localized: "col.state"), d.state.label)
                     row(String(localized: "col.connection"), d.transport.label + (d.usbPath.map { " (\($0))" } ?? ""))
                     row("Android", d.androidVersion.isEmpty ? "—" : "\(d.androidVersion) (SDK \(d.sdk))")
                     row(String(localized: "label.battery"), d.batteryText + (d.batteryStatus.isEmpty ? "" : " · \(d.batteryStatus)") + (d.batteryTempC.map { String(format: " · %.1f °C", $0) } ?? ""))
-                    row(String(localized: "label.link"), d.linkConnected ? String(localized: "label.connected") : String(localized: "label.disconnected"))
+                    row(L("label.link"), linkText(d))
                     if d.transport != .mtp, let c = model.core?.clipboardStatus(serial: d.serial), !c.text.isEmpty {
                         row(String(localized: "tab.clipboard"), c.text)
                     }
-                    if let p = d.product { row("Product", p) }
+                    if let p = d.product { row(L("label.product"), p) }
                     ForEach(volumes, id: \.path) { v in
-                        row(v.label, v.totalBytes > 0 ? "\(formatBytes(v.freeBytes)) free of \(formatBytes(v.totalBytes))" : v.path)
+                        row(v.label, v.totalBytes > 0 ? L("label.free_of", formatBytes(v.freeBytes), formatBytes(v.totalBytes)) : v.path)
                     }
                     if volume.count == 2 { row(String(localized: "label.volume"), "\(volume[0]) / \(volume[1])") }
                 }
@@ -189,25 +203,33 @@ struct DeviceDetailSheet: View {
                     Divider()
                     HStack {
                         Button("action.open_files") { model.selectedSerial = serial; model.openInFinder() }
+                        // Take the phone out of Finder (M11).
+                        if model.mountedSerials.contains(serial) {
+                            Button("action.unmount") { model.unmount(serial) }
+                        }
                         Button("action.mirror") { openWindow(id: "mirror", value: MirrorTarget(serial: serial, mode: .screen)) }
                             .disabled(d.transport == .mtp)
-                        Button("Screenshot") {
+                        Button("action.screenshot") {
                             let dest = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!.path
-                            model.run("Screenshot", { try $0.screenshot(serial: serial, destDir: dest) }) { p in
+                            model.run(L("action.screenshot"), { core -> String in
+                                let p = try core.screenshot(serial: serial, destDir: dest)
+                                AppModel.quarantine(p)
+                                return p
+                            }) { p in
                                 NSWorkspace.shared.selectFile(p, inFileViewerRootedAtPath: "")
                             }
                         }
                         .disabled(d.transport == .link || d.transport == .mtp)
                         if d.transport == .usb {
-                            Button("Wireless adb") {
-                                model.run("Wireless", { try $0.enableWireless(serial: serial) }) { a in model.flash("Wireless adb on \(a)") }
+                            Button("label.wireless_adb") {
+                                model.run(L("label.wireless_adb"), { try $0.enableWireless(serial: serial) }) { a in model.flash(L("msg.wireless_on", a)) }
                             }
                             Button("action.pair") { model.startPairing(usbSerial: serial) }
                         }
                     }
                 }
             } else {
-                Text("Device disconnected").foregroundStyle(.secondary)
+                Text("msg.device_disconnected").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -217,13 +239,24 @@ struct DeviceDetailSheet: View {
         .padding(22)
         .frame(width: 520)
         .task {
+            model.refreshMounts()
+            model.refreshLinks()
             guard let core = model.core, d?.state == .device else { return }
             let s = serial
             let vols = await Task.detached { core.volumes(serial: s) }.value
             volumes = vols
-            core.refreshBattery(serial: s)
+            // adb work stays off the main thread (M15).
+            await Task.detached { core.refreshBattery(serial: s) }.value
             if let v = try? await Task.detached(operation: { try core.volume(serial: s) }).value { volume = v }
         }
+    }
+
+    func linkText(_ d: DeviceInfo) -> String {
+        guard let ls = model.linkStatus(for: d) else {
+            return d.linkConnected ? L("label.connected") : L("label.disconnected")
+        }
+        if ls.connected { return L("label.connected") + " · " + (ls.viaUsb ? "USB" : "Wi-Fi") + " · " + ls.address }
+        return L("label.disconnected")
     }
 
     @ViewBuilder func row(_ k: String, _ v: String) -> some View {
@@ -261,7 +294,7 @@ struct MenuBarContent: View {
                     Text("\(model.selectedDevice?.serial == d.serial ? "✓ " : "")\(d.name) — \(d.batteryText) · \(d.transport.label)")
                 }
             } else {
-                Text("\(d.name) — \(d.state == .unauthorized ? String(localized: "hint.unauthorized") : d.state.label)")
+                Text("\(d.name) — \(d.state == .unauthorized ? L("hint.unauthorized") : d.state.label)")
             }
         }
         Divider()
@@ -275,7 +308,7 @@ struct MenuBarContent: View {
         Divider()
         Button("action.open_droiddeck") {
             NSApp.activate(ignoringOtherApps: true)
-            openWindow(id: "main")
+            openWindow(id: "main") // a Window scene: brings the one main window forward (M27)
         }
         Button("action.quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

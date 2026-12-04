@@ -7,7 +7,9 @@ struct DroidDeckApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        WindowGroup("DroidDeck", id: "main") {
+        // One main window: "Open DroidDeck" brings it forward instead of
+        // opening another one (M27).
+        Window("DroidDeck", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .frame(minWidth: 980, minHeight: 660)
@@ -26,7 +28,7 @@ struct DroidDeckApp: App {
             }
         }
 
-        WindowGroup("Mirror", id: "mirror", for: MirrorTarget.self) { $target in
+        WindowGroup(LocalizedStringKey("action.mirror"), id: "mirror", for: MirrorTarget.self) { $target in
             if let target {
                 MirrorView(target: target).environmentObject(model)
             }
@@ -64,7 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { AppModel.shared.shutdown() }
     }
 
-    /// "Open With → DroidDeck" sends files to the phone; APKs get installed.
+    /// "Open With → DroidDeck" sends files to the phone; APKs get installed
+    /// after a confirmation (M28).
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated {
             let apks = urls.filter { $0.pathExtension.lowercased() == "apk" }

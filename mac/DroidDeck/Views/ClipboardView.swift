@@ -18,8 +18,14 @@ struct ClipboardView: View {
                 Button("action.clear") { try? model.core?.clipClear(); model.reloadClips() }
             }
             .padding(8)
-            Text("Hotkeys: ⌃⌥⌘C push · ⌃⌥⌘V pull · ⌃⌥⌘S send file").font(.caption).foregroundStyle(.secondary)
+            Text("clip.hotkeys").font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.bottom, 6)
+            // A shortcut another app already holds does nothing here (M23).
+            if !HotKeys.shared.failed.isEmpty {
+                Label(L("msg.hotkeys_taken", HotKeys.shared.failed.joined(separator: ", ")), systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.bottom, 6)
+            }
             Divider()
             List(model.clips) { c in
                 HStack(alignment: .top, spacing: 10) {
@@ -43,7 +49,7 @@ struct ClipboardView: View {
                     if c.kind == "text" {
                         Button("action.resend") {
                             let s = model.selectedDevice?.serial ?? ""
-                            model.run("Send", { try $0.resendClip(id: c.id, serial: s) }) { _ in model.flash(String(localized: "msg.sent")) }
+                            model.run(L("action.resend"), { try $0.resendClip(id: c.id, serial: s) }) { _ in model.flash(L("msg.sent")) }
                         }
                     }
                     Button(c.pinned ? "action.unpin" : "action.pin") { try? model.core?.clipSetPinned(id: c.id, pinned: !c.pinned); model.reloadClips() }
