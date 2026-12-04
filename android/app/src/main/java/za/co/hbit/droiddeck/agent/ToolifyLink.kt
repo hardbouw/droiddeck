@@ -25,7 +25,8 @@ object ToolifyLink {
     val linkedAs = mutableStateOf<String?>(null)
     /** What the linking is doing now, for the Agent screen; null when nothing is happening. */
     val progress = mutableStateOf<String?>(null)
-    @Volatile private var linking = false
+    /** Bumped by every scan; a linking thread whose number is no longer current stops quietly. */
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
 
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -52,45 +53,50 @@ object ToolifyLink {
 
     private fun ui(block: () -> Unit) { main.post(block) }
 
-    /** Scanned a link QR code: ask to link, then wait for the administrator to approve it. */
+    /**
+     * Scanned a link QR code: ask to link, then wait for the administrator to approve it. A new
+     * scan replaces one still in progress, so a stuck attempt never blocks the next.
+     */
     fun begin(ctx: Context, qr: String) {
         val parsed = parse(qr) ?: return ui { progress.value = "That is not a Toolify agent phone QR code." }
-        if (linking) return
-        linking = true
+        val mine = generation.incrementAndGet()
         val app = ctx.applicationContext
-        ui { progress.value = "Asking Toolify to link this phone…" }
+        fun show(text: String?) = ui { if (generation.get() == mine) progress.value = text }
+        show("Asking Toolify to link this phone…")
         Thread({
             try {
                 val (server, linkToken) = parsed
                 val name = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
-                val (code, body) = http("POST", "$server/api/agent/phone/link", JSONObject().put("token", linkToken).put("deviceName", name).toString(), null)
+                val (code, body) = http("POST", "$server/api/agent/phone/link", JSONObject().put("token", linkToken).put("deviceName", name).toString(), null, LINK_TIMEOUT_MS)
                 val req = runCatching { JSONObject(body) }.getOrNull()
-                if (code != 201 || req == null) return@Thread ui { progress.value = req?.optString("error")?.ifBlank { null } ?: "Toolify refused the link ($code)." }
+                if (generation.get() != mine) return@Thread
+                if (code != 201 || req == null) return@Thread show(req?.optString("error")?.ifBlank { null } ?: "Toolify refused the link ($code).")
                 val user = req.optString("user")
-                ui { progress.value = "Waiting for an administrator to approve this phone in Toolify (acting as $user)…" }
+                show("Waiting for an administrator to approve this phone in Toolify (acting as $user)…")
                 val poll = JSONObject().put("requestId", req.getString("requestId")).put("requestSecret", req.getString("requestSecret")).toString()
                 val deadline = System.currentTimeMillis() + 10 * 60 * 1000
                 while (System.currentTimeMillis() < deadline) {
                     Thread.sleep(2500)
-                    val (pc, pb) = http("POST", "$server/api/agent/phone/link/status", poll, null)
+                    if (generation.get() != mine) return@Thread
+                    // A dropped poll is retried on the next round rather than ending the link.
+                    val (pc, pb) = runCatching { http("POST", "$server/api/agent/phone/link/status", poll, null, LINK_TIMEOUT_MS) }.getOrNull() ?: continue
                     val st = runCatching { JSONObject(pb) }.getOrNull() ?: continue
-                    if (pc != 200) return@Thread ui { progress.value = st.optString("error", "Linking failed ($pc).") }
+                    if (generation.get() != mine) return@Thread
+                    if (pc != 200) return@Thread show(st.optString("error", "Linking failed ($pc)."))
                     when (st.optString("status")) {
                         "COMPLETED" -> {
                             token.save(app, st.getString("token"))
                             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                                 .putString("toolify_server", server).putString("toolify_user", st.optString("user", user)).apply()
-                            return@Thread ui { linkedAs.value = st.optString("user", user); progress.value = null }
+                            return@Thread ui { linkedAs.value = st.optString("user", user); if (generation.get() == mine) progress.value = null }
                         }
-                        "REJECTED" -> return@Thread ui { progress.value = "The administrator rejected this phone." }
-                        "REVOKED", "EXPIRED" -> return@Thread ui { progress.value = "The link expired. Show a new QR code in Toolify and scan again." }
+                        "REJECTED" -> return@Thread show("The administrator rejected this phone.")
+                        "REVOKED", "EXPIRED" -> return@Thread show("The link expired. Show a new QR code in Toolify and scan again.")
                     }
                 }
-                ui { progress.value = "Nobody approved the phone in time. Show a new QR code in Toolify and scan again." }
+                show("Nobody approved the phone in time. Show a new QR code in Toolify and scan again.")
             } catch (e: Exception) {
-                ui { progress.value = "Could not reach Toolify: ${e.message ?: e.javaClass.simpleName}" }
-            } finally {
-                linking = false
+                show("Could not reach Toolify: ${e.message ?: e.javaClass.simpleName}")
             }
         }, "toolify-link").start()
     }
@@ -126,12 +132,14 @@ object ToolifyLink {
         return result
     }
 
-    private fun http(method: String, url: String, body: String?, bearer: String?): Pair<Int, String> {
+    private const val LINK_TIMEOUT_MS = 20_000
+
+    private fun http(method: String, url: String, body: String?, bearer: String?, readTimeoutMs: Int = 90_000): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15_000
-            c.readTimeout = 90_000
+            c.readTimeout = readTimeoutMs
             c.setRequestProperty("Accept", "application/json")
             if (bearer != null) c.setRequestProperty("Authorization", "Bearer $bearer")
             if (body != null) {
