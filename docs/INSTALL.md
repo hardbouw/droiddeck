@@ -22,12 +22,19 @@ For build steps, see [BUILD.md](BUILD.md). This page covers setup on each device
    - **Contacts**.
    - **Show notifications** (DroidDeck's own: received files, find my phone, mirroring prompts).
    - **Never sleep.** Allow the battery optimisation exemption. Also add DroidDeck under Settings › Battery › Background usage limits › *Never sleeping apps*.
-5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. Tap the DroidDeck notification first if the prompt doesn't appear by itself. All mirroring is view only: DroidDeck has no remote control, Accessibility service or "display over other apps" (banking apps flag them).
+5. **Mirroring without adb** works through the companion: the phone asks **Start recording or casting?** each time; choose **Start**. Tap the DroidDeck notification first if the prompt doesn't appear by itself. All mirroring is view only: DroidDeck has no remote control or "display over other apps". Its only Accessibility service is **Agent control** (step 7), which is off unless you switch it on.
 6. Optional: add the **Send clipboard** Quick Settings tile. Phone › Share › **Send to desktop** sends text or files to the desktop. Selected text has **Send to desktop** in its menu (⋮ next to Copy). Files land in `~/Downloads/DroidDeck`.
+
+7. Optional: the **on-phone agent** (D6). Tell it what to do on the phone ("open Settings and turn on Battery Saver") and it does it by itself, on the phone: it calls Anthropic's Claude API directly and taps, swipes and types through its own Accessibility service. Nothing goes through a desktop.
+   - Phone › DroidDeck › **Agent**. Paste a Claude API key (console.anthropic.com › API keys); it is stored encrypted on the phone.
+   - Turn on **Agent control** with the switch there, or add the **Agent control** Quick Settings tile. **Turn it off before using your banking app**: the banking app only objects while it is on. While it is on, a notification says so and has a **Turn off** button.
+   - One tap on the tile switches it on only after this one-time grant over adb; without it, the tile opens DroidDeck's switch in Android's accessibility settings:
+     `adb -P 5038 shell pm grant za.co.hbit.droiddeck android.permission.WRITE_SECURE_SETTINGS`
+   - While the agent works, the screen's text (and screenshots when it needs one) go to the Claude API. It asks before sending, posting, buying, paying, deleting or calling, and never types into password fields. **Stop** on the Agent screen, or **Turn off** in the notification, stops it at once.
 
 **How clipboard sync works.** Text only. Desktop → phone works over adb or the DroidDeck app. Phone → desktop in the background needs adb (USB, or Wi-Fi/Tailscale adb, which DroidDeck turns on while the phone is plugged in): Android only lets an app read the clipboard while it's in front, so DroidDeck runs a small helper over adb. The device card shows whether the clipboard is syncing. After a phone restart, plug it in once. Over the DroidDeck app only, **Pull** puts a notification on the phone; tap it to send. A locked phone sends nothing.
 
-The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goes through `adb forward`; on Wi-Fi the desktop finds the phone with mDNS (`_droiddeck._tcp`). Nothing leaves your network.
+The link uses TLS 1.3, with both certificates pinned at pairing. Over USB it goes through `adb forward`; on Wi-Fi the desktop finds the phone with mDNS (`_droiddeck._tcp`). Nothing leaves your network, except what the optional agent sends to the Claude API while it works.
 
 ## Mac (MacBook Air M5)
 

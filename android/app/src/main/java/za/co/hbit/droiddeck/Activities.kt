@@ -210,6 +210,9 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
     OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, ClipboardActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.tile_send_clipboard))
     }
+    OutlinedButton(onClick = { ctx.startActivity(Intent(ctx, za.co.hbit.droiddeck.agent.AgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.open_agent))
+    }
     Text(stringResource(R.string.paired_desktops), style = MaterialTheme.typography.titleMedium)
     if (desktops.isEmpty()) Text(stringResource(R.string.no_desktops), style = MaterialTheme.typography.bodyMedium)
     desktops.forEach { d ->

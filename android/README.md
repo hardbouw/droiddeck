@@ -10,6 +10,7 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 - Wi-Fi screen mirroring without adb (view only)
 - "Send to desktop" share target
 - "find my phone"
+- an on-phone agent (D6): DroidDeck › Agent takes a task, calls the Claude API directly from the phone, and acts through the **Agent control** Accessibility service (off by default; Quick Settings tile to switch it; turn it off before banking)
 
 | Path | What |
 | --- | --- |
@@ -19,6 +20,9 @@ A Kotlin app for the phone. It adds live features on top of plain adb:
 | `…/DroidDeckApp.kt` | App class, find-my-phone |
 | `…/SelfUpdate.kt` | Installs a newer APK sent by a paired desktop over the link (core `update_companion`; checks package, signing key and version; Android asks to confirm) |
 | `…/ScreenMirror.kt` | Wi-Fi screen mirroring (MediaProjection → H.264), view only |
+| `…/agent/AgentService.kt` | Agent control: Accessibility service that reads the screen and taps, swipes and types; the on/off switch logic |
+| `…/agent/AgentRunner.kt` | The agent loop: Claude API (`claude-opus-5-5`, low effort) with phone tools; every result carries the new screen |
+| `…/agent/AgentActivity.kt`, `AgentTile.kt`, `ApiKeyStore.kt` | Agent screen, the "Agent control" tile, the API key (Keystore-encrypted) |
 | `…/link/Identity.kt` | Android Keystore EC P-256 identity + pinning TLS contexts |
 | `…/link/Store.kt` | Device id, paired desktops, frame I/O |
 | `helper/` | The shell-user clipboard helper (dex). See `scripts/build-helper.sh` |

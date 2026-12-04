@@ -12,6 +12,7 @@ Phases 0–5 are built. Verification status:
 - Companion APK: builds. The end-to-end suite (`core/examples/e2e.rs`) passed against an Android 15 emulator on 17 Nov 2026; it has changed since (remote control, phone notifications, call alerts and now playing were removed on 2026-12-04), so rerun it before relying on that result.
 - Fedora app: built as an RPM on the Mac (`scripts/release-linux.sh`) and installed on the Fedora laptop.
 - Not yet tested on the physical S25 Ultra.
+- On-phone agent (D6, 2026-12-04): builds; agent control switch and the Claude API call checked on the Android 15 emulator (with an invalid key). A full run with a real key is not yet tested.
 
 See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
 
@@ -26,7 +27,7 @@ See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
 | `core/` | Rust library `droiddeck-core`: adb control, device tracking, transfers, clipboard helper, link protocol |
 | `mac/` | SwiftUI menu-bar app (core via UniFFI) |
 | `linux/` | GTK4 + libadwaita app for Fedora (core linked directly), `.desktop` file, `install.sh`, RPM spec (`linux/packaging/rpm/`) |
-| `android/` | Kotlin companion app + the shell-user clipboard helper |
+| `android/` | Kotlin companion app + the shell-user clipboard helper; `agent/` is the on-phone agent (D6) |
 | `proto/` | Link protocol (`droiddeck.proto`), shared by Rust and Kotlin |
 | `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK, Fedora RPM (`release-linux.sh`) |
 | `licenses/` | Licence texts for bundled components |

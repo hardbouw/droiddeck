@@ -656,6 +656,7 @@ and WP4 are the data-loss and security work; the rest is robustness.
 | D2 | Wi-Fi adb fallback (C6): on by default or opt-in? | **Stays on.** Follows from D1: Android lets only the focused app, the keyboard app or the shell user read the clipboard in the background, so automatic phone → desktop sync needs the shell-user helper, which needs adb over the network. Harden it instead (WP4 item 3) |
 | D3 | Release binaries in git (B3) | **Trim the RPM now** (WP0 item 5). The longer-term choice (release assets, LFS or Tailscale copy) is still open |
 | D4 | Remote control | **Remove all remote-control features**; they interfere with Hardus's banking app. Mirroring stays view-only. See WP11 |
+| D6 | On-phone agent (2026-12-04) | **Hardus reversed part of D4:** DroidDeck gets an on-phone agent with its own Accessibility service ("Agent control"), off by default, with a one-tap Quick Settings tile and a notification "Turn off" button, because the banking app is fine while that service is off. Mirroring stays view-only and nothing else injects input. See `android/README.md` |
 | D5 | Mac signing (M22) | **Yes: sign with Hardus's free Apple ID personal team** instead of ad-hoc. See WP6 |
 
 **Banking app (answered by Hardus, 2026-11-22):** the banking app refused to start only while
@@ -663,7 +664,7 @@ DroidDeck's Accessibility "remote control" service was switched on, saying an ap
 the Play Store was installed. With that service off it starts normally, and other sideloaded
 apps and USB debugging do not bother it. So D1's design (adb over Wi-Fi and Tailscale) is fine.
 The Accessibility service is already gone (`39cbd4c`); WP11 removes what is left of remote
-control. Never add an AccessibilityService back. Keep the overlay removal in WP11 as a
+control. Never add an AccessibilityService back. **Superseded 2026-12-04 by D6:** the agent's "Agent control" service is the one exception, off by default and switched off before banking. Keep the overlay removal in WP11 as a
 precaution, and if the banking app ever objects again, check the overlay grant first.
 
 ### WP0 — Housekeeping, no code

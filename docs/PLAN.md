@@ -45,6 +45,7 @@ Later phases add mirroring, contacts, folder sync and MTP devices (notifications
 - Clipboard sync and history.
 - Photos browser and contacts viewer/export.
 - Screen mirroring, view only (remote control removed 2026-12-04; D4).
+- On-phone agent (D6, 2026-12-04): DroidDeck › Agent runs a Claude agent on the phone itself, which acts through the **Agent control** Accessibility service. Off by default; one-tap tile to switch it off before banking.
 
 **New in DroidDeck**
 - ~~Call alerts with answer, decline or silence.~~ Removed 2026-12-04.

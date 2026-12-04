@@ -53,7 +53,7 @@
     <string name="about_device_id">Toestel-ID</string>
     <string name="about_certificate">Foonsertifikaat (SHA-256)</string>
     <string name="about_link">Skakel</string>
-    <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, foto\'s, toepassings, spieëling en webkamera. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie.</string>
+    <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, foto\'s, toepassings, spieëling en webkamera. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie. Die opsionele agent stuur die skerm na Anthropic se Claude API terwyl dit werk.</string>
     <string name="about_licences">Persoonlike gebruik. Gebruik AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) en ML Kit-strepieskodeskandering (ML Kit-bepalings).</string>
     <string name="perm_installs">Installeer opdaterings</string>
     <string name="perm_installs_desc">Laat DroidDeck opdaterings installeer wat van die rekenaar gestuur word.</string>
@@ -91,4 +91,33 @@
     <string name="pair_unreachable">rekenaar onbereikbaar</string>
     <string name="pair_unexpected_reply">onverwagte antwoord</string>
     <string name="about_link_value">TLS 1.3 · poort %1$d · protokol %2$d</string>
+
+    <!-- Agentbeheer (D6) -->
+    <string name="agent_title">Agent</string>
+    <string name="agent_control">Agentbeheer</string>
+    <string name="agent_service_label">DroidDeck-agentbeheer</string>
+    <string name="agent_service_description">Laat DroidDeck se agent hierdie skerm lees en tik, swiep en teks invoer om te doen wat jy vra. Skakel dit af voor jy jou bank-toepassing gebruik. Terwyl dit werk, gaan die skerm se teks (en skermskote wanneer nodig) na Anthropic se Claude API.</string>
+    <string name="agent_channel">Agentbeheer</string>
+    <string name="agent_notif_title">Agentbeheer is aan</string>
+    <string name="agent_notif_text">Skakel dit af voor jy jou bank-toepassing gebruik.</string>
+    <string name="agent_turn_off">Skakel af</string>
+    <string name="agent_tile_on">Aan</string>
+    <string name="agent_tile_off">Af</string>
+    <string name="agent_control_on">Aan: die agent kan hierdie foon gebruik. Skakel af voor jy bank.</string>
+    <string name="agent_control_off">Af: jou bank-toepassing werk normaal.</string>
+    <string name="agent_key_intro">Die agent loop op hierdie foon en praat direk met Claude. Voeg \'n Claude API-sleutel by (console.anthropic.com → API keys). Dit word geïnkripteer op hierdie foon gestoor.</string>
+    <string name="agent_key_label">Claude API-sleutel</string>
+    <string name="agent_key_saved">Claude API-sleutel is op hierdie foon gestoor.</string>
+    <string name="agent_save">Stoor</string>
+    <string name="agent_task_label">Wat moet die agent doen?</string>
+    <string name="agent_run">Begin</string>
+    <string name="agent_stop">Stop</string>
+    <string name="agent_connecting">Skakel aan…</string>
+    <string name="agent_answer">Jou antwoord</string>
+    <string name="agent_yes">Ja</string>
+    <string name="agent_no">Nee</string>
+    <string name="agent_send">Stuur</string>
+    <string name="agent_done">Klaar.</string>
+    <string name="agent_privacy">Terwyl die agent werk, gaan die skerm se teks (en skermskote wanneer nodig) na Anthropic se Claude API.</string>
+    <string name="open_agent">Agent</string>
 </resources>

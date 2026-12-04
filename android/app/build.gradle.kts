@@ -112,4 +112,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // On-phone agent (D6): calls the Claude API directly from the phone.
+    implementation("com.anthropic:anthropic-java:3.17.0")
 }
