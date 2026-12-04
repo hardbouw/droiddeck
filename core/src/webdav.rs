@@ -459,22 +459,37 @@ fn child_entry(parent_href: &str, e: &FileEntry) -> PropEntry {
     PropEntry { href, name: e.name.clone(), is_dir: e.is_dir, size: e.size, mtime: e.mtime, quota: None }
 }
 
-/// Reader fed by a background pull thread through a bounded channel.
+/// What the pull thread sends: data, then either the end or an error.
+enum Chunk {
+    Data(Vec<u8>),
+    End,
+    Fail(String),
+}
+
+/// Reader fed by a background pull thread through a bounded channel. A failed
+/// or short read is an error, never a normal end, so the HTTP connection is cut
+/// and Finder or GVfs doesn't keep a truncated file (C3).
 struct ChanReader {
-    rx: Receiver<Vec<u8>>,
+    rx: Receiver<Chunk>,
     cur: Vec<u8>,
     pos: usize,
+    ended: bool,
 }
 
 impl Read for ChanReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         while self.pos >= self.cur.len() {
+            if self.ended {
+                return Ok(0);
+            }
             match self.rx.recv() {
-                Ok(v) => {
+                Ok(Chunk::Data(v)) => {
                     self.cur = v;
                     self.pos = 0;
                 }
-                Err(_) => return Ok(0),
+                Ok(Chunk::End) => self.ended = true,
+                Ok(Chunk::Fail(e)) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, e)),
+                Err(_) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "phone read stopped")),
             }
         }
         let n = buf.len().min(self.cur.len() - self.pos);
@@ -484,10 +499,10 @@ impl Read for ChanReader {
     }
 }
 
-struct ChanWriter(std::sync::mpsc::SyncSender<Vec<u8>>);
+struct ChanWriter(std::sync::mpsc::SyncSender<Chunk>);
 impl Write for ChanWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.send(buf.to_vec()).map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client gone"))?;
+        self.0.send(Chunk::Data(buf.to_vec())).map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client gone"))?;
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -534,8 +549,15 @@ fn get(req: Request, fs: &Arc<dyn PhoneFs>, target: &Target, head: bool) {
         let _ = req.respond(common(r));
         return;
     }
-    let range = req_header(&req, "Range").and_then(|h| parse_range(&h, st.size));
-    let (tx, rx) = sync_channel::<Vec<u8>>(16);
+    let range_hdr = req_header(&req, "Range");
+    let range = range_hdr.as_deref().and_then(|h| parse_range(h, st.size));
+    // A range past the end (or any range of an empty file) can't be served.
+    if range_hdr.as_deref().is_some_and(|h| h.starts_with("bytes=")) && (st.size == 0 || range.is_none()) {
+        let r = Response::from_string("").with_status_code(416).with_header(header("Content-Range", &format!("bytes */{}", st.size)));
+        let _ = req.respond(r);
+        return;
+    }
+    let (tx, rx) = sync_channel::<Chunk>(16);
     let fs2 = Arc::clone(fs);
     let path = p.clone();
     let (skip, take) = match range {
@@ -544,10 +566,17 @@ fn get(req: Request, fs: &Arc<dyn PhoneFs>, target: &Target, head: bool) {
     };
     std::thread::spawn(move || {
         // adb sync can't seek, so ranges are served by skipping.
+        let tx2 = tx.clone();
         let mut w = RangeWriter { inner: ChanWriter(tx), skip, remaining: take };
-        let _ = fs2.read_to(&path, &mut w, &mut |_, _| true);
+        let r = fs2.read_to(&path, &mut w, &mut |_, _| true);
+        // RangeWriter stops the pull with an error once the range is served.
+        let _ = tx2.send(if w.remaining == 0 {
+            Chunk::End
+        } else {
+            Chunk::Fail(r.err().map(|e| e.to_string()).unwrap_or_else(|| format!("{path}: file ended early")))
+        });
     });
-    let reader: Box<dyn Read + Send> = Box::new(ChanReader { rx, cur: vec![], pos: 0 });
+    let reader: Box<dyn Read + Send> = Box::new(ChanReader { rx, cur: vec![], pos: 0, ended: false });
     let mut r = Response::new(StatusCode(if range.is_some() { 206 } else { 200 }), vec![], reader, Some(take as usize), None);
     if let Some((a, b)) = range {
         r = r.with_header(header("Content-Range", &format!("bytes {a}-{b}/{}", st.size)));
@@ -632,8 +661,12 @@ fn move_copy(req: Request, fs: &Arc<dyn PhoneFs>, volumes: &[StorageVolume], tar
     let Some(Target::Phone(_, to)) = resolve(volumes, &dest_path) else {
         return respond_status(req, 403);
     };
+    // Never onto a storage root, the item itself, a folder above it, or into itself (C1).
+    if crate::files::check_move(from, &to).is_err() {
+        return respond_status(req, 403);
+    }
     let overwrite = req_header(&req, "Overwrite").map(|v| !v.eq_ignore_ascii_case("F")).unwrap_or(true);
-    let existed = fs.exists(&to);
+    let existed = fs.exists(&to) && !crate::files::is_case_only(from, &to);
     if existed && !overwrite {
         return respond_status(req, 412);
     }
@@ -718,6 +751,30 @@ pub fn unmount(mount_point: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_reads_are_errors() {
+        use std::io::Read;
+        // End after data: a normal end.
+        let (tx, rx) = sync_channel::<Chunk>(4);
+        tx.send(Chunk::Data(b"abc".to_vec())).unwrap();
+        tx.send(Chunk::End).unwrap();
+        let mut r = ChanReader { rx, cur: vec![], pos: 0, ended: false };
+        let mut v = Vec::new();
+        r.read_to_end(&mut v).unwrap();
+        assert_eq!(v, b"abc");
+        // A failed phone read and a vanished reader thread are errors, not EOF (C3).
+        let (tx, rx) = sync_channel::<Chunk>(4);
+        tx.send(Chunk::Data(b"ab".to_vec())).unwrap();
+        tx.send(Chunk::Fail("unplugged".into())).unwrap();
+        let mut r = ChanReader { rx, cur: vec![], pos: 0, ended: false };
+        assert!(r.read_to_end(&mut Vec::new()).is_err());
+        let (tx, rx) = sync_channel::<Chunk>(4);
+        tx.send(Chunk::Data(b"ab".to_vec())).unwrap();
+        drop(tx);
+        let mut r = ChanReader { rx, cur: vec![], pos: 0, ended: false };
+        assert!(r.read_to_end(&mut Vec::new()).is_err());
+    }
+
     use super::*;
 
     fn vols() -> Vec<StorageVolume> {

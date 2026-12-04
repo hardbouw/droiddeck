@@ -116,6 +116,68 @@ pub fn basename(path: &str) -> String {
     normalize(path).rsplit('/').next().unwrap_or("").to_string()
 }
 
+/// Volume roots and the folders above them: never deleted, replaced or moved (C1).
+pub fn is_protected_root(path: &str) -> bool {
+    let n = normalize(path).to_lowercase();
+    let segs: Vec<&str> = n.split('/').filter(|s| !s.is_empty()).collect();
+    match segs.as_slice() {
+        [] | ["sdcard"] | ["storage"] | ["mnt"] | ["data"] | ["storage", _] => true,
+        ["storage", "emulated", _] | ["storage", "self", "primary"] => true,
+        ["mnt", rest @ ..] => rest.len() <= 2,
+        _ => false,
+    }
+}
+
+/// True when `a` is `b` or a folder above it. Case is ignored: Android's shared
+/// storage is case-insensitive, so `/x/Photos` and `/x/photos` are one folder.
+pub fn is_same_or_ancestor(a: &str, b: &str) -> bool {
+    let (a, b) = (normalize(a).to_lowercase(), normalize(b).to_lowercase());
+    a == b || a == "/" || b.starts_with(&format!("{a}/"))
+}
+
+/// A rename that only changes letter case (`a.JPG` → `a.jpg`).
+pub fn is_case_only(from: &str, to: &str) -> bool {
+    let (f, t) = (normalize(from), normalize(to));
+    f != t && f.to_lowercase() == t.to_lowercase()
+}
+
+/// Refuse a move, rename or copy that would touch a storage root, replace the
+/// source or a folder above it, or put a folder inside itself (C1).
+pub fn check_move(from: &str, to: &str) -> Result<()> {
+    if is_protected_root(from) || is_protected_root(to) {
+        return Err(CoreError::device("refusing to move, replace or copy onto a storage root"));
+    }
+    if is_case_only(from, to) {
+        return Ok(());
+    }
+    if is_same_or_ancestor(to, from) {
+        return Err(CoreError::device(format!("{to} is the item itself or a folder that contains it")));
+    }
+    if is_same_or_ancestor(from, to) {
+        return Err(CoreError::device(format!("cannot put {from} inside itself")));
+    }
+    Ok(())
+}
+
+/// Where an upload is written before it replaces the target (C2).
+pub fn part_name(path: &str) -> String {
+    join(&parent(path), &format!(".{}.droiddeck-part", basename(path)))
+}
+
+/// A hidden name next to `path`, for case-only renames and swaps.
+fn aside_name(path: &str) -> String {
+    join(&parent(path), &format!(".{}.droiddeck-old-{}", basename(path), std::process::id()))
+}
+
+/// `name` itself when free, else `copy_name`.
+pub fn copy_name_or_same(name: &str, exists: &dyn Fn(&str) -> bool) -> String {
+    if exists(name) {
+        copy_name(name, exists)
+    } else {
+        name.to_string()
+    }
+}
+
 /// Pick a non-clashing name: "name (copy).ext", "name (copy 2).ext", …
 pub fn copy_name(name: &str, exists: &dyn Fn(&str) -> bool) -> String {
     let (stem, ext) = match name.rfind('.') {
@@ -180,19 +242,48 @@ impl<'a> RemoteFs<'a> {
     }
 
     pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        check_move(from, to)?;
+        if is_case_only(from, to) {
+            // Same file on a case-insensitive volume: go through a temporary name.
+            let tmp = aside_name(from);
+            let (f, t, m) = (shell_quote(from), shell_quote(to), shell_quote(&tmp));
+            return self.sh(&format!("mv {f} {m} && {{ mv {m} {t} || {{ mv {m} {f}; exit 1; }}; }}")).map(|_| ());
+        }
         if self.exists(to) {
             return Err(CoreError::device(format!("{to} already exists")));
         }
         self.sh(&format!("mv {} {}", shell_quote(from), shell_quote(to))).map(|_| ())
     }
 
-    /// Move, replacing the destination (used by WebDAV MOVE with Overwrite: T).
+    /// Move, replacing the destination (WebDAV MOVE with Overwrite: T, uploads).
+    /// Never `rm -rf` first: a file replaces a file with one `mv -f`; anything
+    /// else moves the old item aside and removes it only after the move worked.
     pub fn move_replace(&self, from: &str, to: &str) -> Result<()> {
-        self.sh(&format!("rm -rf {1} && mv {0} {1}", shell_quote(from), shell_quote(to))).map(|_| ())
+        check_move(from, to)?;
+        if is_case_only(from, to) {
+            return self.rename(from, to);
+        }
+        let (f, t, a) = (shell_quote(from), shell_quote(to), shell_quote(&aside_name(to)));
+        self.sh(&format!(
+            "if [ ! -e {t} ]; then mv {f} {t}; \
+             elif [ -f {t} ] && [ ! -d {f} ]; then mv -f {f} {t}; \
+             else mv {t} {a} && {{ mv {f} {t} && rm -rf {a} || {{ mv {a} {t}; exit 1; }}; }}; fi"
+        ))
+        .map(|_| ())
     }
 
+    /// Copy on the phone, keeping dates (`-p`, FT4).
     pub fn copy(&self, from: &str, to: &str) -> Result<()> {
-        self.sh(&format!("cp -r {} {}", shell_quote(from), shell_quote(to))).map(|_| ())
+        check_move(from, to)?;
+        self.sh(&format!("cp -rp {} {}", shell_quote(from), shell_quote(to))).map(|_| ())
+    }
+
+    /// Remove an empty folder; fails on a folder with something in it (C12).
+    pub fn rmdir(&self, path: &str) -> Result<()> {
+        if is_protected_root(path) {
+            return Err(CoreError::device("refusing to delete a storage root"));
+        }
+        self.sh(&format!("rmdir {}", shell_quote(&normalize(path)))).map(|_| ())
     }
 
     pub fn duplicate(&self, path: &str) -> Result<String> {
@@ -207,7 +298,7 @@ impl<'a> RemoteFs<'a> {
     pub fn delete(&self, path: &str) -> Result<()> {
         let n = normalize(path);
         // Guard rails: never delete volume roots.
-        if n == "/" || n == "/sdcard" || n == "/storage" || n == "/storage/emulated" || n == "/storage/emulated/0" {
+        if is_protected_root(&n) {
             return Err(CoreError::device("refusing to delete a storage root"));
         }
         self.sh(&format!("rm -rf {}", shell_quote(&n))).map(|_| ())?;
@@ -257,10 +348,50 @@ pub trait PhoneFs: Send + Sync {
     fn read_to(&self, path: &str, w: &mut dyn std::io::Write, progress: Progress) -> Result<u64>;
     fn write_from(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64>;
     fn mkdir(&self, path: &str) -> Result<()>;
+    /// Create many folders (with parents); adb does it in one shell call (FT5).
+    fn mkdirs(&self, paths: &[String]) -> Result<()> {
+        for p in paths {
+            self.mkdir(p)?;
+        }
+        Ok(())
+    }
     fn rename(&self, from: &str, to: &str) -> Result<()>;
     fn move_replace(&self, from: &str, to: &str) -> Result<()>;
     fn copy(&self, from: &str, to: &str) -> Result<()>;
     fn delete(&self, path: &str) -> Result<()>;
+    /// Remove an empty folder; an error if it has anything in it (C12).
+    fn rmdir(&self, path: &str) -> Result<()> {
+        if is_protected_root(path) {
+            return Err(CoreError::device("refusing to delete a storage root"));
+        }
+        if !self.list(path)?.is_empty() {
+            return Err(CoreError::device(format!("{path}: Directory not empty")));
+        }
+        self.delete(path)
+    }
+    /// Write a file the caller knows is new: straight to its name, which is
+    /// faster; a failed write removes what was written. `write_from` goes
+    /// through a part file so an existing file is never left half-replaced.
+    fn write_new_from(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        self.write_from(path, r, size, mtime, progress)
+    }
+    /// The next files `read_to` will be asked for, in order; adb requests them
+    /// ahead so small files come back to back (FT5). Others ignore it.
+    fn read_ahead(&self, _paths: &[String]) {}
+    /// True when `write_new_deferred` really defers (adb).
+    fn defers_writes(&self) -> bool {
+        false
+    }
+    /// Like `write_new_from`, but the phone's confirmation may come later, from
+    /// `flush_deferred`. Small new files then go back to back (FT5).
+    fn write_new_deferred(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        self.write_new_from(path, r, size, mtime, progress)
+    }
+    /// Wait for the deferred writes: how many were confirmed, in order, and the
+    /// error of the first one that failed (later ones count as not written).
+    fn flush_deferred(&self) -> (usize, Option<CoreError>) {
+        (0, None)
+    }
     fn media_scan(&self, _path: &str) -> Result<()> {
         Ok(())
     }
@@ -371,18 +502,53 @@ pub fn parse_mediastore_lines(out: &str) -> Vec<FileEntry> {
 }
 
 /// `PhoneFs` over the adb sync protocol.
-#[derive(Debug, Clone)]
 pub struct AdbFs {
     pub adb: AdbClient,
     pub serial: String,
+    /// Open sync sessions kept for the next file of the same job (FT5).
+    pool: std::sync::Mutex<Vec<(crate::adb::SyncSession, std::time::Instant)>>,
+    /// The session with sent-but-unconfirmed files, and their paths.
+    deferred: std::sync::Mutex<Option<(crate::adb::SyncSession, Vec<String>)>>,
+    /// The session with requested-but-unread files (`read_ahead`), in order.
+    ahead: std::sync::Mutex<Option<(crate::adb::SyncSession, std::collections::VecDeque<String>)>>,
 }
 
 impl AdbFs {
     pub fn new(adb: AdbClient, serial: &str) -> Self {
-        Self { adb, serial: serial.to_string() }
+        Self { adb, serial: serial.to_string(), pool: Default::default(), deferred: Default::default(), ahead: Default::default() }
     }
     fn r(&self) -> RemoteFs<'_> {
         RemoteFs::new(&self.adb, &self.serial)
+    }
+
+    /// Run `f` on a sync session: a recently used one if there is one, else a
+    /// new one. The session goes back to the pool only if `f` succeeded.
+    fn with_sync<T>(&self, f: impl FnOnce(&mut crate::adb::SyncSession) -> Result<T>) -> Result<T> {
+        let reuse = {
+            let mut pool = self.pool.lock().unwrap();
+            pool.retain(|(_, at)| at.elapsed() < std::time::Duration::from_secs(5));
+            pool.pop().map(|(s, _)| s)
+        };
+        let mut s = match reuse {
+            Some(s) => s,
+            None => self.adb.sync(&self.serial)?,
+        };
+        let r = f(&mut s)?;
+        let mut pool = self.pool.lock().unwrap();
+        if pool.len() < 4 {
+            pool.push((s, std::time::Instant::now()));
+        }
+        Ok(r)
+    }
+
+    fn push(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        let n = self.with_sync(|s| s.push_from(r, path, 0o100644, mtime.max(0) as u32, size, progress))?;
+        if let Some(size) = size {
+            if n != size {
+                return Err(CoreError::device(format!("{path}: wrote {n} of {size} bytes")));
+            }
+        }
+        Ok(n)
     }
 }
 
@@ -419,23 +585,175 @@ impl PhoneFs for AdbFs {
         self.serial.clone()
     }
     fn list(&self, dir: &str) -> Result<Vec<FileEntry>> {
-        self.r().list(dir)
+        // Listing a symlinked dir (e.g. /sdcard) needs the trailing slash.
+        let path = if dir.ends_with('/') { dir.to_string() } else { format!("{dir}/") };
+        let mut entries: Vec<FileEntry> = self.with_sync(|s| s.list(&path))?.iter().map(|st| FileEntry::from_stat(dir, st)).collect();
+        sort_entries(&mut entries);
+        Ok(entries)
     }
     fn stat(&self, path: &str) -> Result<Option<FileEntry>> {
-        self.r().stat(path)
+        let mut st = self.with_sync(|s| s.stat(path))?;
+        if !st.exists() {
+            return Ok(None);
+        }
+        st.name = basename(path);
+        Ok(Some(FileEntry::from_stat(&parent(path), &st)))
+    }
+    fn read_ahead(&self, paths: &[String]) {
+        let mut g = self.ahead.lock().unwrap();
+        if g.is_none() {
+            match self.adb.sync(&self.serial) {
+                Ok(s) => *g = Some((s, Default::default())),
+                Err(_) => return,
+            }
+        }
+        let (s, q) = g.as_mut().unwrap();
+        for p in paths {
+            if q.contains(p) {
+                continue;
+            }
+            if s.request_recv(p).is_err() {
+                *g = None;
+                return;
+            }
+            q.push_back(p.clone());
+        }
     }
     fn read_to(&self, path: &str, w: &mut dyn std::io::Write, progress: Progress) -> Result<u64> {
-        let mut s = self.adb.sync(&self.serial)?;
-        let total = s.stat(path).ok().filter(|s| s.exists()).map(|s| s.size);
-        let n = s.pull_to(path, w, total, progress)?;
-        s.quit();
-        Ok(n)
+        {
+            let mut g = self.ahead.lock().unwrap();
+            if let Some((s, q)) = g.as_mut() {
+                if q.front().map(String::as_str) == Some(path) {
+                    q.pop_front();
+                    let r = s.read_recv(w, None, progress);
+                    if r.is_err() {
+                        // The answers after this one can't be trusted any more.
+                        *g = None;
+                    }
+                    return r;
+                }
+                // Asked for something else: drop the read-ahead session.
+                *g = None;
+            }
+        }
+        self.with_sync(|s| {
+            let total = s.stat(path).ok().filter(|s| s.exists()).map(|s| s.size);
+            let n = s.pull_to(path, w, total, progress)?;
+            if let Some(t) = total {
+                if n < t {
+                    return Err(CoreError::device(format!("{path}: read {n} of {t} bytes")));
+                }
+            }
+            Ok(n)
+        })
     }
+    /// Upload to a part file next to the target, check the byte count, then
+    /// `mv -f` over the target; the part file goes on any error (C2).
     fn write_from(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
-        let mut s = self.adb.sync(&self.serial)?;
-        let n = s.push_from(r, path, 0o100644, mtime.max(0) as u32, size, progress)?;
-        s.quit();
-        Ok(n)
+        let part = part_name(path);
+        match self.push(&part, r, size, mtime, progress) {
+            Ok(n) => {
+                let r = self.r().sh(&format!("mv -f {} {}", shell_quote(&part), shell_quote(path)));
+                if let Err(e) = r {
+                    let _ = self.r().sh(&format!("rm -f {}", shell_quote(&part)));
+                    return Err(e);
+                }
+                Ok(n)
+            }
+            Err(e) => {
+                let _ = self.r().sh(&format!("rm -f {}", shell_quote(&part)));
+                Err(e)
+            }
+        }
+    }
+    fn write_new_from(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        self.push(path, r, size, mtime, progress).inspect_err(|_| {
+            let _ = self.r().sh(&format!("rm -f {}", shell_quote(path)));
+        })
+    }
+    fn rmdir(&self, path: &str) -> Result<()> {
+        self.r().rmdir(path)
+    }
+    fn defers_writes(&self) -> bool {
+        true
+    }
+    fn write_new_deferred(&self, path: &str, r: &mut dyn std::io::Read, size: Option<u64>, mtime: i64, progress: Progress) -> Result<u64> {
+        let mut slot = self.deferred.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some((self.adb.sync(&self.serial)?, Vec::new()));
+        }
+        let (s, pending) = slot.as_mut().unwrap();
+        match s.send_no_ack(r, path, 0o100644, mtime.max(0) as u32, size, progress) {
+            Ok(n) => {
+                pending.push(path.to_string());
+                if let Some(size) = size {
+                    if n != size {
+                        // The phone has a short file; flush_deferred reports it.
+                        pending.push(format!("\0short:{path}:{n}:{size}"));
+                    }
+                }
+                Ok(n)
+            }
+            Err(e) => {
+                // The session is unusable; earlier sends are unconfirmed too.
+                let (_, before) = slot.take().unwrap();
+                drop(slot);
+                for p in before {
+                    let _ = self.r().sh(&format!("rm -f {}", shell_quote(&p)));
+                }
+                let _ = self.r().sh(&format!("rm -f {}", shell_quote(path)));
+                Err(e)
+            }
+        }
+    }
+    fn flush_deferred(&self) -> (usize, Option<CoreError>) {
+        let Some((mut s, pending)) = self.deferred.lock().unwrap().take() else { return (0, None) };
+        let mut ok = 0;
+        let mut i = 0;
+        while i < pending.len() {
+            let path = &pending[i];
+            if let Err(e) = s.read_ack() {
+                // This and every later file are not written: remove what may be there.
+                for p in pending[i..].iter().filter(|p| !p.starts_with('\0')) {
+                    let _ = self.r().sh(&format!("rm -f {}", shell_quote(p)));
+                }
+                return (ok, Some(e));
+            }
+            if let Some(short) = pending.get(i + 1).filter(|p| p.starts_with("\0short:")) {
+                let _ = self.r().sh(&format!("rm -f {}", shell_quote(path)));
+                for p in pending[i + 2..].iter().filter(|p| !p.starts_with('\0')) {
+                    let _ = s.read_ack();
+                    let _ = self.r().sh(&format!("rm -f {}", shell_quote(p)));
+                }
+                return (ok, Some(CoreError::device(format!("short write {}", &short[7..]))));
+            }
+            ok += 1;
+            i += 1;
+        }
+        let mut pool = self.pool.lock().unwrap();
+        if pool.len() < 4 {
+            pool.push((s, std::time::Instant::now()));
+        }
+        (ok, None)
+    }
+    fn mkdirs(&self, paths: &[String]) -> Result<()> {
+        // Batches of about 64 KB of arguments.
+        let mut cmd = String::new();
+        for p in paths {
+            if cmd.len() > 64 * 1024 {
+                self.r().sh(&cmd)?;
+                cmd.clear();
+            }
+            if cmd.is_empty() {
+                cmd.push_str("mkdir -p");
+            }
+            cmd.push(' ');
+            cmd.push_str(&shell_quote(p));
+        }
+        if !cmd.is_empty() {
+            self.r().sh(&cmd)?;
+        }
+        Ok(())
     }
     fn mkdir(&self, path: &str) -> Result<()> {
         self.r().mkdir(path)
@@ -542,6 +860,7 @@ impl PhoneFs for MemFs {
         Ok(())
     }
     fn move_replace(&self, from: &str, to: &str) -> Result<()> {
+        check_move(from, to)?;
         self.delete(to)?;
         self.rename(from, to)
     }
@@ -561,6 +880,9 @@ impl PhoneFs for MemFs {
     }
     fn delete(&self, path: &str) -> Result<()> {
         let p = normalize(path);
+        if is_protected_root(&p) {
+            return Err(CoreError::device("refusing to delete a storage root"));
+        }
         self.files.lock().unwrap().retain(|k, _| *k != p && !k.starts_with(&format!("{p}/")));
         self.dirs.lock().unwrap().retain(|k| *k != p && !k.starts_with(&format!("{p}/")));
         Ok(())
@@ -570,6 +892,32 @@ impl PhoneFs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_guards() {
+        for root in ["/", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0", "/storage/1234-ABCD", "/storage/self/primary", "/sdcard/"] {
+            assert!(is_protected_root(root), "{root}");
+        }
+        assert!(!is_protected_root("/sdcard/DCIM") && !is_protected_root("/storage/emulated/0/Download"));
+        // Onto a root, onto itself, onto its parent, into itself.
+        assert!(check_move("/sdcard/a", "/storage/emulated/0").is_err());
+        assert!(check_move("/sdcard/a", "/sdcard/a").is_err());
+        assert!(check_move("/sdcard/a/b", "/sdcard/a").is_err());
+        assert!(check_move("/sdcard/a", "/sdcard/a/b").is_err());
+        assert!(check_move("/sdcard/A", "/sdcard/a/x").is_err());
+        // A case-only rename is fine; so is a sibling.
+        assert!(check_move("/sdcard/a.JPG", "/sdcard/a.jpg").is_ok());
+        assert!(check_move("/sdcard/a", "/sdcard/ab").is_ok());
+        let m = MemFs::default();
+        m.mkdir("/sdcard/a/b").unwrap();
+        assert!(m.move_replace("/sdcard/a/b", "/sdcard/a").is_err());
+        assert!(m.exists("/sdcard/a/b"));
+        assert!(m.delete("/sdcard").is_err());
+        // rmdir refuses a folder with something in it.
+        assert!(m.rmdir("/sdcard/a").is_err());
+        m.rmdir("/sdcard/a/b").unwrap();
+        assert_eq!(part_name("/sdcard/x/r.pdf"), "/sdcard/x/.r.pdf.droiddeck-part");
+    }
 
     #[test]
     fn path_helpers() {

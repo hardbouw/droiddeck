@@ -19,7 +19,7 @@ use crate::phone::{self, MediaKey};
 use crate::photos::{self, PhotoItem};
 use crate::sync::{self, SyncAction, SyncDirection};
 use crate::tracker::{DeviceInfo, DeviceTracker};
-use crate::transfers::{TransferInfo, TransferManager};
+use crate::transfers::{ConflictPolicy, TransferInfo, TransferManager, TransferState};
 use crate::webdav::{self, FsProvider, WebDavServer};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -279,6 +279,14 @@ impl Inner {
             }
         }
         Err(CoreError::device(format!("{serial} is not connected")))
+    }
+
+    /// Finds the phone's filesystem over its best route each time it is called,
+    /// so transfer jobs follow the phone from USB to Wi-Fi and back (FT2).
+    fn resolver(self: &Arc<Self>, serial: &str) -> crate::transfers::FsResolver {
+        let w = Arc::downgrade(self);
+        let serial = serial.to_string();
+        Arc::new(move || w.upgrade().ok_or(CoreError::Cancelled)?.fs(&serial))
     }
 
     fn volumes(&self, serial: &str) -> Vec<StorageVolume> {
@@ -640,26 +648,33 @@ impl Inner {
         }
     }
 
+    /// A file shared from the phone: copied through the transfer queue so it has
+    /// progress, Cancel, Retry and a visible error (FT7). The phone's outbox copy
+    /// is deleted once it has arrived.
     fn receive_offer(self: &Arc<Self>, serial: &str, f: &pb::FileOffer) -> Result<()> {
         let fs = self.fs(serial)?;
         let dir = dirs::download_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default()).join("DroidDeck");
         std::fs::create_dir_all(&dir)?;
-        let mut name = if f.name.is_empty() { basename(&f.path) } else { f.name.replace('/', "_") };
-        let mut target = dir.join(&name);
-        let mut n = 2;
-        while target.exists() {
-            let p = Path::new(&f.name);
-            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-            name = format!("{stem} ({n}){ext}");
-            target = dir.join(&name);
-            n += 1;
+        let id = self.transfers.pull_with(fs, Some(self.resolver(serial)), &f.path, &dir.to_string_lossy(), crate::transfers::ConflictPolicy::KeepBoth);
+        // The outbox file has a time prefix ("1733300000000-name"); name the copy as the phone did.
+        let wanted = if f.name.is_empty() { basename(&f.path) } else { f.name.replace('/', "_") };
+        let info = self.transfers.wait(id, Duration::from_secs(24 * 3600)).ok_or_else(|| CoreError::device("transfer vanished"))?;
+        if info.state != TransferState::Done {
+            return Err(CoreError::device(if info.error.is_empty() { format!("{:?}", info.state) } else { info.error }));
         }
-        let part = crate::transfers::part_path(&target);
-        let mut out = std::fs::File::create(&part)?;
-        fs.read_to(&f.path, &mut out, &mut |_, _| true)?;
-        drop(out);
-        std::fs::rename(&part, &target)?;
+        let mut target = PathBuf::from(&info.local_path);
+        if target.file_name().map(|n| n.to_string_lossy() != wanted).unwrap_or(false) {
+            let name = crate::files::copy_name_or_same(&wanted, &|n| dir.join(n).exists());
+            let to = dir.join(name);
+            if std::fs::rename(&target, &to).is_ok() {
+                target = to;
+            }
+        }
+        if f.path.contains("/outbox/") {
+            if let Ok(fs) = self.fs(serial) {
+                let _ = fs.delete(&f.path);
+            }
+        }
         self.listener.file_received(target.to_string_lossy().into_owned(), self.device_name(serial));
         Ok(())
     }
@@ -999,16 +1014,48 @@ impl DroidDeck {
         self.inner.fs(&serial)?.delete(&path)
     }
 
-    /// Copy a local file/folder into a phone folder. Returns the transfer id.
+    /// Copy a local file/folder into a phone folder, replacing same-named
+    /// files. Returns the transfer id. UIs ask first with `push_conflicts` and
+    /// use `push_many`.
     pub fn push(&self, serial: String, local_path: String, remote_dir: String) -> std::result::Result<u64, CoreError> {
-        let fs = self.inner.fs(&serial)?;
-        Ok(self.inner.transfers.push(fs, &local_path, &remote_dir))
+        Ok(self.push_many(serial, vec![local_path], remote_dir, ConflictPolicy::Replace)?[0])
     }
 
-    /// Copy a phone file/folder into a local folder. Returns the transfer id.
+    /// Copy a phone file/folder into a local folder; a same-named item there is
+    /// kept and the copy gets a new name (C13). Returns the transfer id.
     pub fn pull(&self, serial: String, remote_path: String, local_dir: String) -> std::result::Result<u64, CoreError> {
+        Ok(self.pull_many(serial, vec![remote_path], local_dir, ConflictPolicy::KeepBoth)?[0])
+    }
+
+    /// The names among `local_paths` that already exist in phone folder `remote_dir` (FT1).
+    pub fn push_conflicts(&self, serial: String, local_paths: Vec<String>, remote_dir: String) -> std::result::Result<Vec<String>, CoreError> {
         let fs = self.inner.fs(&serial)?;
-        Ok(self.inner.transfers.pull(fs, &remote_path, &local_dir, false))
+        let names: std::collections::HashSet<String> = fs.list(&remote_dir).map(|v| v.into_iter().map(|e| e.name.to_lowercase()).collect()).unwrap_or_default();
+        Ok(local_paths
+            .iter()
+            .filter_map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .filter(|n| names.contains(&n.to_lowercase()))
+            .collect())
+    }
+
+    /// The names among `remote_paths` that already exist in local folder `local_dir` (FT1).
+    pub fn pull_conflicts(&self, remote_paths: Vec<String>, local_dir: String) -> Vec<String> {
+        remote_paths.iter().map(|p| basename(p)).filter(|n| Path::new(&local_dir).join(n).exists()).collect()
+    }
+
+    /// Copy local files/folders into a phone folder with a conflict policy.
+    /// Jobs follow the phone to its best route (FT2). Returns the transfer ids.
+    pub fn push_many(&self, serial: String, local_paths: Vec<String>, remote_dir: String, policy: ConflictPolicy) -> std::result::Result<Vec<u64>, CoreError> {
+        let fs = self.inner.fs(&serial)?;
+        let resolve = self.inner.resolver(&serial);
+        Ok(local_paths.iter().map(|p| self.inner.transfers.push_with(Arc::clone(&fs), Some(resolve.clone()), p, &remote_dir, policy)).collect())
+    }
+
+    /// Copy phone files/folders into a local folder with a conflict policy.
+    pub fn pull_many(&self, serial: String, remote_paths: Vec<String>, local_dir: String, policy: ConflictPolicy) -> std::result::Result<Vec<u64>, CoreError> {
+        let fs = self.inner.fs(&serial)?;
+        let resolve = self.inner.resolver(&serial);
+        Ok(remote_paths.iter().map(|p| self.inner.transfers.pull_with(Arc::clone(&fs), Some(resolve.clone()), p, &local_dir, policy)).collect())
     }
 
     pub fn transfers(&self) -> Vec<TransferInfo> {
@@ -1031,20 +1078,31 @@ impl DroidDeck {
         self.inner.db.transfer_log(limit).unwrap_or_default()
     }
 
-    /// Send files to the phone's Download/DroidDeck folder (share sheet / "Send to phone").
+    pub fn clear_transfer_log(&self) {
+        let _ = self.inner.db.clear_transfer_log();
+    }
+
+    /// Send files to the phone's send folder (setting `send_folder`, default
+    /// Download/DroidDeck; share sheet / "Send to phone"). Same names are kept
+    /// side by side. The phone is told how many arrived and how many failed (FT8).
     pub fn send_to_phone(&self, serial: String, paths: Vec<String>) -> std::result::Result<Vec<u64>, CoreError> {
         let fs = self.inner.fs(&serial)?;
-        let dir = "/storage/emulated/0/Download/DroidDeck";
-        fs.mkdir(dir)?;
-        let ids: Vec<u64> = paths.iter().map(|p| self.inner.transfers.push(Arc::clone(&fs), p, dir)).collect();
+        let dir = self.inner.db.get_setting("send_folder").filter(|d| d.starts_with('/')).unwrap_or_else(|| "/storage/emulated/0/Download/DroidDeck".into());
+        fs.mkdir(&dir)?;
+        let ids = self.push_many(serial.clone(), paths.clone(), dir.clone(), ConflictPolicy::KeepBoth)?;
         let inner = Arc::clone(&self.inner);
         let ids2 = ids.clone();
         let n = paths.len();
         std::thread::spawn(move || {
-            for id in &ids2 {
-                inner.transfers.wait(*id, Duration::from_secs(24 * 3600));
+            let done = ids2
+                .iter()
+                .filter(|id| inner.transfers.wait(**id, Duration::from_secs(24 * 3600)).map(|i| i.state == TransferState::Done).unwrap_or(false))
+                .count();
+            let shown = dir.trim_start_matches("/storage/emulated/0/");
+            let text = if done == n { format!("{n} file(s) saved to {shown}") } else { format!("{done} of {n} file(s) saved to {shown}; {} failed", n - done) };
+            if done < n {
+                log::warn!("send to phone: {text}");
             }
-            let text = format!("{n} file(s) saved to Download/DroidDeck");
             if inner.adb_ready(&serial) {
                 let _ = phone::post_notification(&inner.adb, &serial, "Received from desktop", &text);
             } else {
@@ -1080,10 +1138,13 @@ impl DroidDeck {
             let md = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok().map(unix).unwrap_or(0)));
             let mut last = md(&local);
             let started = Instant::now();
+            // After a failed save: try again with growing pauses (C14).
+            let mut backoff = Duration::ZERO;
+            let mut next_try = Instant::now();
             while !stop.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(12 * 3600) {
                 std::thread::sleep(Duration::from_millis(800));
                 let now = md(&local);
-                if now.is_none() || now == last {
+                if now.is_none() || now == last || Instant::now() < next_try {
                     continue;
                 }
                 // Wait for the editor to finish writing.
@@ -1092,7 +1153,6 @@ impl DroidDeck {
                 if settled != now {
                     continue;
                 }
-                last = settled;
                 let r = inner.fs(&serial).and_then(|fs| {
                     let mut f = std::fs::File::open(&local)?;
                     let size = f.metadata()?.len();
@@ -1100,6 +1160,17 @@ impl DroidDeck {
                     let _ = fs.media_scan(&remote_path);
                     Ok(())
                 });
+                // Only a save that reached the phone counts as saved (C14).
+                match &r {
+                    Ok(()) => {
+                        last = settled;
+                        backoff = Duration::ZERO;
+                    }
+                    Err(_) => {
+                        backoff = (backoff * 2).clamp(Duration::from_secs(2), Duration::from_secs(60));
+                        next_try = Instant::now() + backoff;
+                    }
+                }
                 if let Some(w) = inner.edits.lock().unwrap().get_mut(&key) {
                     match r {
                         Ok(()) => {

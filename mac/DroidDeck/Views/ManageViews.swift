@@ -95,6 +95,13 @@ struct AppsView: View {
 struct TransfersView: View {
     @EnvironmentObject var model: AppModel
     @State private var log: [TransferLogEntry] = []
+    @State private var logQuery = ""
+
+    var shownLog: [TransferLogEntry] {
+        let q = logQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.isEmpty { return log }
+        return log.filter { "\($0.localPath) \($0.remotePath) \($0.status) \($0.error) \($0.device)".lowercased().contains(q) }
+    }
 
     var active: [TransferInfo] { model.transfers.values.sorted { $0.id > $1.id } }
 
@@ -126,8 +133,9 @@ struct TransfersView: View {
                     if t.state == .failed || t.state == .cancelled {
                         Button("action.retry") { _ = model.core?.retryTransfer(id: t.id) }
                     }
-                    if t.state == .done && t.direction == .pull {
+                    if t.direction == .pull && (t.state == .done || t.filesDone > 0) {
                         Button { NSWorkspace.shared.selectFile(t.localPath, inFileViewerRootedAtPath: "") } label: { Image(systemName: "magnifyingglass") }
+                            .help(Text("action.show_in_folder"))
                     }
                 }
             }
@@ -136,9 +144,11 @@ struct TransfersView: View {
             HStack {
                 Text("Activity log").font(.headline)
                 Spacer()
+                TextField("label.search_log", text: $logQuery).textFieldStyle(.roundedBorder).frame(width: 200)
                 Button("action.refresh") { log = model.core?.transferLog(limit: 500) ?? [] }
+                Button("action.clear_log") { model.core?.clearTransferLog(); log = [] }
             }.padding(8)
-            Table(log) {
+            Table(shownLog) {
                 TableColumn("Time") { e in Text(formatDate(e.ts)) }.width(140)
                 TableColumn("") { e in Text(e.direction) }.width(60)
                 TableColumn("Local") { e in Text(e.localPath).lineLimit(1).truncationMode(.head) }
@@ -152,10 +162,14 @@ struct TransfersView: View {
 
     func status(_ t: TransferInfo) -> String {
         let files = t.filesTotal > 1 ? " · \(t.filesDone)/\(t.filesTotal) files" : ""
+        let skipped = t.filesSkipped > 0 ? " · \(t.filesSkipped) \(String(localized: "label.skipped"))" : ""
         switch t.state {
         case .queued: return "Queued"
-        case .running: return "\(formatBytes(t.doneBytes)) of \(formatBytes(t.totalBytes)) · \(formatBytes(t.bytesPerSec))/s\(files)"
-        case .done: return "Done · \(formatBytes(t.doneBytes))\(files)"
+        case .running:
+            let eta = t.etaSecs > 0 ? " · \(formatDuration(t.etaSecs)) \(String(localized: "label.left"))" : ""
+            let cur = t.currentFile.isEmpty || t.filesTotal <= 1 ? "" : " · \(t.currentFile)"
+            return "\(formatBytes(t.doneBytes)) of \(formatBytes(t.totalBytes)) · \(formatBytes(t.bytesPerSec))/s\(eta)\(files)\(cur)"
+        case .done: return "Done · \(formatBytes(t.doneBytes))\(files)\(skipped)"
         case .failed: return "Failed: \(t.error)"
         case .cancelled: return "Cancelled"
         }
@@ -163,6 +177,12 @@ struct TransfersView: View {
 }
 
 extension TransferLogEntry: Identifiable {}
+
+func formatDuration(_ secs: UInt64) -> String {
+    if secs < 60 { return "\(secs) s" }
+    if secs < 3600 { return "\(secs / 60) min" }
+    return "\(secs / 3600) h \((secs % 3600) / 60) min"
+}
 
 // MARK: - Folder sync
 

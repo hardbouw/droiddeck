@@ -2,6 +2,7 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
+    @AppStorage("downloadFolder") private var downloadFolder = ""
     @EnvironmentObject var model: AppModel
     @State private var language = "system"
     @State private var pairings: [LinkStatus] = []
@@ -25,6 +26,21 @@ struct SettingsView: View {
                         UserDefaults.standard.set([v], forKey: "AppleLanguages")
                     }
                     model.flash("Restart DroidDeck to apply the language")
+                }
+                // FT9: where "Copy to computer" saves; empty = ask every time.
+                HStack {
+                    Text("label.download_folder")
+                    Spacer()
+                    Text(downloadFolder.isEmpty ? String(localized: "label.ask_every_time") : (downloadFolder as NSString).abbreviatingWithTildeInPath)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    Button("action.choose_folder") {
+                        let p = NSOpenPanel()
+                        p.canChooseDirectories = true
+                        p.canChooseFiles = false
+                        p.canCreateDirectories = true
+                        if p.runModal() == .OK, let d = p.url?.path { downloadFolder = d }
+                    }
+                    if !downloadFolder.isEmpty { Button("label.ask_every_time") { downloadFolder = "" } }
                 }
                 Toggle("label.clip_auto", isOn: Binding(get: { model.clipAuto }, set: { model.setClipAuto($0) }))
                 // DV19: clipboard sync and Open With only work while DroidDeck runs.

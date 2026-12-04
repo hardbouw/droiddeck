@@ -282,6 +282,11 @@ impl Db {
         Ok(c.last_insert_rowid())
     }
 
+    pub fn clear_transfer_log(&self) -> Result<()> {
+        self.conn.lock().unwrap().execute("DELETE FROM transfers", [])?;
+        Ok(())
+    }
+
     pub fn transfer_log(&self, limit: u32) -> Result<Vec<TransferLogEntry>> {
         let c = self.conn.lock().unwrap();
         let mut st = c.prepare("SELECT id,ts,device,direction,local_path,remote_path,bytes,status,error,duration_ms FROM transfers ORDER BY id DESC LIMIT ?1")?;

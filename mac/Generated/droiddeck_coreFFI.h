@@ -418,6 +418,11 @@ void uniffi_droiddeck_core_fn_method_droiddeck_cancel_transfer(void*_Nonnull ptr
 void uniffi_droiddeck_core_fn_method_droiddeck_clear_finished_transfers(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_TRANSFER_LOG
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLEAR_TRANSFER_LOG
+void uniffi_droiddeck_core_fn_method_droiddeck_clear_transfer_log(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_AUTO_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_CLIP_AUTO_SYNC
 int8_t uniffi_droiddeck_core_fn_method_droiddeck_clip_auto_sync(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -648,6 +653,16 @@ uint64_t uniffi_droiddeck_core_fn_method_droiddeck_pull(void*_Nonnull ptr, RustB
 void uniffi_droiddeck_core_fn_method_droiddeck_pull_clipboard(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PULL_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PULL_CONFLICTS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pull_conflicts(void*_Nonnull ptr, RustBuffer remote_paths, RustBuffer local_dir, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PULL_MANY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PULL_MANY
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_pull_many(void*_Nonnull ptr, RustBuffer serial, RustBuffer remote_paths, RustBuffer local_dir, RustBuffer policy, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH
 uint64_t uniffi_droiddeck_core_fn_method_droiddeck_push(void*_Nonnull ptr, RustBuffer serial, RustBuffer local_path, RustBuffer remote_dir, RustCallStatus *_Nonnull out_status
@@ -656,6 +671,16 @@ uint64_t uniffi_droiddeck_core_fn_method_droiddeck_push(void*_Nonnull ptr, RustB
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_CLIPBOARD
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_CLIPBOARD
 void uniffi_droiddeck_core_fn_method_droiddeck_push_clipboard(void*_Nonnull ptr, RustBuffer serial, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_CONFLICTS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_push_conflicts(void*_Nonnull ptr, RustBuffer serial, RustBuffer local_paths, RustBuffer remote_dir, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_MANY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_PUSH_MANY
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_push_many(void*_Nonnull ptr, RustBuffer serial, RustBuffer local_paths, RustBuffer remote_dir, RustBuffer policy, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_RECONNECT
@@ -1331,6 +1356,12 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clear_finished_transfer
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_TRANSFER_LOG
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLEAR_TRANSFER_LOG
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clear_transfer_log(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_AUTO_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_CLIP_AUTO_SYNC
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_clip_auto_sync(void
@@ -1607,6 +1638,18 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pull_clipboard(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PULL_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PULL_CONFLICTS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pull_conflicts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PULL_MANY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PULL_MANY
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_pull_many(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_push(void
@@ -1616,6 +1659,18 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_push(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_CLIPBOARD
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_CLIPBOARD
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_push_clipboard(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_CONFLICTS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_CONFLICTS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_push_conflicts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_MANY
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_PUSH_MANY
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_push_many(void
     
 );
 #endif

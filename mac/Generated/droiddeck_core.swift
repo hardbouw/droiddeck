@@ -639,6 +639,8 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     
     func clearFinishedTransfers() 
     
+    func clearTransferLog() 
+    
     func clipAutoSync()  -> Bool
     
     func clipClear() throws 
@@ -785,7 +787,8 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func planSync(id: Int64) throws  -> [SyncAction]
     
     /**
-     * Copy a phone file/folder into a local folder. Returns the transfer id.
+     * Copy a phone file/folder into a local folder; a same-named item there is
+     * kept and the copy gets a new name (C13). Returns the transfer id.
      */
     func pull(serial: String, remotePath: String, localDir: String) throws  -> UInt64
     
@@ -798,7 +801,19 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func pullClipboard(serial: String) throws 
     
     /**
-     * Copy a local file/folder into a phone folder. Returns the transfer id.
+     * The names among `remote_paths` that already exist in local folder `local_dir` (FT1).
+     */
+    func pullConflicts(remotePaths: [String], localDir: String)  -> [String]
+    
+    /**
+     * Copy phone files/folders into a local folder with a conflict policy.
+     */
+    func pullMany(serial: String, remotePaths: [String], localDir: String, policy: ConflictPolicy) throws  -> [UInt64]
+    
+    /**
+     * Copy a local file/folder into a phone folder, replacing same-named
+     * files. Returns the transfer id. UIs ask first with `push_conflicts` and
+     * use `push_many`.
      */
     func push(serial: String, localPath: String, remoteDir: String) throws  -> UInt64
     
@@ -806,6 +821,17 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
      * Push text to one phone ("" = every connected phone).
      */
     func pushClipboard(serial: String, text: String) throws 
+    
+    /**
+     * The names among `local_paths` that already exist in phone folder `remote_dir` (FT1).
+     */
+    func pushConflicts(serial: String, localPaths: [String], remoteDir: String) throws  -> [String]
+    
+    /**
+     * Copy local files/folders into a phone folder with a conflict policy.
+     * Jobs follow the phone to its best route (FT2). Returns the transfer ids.
+     */
+    func pushMany(serial: String, localPaths: [String], remoteDir: String, policy: ConflictPolicy) throws  -> [UInt64]
     
     /**
      * Reconnect links now (call after wake from sleep / network change).
@@ -842,7 +868,9 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func searchFiles(serial: String, root: String, query: String, limit: UInt32, thorough: Bool) throws  -> [FileEntry]
     
     /**
-     * Send files to the phone's Download/DroidDeck folder (share sheet / "Send to phone").
+     * Send files to the phone's send folder (setting `send_folder`, default
+     * Download/DroidDeck; share sheet / "Send to phone"). Same names are kept
+     * side by side. The phone is told how many arrived and how many failed (FT8).
      */
     func sendToPhone(serial: String, paths: [String]) throws  -> [UInt64]
     
@@ -1072,6 +1100,12 @@ open func cancelTransfer(id: UInt64)  {try! rustCall() {
     
 open func clearFinishedTransfers()  {try! rustCall() {
     uniffi_droiddeck_core_fn_method_droiddeck_clear_finished_transfers(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+open func clearTransferLog()  {try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_clear_transfer_log(self.uniffiClonePointer(),$0
     )
 }
 }
@@ -1479,7 +1513,8 @@ open func planSync(id: Int64)throws  -> [SyncAction]  {
 }
     
     /**
-     * Copy a phone file/folder into a local folder. Returns the transfer id.
+     * Copy a phone file/folder into a local folder; a same-named item there is
+     * kept and the copy gets a new name (C13). Returns the transfer id.
      */
 open func pull(serial: String, remotePath: String, localDir: String)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1505,7 +1540,35 @@ open func pullClipboard(serial: String)throws   {try rustCallWithError(FfiConver
 }
     
     /**
-     * Copy a local file/folder into a phone folder. Returns the transfer id.
+     * The names among `remote_paths` that already exist in local folder `local_dir` (FT1).
+     */
+open func pullConflicts(remotePaths: [String], localDir: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_pull_conflicts(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(remotePaths),
+        FfiConverterString.lower(localDir),$0
+    )
+})
+}
+    
+    /**
+     * Copy phone files/folders into a local folder with a conflict policy.
+     */
+open func pullMany(serial: String, remotePaths: [String], localDir: String, policy: ConflictPolicy)throws  -> [UInt64]  {
+    return try  FfiConverterSequenceUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_pull_many(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(remotePaths),
+        FfiConverterString.lower(localDir),
+        FfiConverterTypeConflictPolicy_lower(policy),$0
+    )
+})
+}
+    
+    /**
+     * Copy a local file/folder into a phone folder, replacing same-named
+     * files. Returns the transfer id. UIs ask first with `push_conflicts` and
+     * use `push_many`.
      */
 open func push(serial: String, localPath: String, remoteDir: String)throws  -> UInt64  {
     return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1526,6 +1589,34 @@ open func pushClipboard(serial: String, text: String)throws   {try rustCallWithE
         FfiConverterString.lower(text),$0
     )
 }
+}
+    
+    /**
+     * The names among `local_paths` that already exist in phone folder `remote_dir` (FT1).
+     */
+open func pushConflicts(serial: String, localPaths: [String], remoteDir: String)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_push_conflicts(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(localPaths),
+        FfiConverterString.lower(remoteDir),$0
+    )
+})
+}
+    
+    /**
+     * Copy local files/folders into a phone folder with a conflict policy.
+     * Jobs follow the phone to its best route (FT2). Returns the transfer ids.
+     */
+open func pushMany(serial: String, localPaths: [String], remoteDir: String, policy: ConflictPolicy)throws  -> [UInt64]  {
+    return try  FfiConverterSequenceUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+    uniffi_droiddeck_core_fn_method_droiddeck_push_many(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceString.lower(localPaths),
+        FfiConverterString.lower(remoteDir),
+        FfiConverterTypeConflictPolicy_lower(policy),$0
+    )
+})
 }
     
     /**
@@ -1623,7 +1714,9 @@ open func searchFiles(serial: String, root: String, query: String, limit: UInt32
 }
     
     /**
-     * Send files to the phone's Download/DroidDeck folder (share sheet / "Send to phone").
+     * Send files to the phone's send folder (setting `send_folder`, default
+     * Download/DroidDeck; share sheet / "Send to phone"). Same names are kept
+     * side by side. The phone is told how many arrived and how many failed (FT8).
      */
 open func sendToPhone(serial: String, paths: [String])throws  -> [UInt64]  {
     return try  FfiConverterSequenceUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -5520,12 +5613,33 @@ public struct TransferInfo {
     public var bytesPerSec: UInt64
     public var filesTotal: UInt32
     public var filesDone: UInt32
+    /**
+     * Files left alone because of the conflict policy.
+     */
+    public var filesSkipped: UInt32
+    /**
+     * The file being copied now (folder jobs).
+     */
+    public var currentFile: String
+    /**
+     * Seconds left at the current speed; 0 when unknown.
+     */
+    public var etaSecs: UInt64
     public var state: TransferState
     public var error: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: UInt64, device: String, direction: TransferDirection, name: String, localPath: String, remotePath: String, totalBytes: UInt64, doneBytes: UInt64, bytesPerSec: UInt64, filesTotal: UInt32, filesDone: UInt32, state: TransferState, error: String) {
+    public init(id: UInt64, device: String, direction: TransferDirection, name: String, localPath: String, remotePath: String, totalBytes: UInt64, doneBytes: UInt64, bytesPerSec: UInt64, filesTotal: UInt32, filesDone: UInt32, 
+        /**
+         * Files left alone because of the conflict policy.
+         */filesSkipped: UInt32, 
+        /**
+         * The file being copied now (folder jobs).
+         */currentFile: String, 
+        /**
+         * Seconds left at the current speed; 0 when unknown.
+         */etaSecs: UInt64, state: TransferState, error: String) {
         self.id = id
         self.device = device
         self.direction = direction
@@ -5537,6 +5651,9 @@ public struct TransferInfo {
         self.bytesPerSec = bytesPerSec
         self.filesTotal = filesTotal
         self.filesDone = filesDone
+        self.filesSkipped = filesSkipped
+        self.currentFile = currentFile
+        self.etaSecs = etaSecs
         self.state = state
         self.error = error
     }
@@ -5582,6 +5699,15 @@ extension TransferInfo: Equatable, Hashable {
         if lhs.filesDone != rhs.filesDone {
             return false
         }
+        if lhs.filesSkipped != rhs.filesSkipped {
+            return false
+        }
+        if lhs.currentFile != rhs.currentFile {
+            return false
+        }
+        if lhs.etaSecs != rhs.etaSecs {
+            return false
+        }
         if lhs.state != rhs.state {
             return false
         }
@@ -5603,6 +5729,9 @@ extension TransferInfo: Equatable, Hashable {
         hasher.combine(bytesPerSec)
         hasher.combine(filesTotal)
         hasher.combine(filesDone)
+        hasher.combine(filesSkipped)
+        hasher.combine(currentFile)
+        hasher.combine(etaSecs)
         hasher.combine(state)
         hasher.combine(error)
     }
@@ -5628,6 +5757,9 @@ public struct FfiConverterTypeTransferInfo: FfiConverterRustBuffer {
                 bytesPerSec: FfiConverterUInt64.read(from: &buf), 
                 filesTotal: FfiConverterUInt32.read(from: &buf), 
                 filesDone: FfiConverterUInt32.read(from: &buf), 
+                filesSkipped: FfiConverterUInt32.read(from: &buf), 
+                currentFile: FfiConverterString.read(from: &buf), 
+                etaSecs: FfiConverterUInt64.read(from: &buf), 
                 state: FfiConverterTypeTransferState.read(from: &buf), 
                 error: FfiConverterString.read(from: &buf)
         )
@@ -5645,6 +5777,9 @@ public struct FfiConverterTypeTransferInfo: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.bytesPerSec, into: &buf)
         FfiConverterUInt32.write(value.filesTotal, into: &buf)
         FfiConverterUInt32.write(value.filesDone, into: &buf)
+        FfiConverterUInt32.write(value.filesSkipped, into: &buf)
+        FfiConverterString.write(value.currentFile, into: &buf)
+        FfiConverterUInt64.write(value.etaSecs, into: &buf)
         FfiConverterTypeTransferState.write(value.state, into: &buf)
         FfiConverterString.write(value.error, into: &buf)
     }
@@ -5804,6 +5939,106 @@ public func FfiConverterTypeTransferLogEntry_lift(_ buf: RustBuffer) throws -> T
 public func FfiConverterTypeTransferLogEntry_lower(_ value: TransferLogEntry) -> RustBuffer {
     return FfiConverterTypeTransferLogEntry.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What to do when the target already has an item with the same name (FT1, C13).
+ */
+
+public enum ConflictPolicy {
+    
+    /**
+     * Overwrite files (folders are merged).
+     */
+    case replace
+    /**
+     * Leave the existing item alone and copy nothing for it.
+     */
+    case skip
+    /**
+     * Copy under a new name: "name (copy).ext".
+     */
+    case keepBoth
+    /**
+     * Skip files that are already there and the same (same size; for uploads
+     * also the same date), keep both for the rest. Imports and sync.
+     */
+    case skipIdentical
+}
+
+
+#if compiler(>=6)
+extension ConflictPolicy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConflictPolicy: FfiConverterRustBuffer {
+    typealias SwiftType = ConflictPolicy
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConflictPolicy {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .replace
+        
+        case 2: return .skip
+        
+        case 3: return .keepBoth
+        
+        case 4: return .skipIdentical
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ConflictPolicy, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .replace:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .skip:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .keepBoth:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .skipIdentical:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictPolicy_lift(_ buf: RustBuffer) throws -> ConflictPolicy {
+    return try FfiConverterTypeConflictPolicy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictPolicy_lower(_ value: ConflictPolicy) -> RustBuffer {
+    return FfiConverterTypeConflictPolicy.lower(value)
+}
+
+
+extension ConflictPolicy: Equatable, Hashable {}
+
+
+
+
+
 
 
 /**
@@ -7450,6 +7685,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clear_finished_transfers() != 56205) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_clear_transfer_log() != 9183) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_clip_auto_sync() != 32146) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7582,16 +7820,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_plan_sync() != 47076) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull() != 23819) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull() != 15436) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_pull_clipboard() != 33136) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_push() != 33358) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull_conflicts() != 43500) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_pull_many() != 47804) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_push() != 4482) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_push_clipboard() != 59712) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_push_conflicts() != 49373) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_push_many() != 42365) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_reconnect() != 41148) {
@@ -7621,7 +7871,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_search_files() != 44326) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_send_to_phone() != 15782) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_send_to_phone() != 4725) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_serve_webdav() != 26481) {

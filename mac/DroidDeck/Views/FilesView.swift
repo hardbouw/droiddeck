@@ -124,6 +124,13 @@ struct FilesView: View {
         .onAppear {
             if sortOrder.isEmpty { sortOrder = [comparator(for: sortKey, ascending: sortAscending)] }
         }
+        .onChange(of: model.transfers) { old, new in
+            // Reload when a copy into this folder finishes (FM11).
+            let finished = new.values.contains { t in
+                t.state == .done && old[t.id]?.state != .done && t.direction == .push && FilesView.parent(t.remotePath) == path
+            }
+            if finished { reload() }
+        }
         .onChange(of: sortOrder) { _, o in
             // Remember the order (FM1).
             if let c = o.first { sortKey = sortKeyName(c); sortAscending = c.order == .forward }
@@ -327,7 +334,7 @@ struct FilesView: View {
                     guard let s = serial else { return }
                     let tmp = FileManager.default.temporaryDirectory.path
                     model.run("Install", { core in
-                        let id = try core.pull(serial: s, remotePath: e.path, localDir: tmp)
+                        let id = try core.pullMany(serial: s, remotePaths: [e.path], localDir: tmp, policy: .replace)[0]
                         while let t = core.transfers().first(where: { $0.id == id }), t.state == .queued || t.state == .running { Thread.sleep(forTimeInterval: 0.2) }
                         return try core.installApk(serial: s, apkPath: tmp + "/" + e.name)
                     }) { _ in model.flash(String(localized: "msg.installed")) }
@@ -349,16 +356,47 @@ struct FilesView: View {
         act("New folder") { try $0.mkdir(serial: $1, path: p) }
     }
 
+    static func parent(_ p: String) -> String {
+        let n = p.hasSuffix("/") ? String(p.dropLast()) : p
+        guard let i = n.lastIndex(of: "/"), i != n.startIndex else { return "/" }
+        return String(n[..<i])
+    }
+
+    /// Ask what to do with items that are already there (FT1). nil = cancel.
+    static func askConflict(_ names: [String]) -> ConflictPolicy? {
+        if names.isEmpty { return .replace }
+        let a = NSAlert()
+        a.messageText = String(localized: "msg.conflict")
+        let shown = names.prefix(8).joined(separator: "\n")
+        a.informativeText = names.count > 8 ? shown + "\n… +\(names.count - 8)" : shown
+        a.addButton(withTitle: String(localized: "action.keep_both"))
+        a.addButton(withTitle: String(localized: "action.replace"))
+        a.addButton(withTitle: String(localized: "action.skip"))
+        a.addButton(withTitle: String(localized: "action.cancel"))
+        switch a.runModal() {
+        case .alertFirstButtonReturn: return .keepBoth
+        case .alertSecondButtonReturn: return .replace
+        case .alertThirdButtonReturn: return .skip
+        default: return nil
+        }
+    }
+
     func download(_ paths: [String]) {
-        guard let s = serial, !paths.isEmpty else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.prompt = String(localized: "action.download")
-        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        guard panel.runModal() == .OK, let dir = panel.url?.path else { return }
-        model.run("Copy", { core in for p in paths { _ = try core.pull(serial: s, remotePath: p, localDir: dir) } }) { _ in
+        guard let s = serial, let core = model.core, !paths.isEmpty else { return }
+        // A default folder from Settings, or ask every time (FT9).
+        var dir = UserDefaults.standard.string(forKey: "downloadFolder") ?? ""
+        if dir.isEmpty || !FileManager.default.fileExists(atPath: dir) {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.prompt = String(localized: "action.download")
+            panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            guard panel.runModal() == .OK, let d = panel.url?.path else { return }
+            dir = d
+        }
+        guard let policy = FilesView.askConflict(core.pullConflicts(remotePaths: paths, localDir: dir)) else { return }
+        model.run("Copy", { core in try core.pullMany(serial: s, remotePaths: paths, localDir: dir, policy: policy) }) { _ in
             model.section = .transfers
         }
     }
@@ -414,10 +452,12 @@ struct FilesView: View {
     }
 
     func pushURLs(_ urls: [URL]) {
-        guard let s = serial else { return }
+        guard let s = serial, !urls.isEmpty else { return }
         let dir = path
-        model.run("Copy", { core in for u in urls { _ = try core.push(serial: s, localPath: u.path, remoteDir: dir) } }) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { reload() }
-        }
+        // Names already in this folder (the listing is loaded; shared storage ignores case).
+        let here = Set(entries.map { $0.name.lowercased() })
+        let clashes = urls.map(\.lastPathComponent).filter { here.contains($0.lowercased()) }
+        guard let policy = FilesView.askConflict(clashes) else { return }
+        model.run("Copy", { core in try core.pushMany(serial: s, localPaths: urls.map(\.path), remoteDir: dir, policy: policy) }) { _ in }
     }
 }

@@ -107,9 +107,26 @@ impl AdbClient {
         Ok(s)
     }
 
+    /// The device's adb features, cached for a minute per server port and serial:
+    /// every shell and sync call needs them, and asking each time cost a round
+    /// trip per file (FT5).
     pub fn features(&self, serial: &str) -> Result<Vec<String>> {
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+        use std::time::Instant;
+        type Cache = Mutex<HashMap<(u16, String), (Vec<String>, Instant)>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let cache = CACHE.get_or_init(Default::default);
+        let key = (self.port, serial.to_string());
+        if let Some((f, at)) = cache.lock().unwrap().get(&key) {
+            if at.elapsed() < Duration::from_secs(60) {
+                return Ok(f.clone());
+            }
+        }
         let f = self.host_query(&format!("host-serial:{serial}:features"))?;
-        Ok(f.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        let f: Vec<String> = f.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+        cache.lock().unwrap().insert(key, (f.clone(), Instant::now()));
+        Ok(f)
     }
 
     /// Open a stream to a device service (shell:, sync:, localabstract:..., tcp:...).
@@ -300,7 +317,19 @@ impl SyncSession {
 
     /// Pull a remote file into `w`.
     pub fn pull_to(&mut self, remote: &str, w: &mut dyn Write, total: Option<u64>, progress: ProgressFn) -> Result<u64> {
+        self.request_recv(remote)?;
+        self.read_recv(w, total, progress)
+    }
+
+    /// Ask for a file; its data is read with `read_recv`. Several requests may
+    /// be outstanding: the answers come back in order (FT5).
+    pub fn request_recv(&mut self, remote: &str) -> Result<()> {
         self.s.write_all(&sync_request(b"RECV", remote.as_bytes()))?;
+        Ok(())
+    }
+
+    /// Read the data of the oldest outstanding `request_recv`.
+    pub fn read_recv(&mut self, w: &mut dyn Write, total: Option<u64>, progress: ProgressFn) -> Result<u64> {
         let mut done = 0u64;
         let mut buf = vec![0u8; SYNC_CHUNK];
         loop {
@@ -355,6 +384,44 @@ impl SyncSession {
     }
 
     /// Push bytes from `r` to `remote` with the given unix mode and mtime.
+    /// Send a file without waiting for the phone's answer; read it later with
+    /// `read_ack` (in order). Lets many small files go back to back (FT5).
+    pub fn send_no_ack(&mut self, r: &mut dyn Read, remote: &str, mode: u32, mtime: u32, total: Option<u64>, progress: ProgressFn) -> Result<u64> {
+        let spec = format!("{remote},{mode}");
+        self.s.write_all(&sync_request(b"SEND", spec.as_bytes()))?;
+        let mut buf = vec![0u8; SYNC_CHUNK];
+        let mut done = 0u64;
+        loop {
+            let n = r.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            self.s.write_all(&sync_header(b"DATA", n as u32))?;
+            self.s.write_all(&buf[..n])?;
+            done += n as u64;
+            if !progress(done, total) {
+                let _ = self.s.shutdown(Shutdown::Both);
+                return Err(CoreError::Cancelled);
+            }
+        }
+        self.s.write_all(&sync_header(b"DONE", mtime))?;
+        Ok(done)
+    }
+
+    /// The phone's answer to one `send_no_ack`.
+    pub fn read_ack(&mut self) -> Result<()> {
+        let rid = self.read_id()?;
+        match &rid {
+            b"OKAY" => {
+                let mut lb = [0u8; 4];
+                self.s.read_exact(&mut lb)?;
+                Ok(())
+            }
+            b"FAIL" => Err(self.read_fail()),
+            other => Err(CoreError::parse(format!("unexpected SEND reply {:?}", String::from_utf8_lossy(other)))),
+        }
+    }
+
     pub fn push_from(&mut self, r: &mut dyn Read, remote: &str, mode: u32, mtime: u32, total: Option<u64>, progress: ProgressFn) -> Result<u64> {
         let spec = format!("{remote},{mode}");
         self.s.write_all(&sync_request(b"SEND", spec.as_bytes()))?;

@@ -18,7 +18,7 @@ use fuser::{
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -193,14 +193,18 @@ impl PhoneFuse {
             return Ok(());
         }
         let vpath = of.vpath.clone();
-        of.cache.seek(SeekFrom::Start(0)).map_err(|_| libc::EIO)?;
-        let size = of.cache.metadata().map(|m| m.len()).ok();
-        let mut buf = Vec::new();
-        of.cache.read_to_end(&mut buf).map_err(|_| libc::EIO)?;
-        of.dirty = false;
+        // Stream from the cache file instead of reading it all into memory.
+        let mut f = of.cache.try_clone().map_err(|_| libc::EIO)?;
+        f.seek(SeekFrom::Start(0)).map_err(|_| libc::EIO)?;
+        let size = f.metadata().map(|m| m.len()).ok();
         let phone = self.phone_path(&vpath)?;
         let fs = self.fs()?;
-        fs.write_from(&phone, &mut buf.as_slice(), size, crate::db::now(), &mut |_, _| true).map_err(|e| errno(&e))?;
+        fs.write_from(&phone, &mut f, size, crate::db::now(), &mut |_, _| true).map_err(|e| errno(&e))?;
+        // Saved only once the phone has it: a failed upload stays dirty and the
+        // next flush, fsync or release tries again and reports the error (C11).
+        if let Some(of) = self.open.get_mut(&fh) {
+            of.dirty = false;
+        }
         let _ = fs.media_scan(&phone);
         Ok(())
     }
@@ -434,8 +438,19 @@ impl Filesystem for PhoneFuse {
         }
     }
 
-    fn rmdir(&mut self, req: &Request<'_>, parent: u64, name: &OsStr, reply: ReplyEmpty) {
-        self.unlink(req, parent, name, reply)
+    /// Only empty folders, as POSIX wants (C12).
+    fn rmdir(&mut self, _req: &Request<'_>, parent: u64, name: &OsStr, reply: ReplyEmpty) {
+        let Some(vp) = self.child_vpath(parent, name) else { return reply.error(libc::ENOENT) };
+        let phone = match self.phone_path(&vp) {
+            Ok(p) => p,
+            Err(e) => return reply.error(e),
+        };
+        match self.fs().and_then(|fs| {
+            fs.rmdir(&phone).map_err(|e| if e.to_string().to_lowercase().contains("not empty") { libc::ENOTEMPTY } else { errno(&e) })
+        }) {
+            Ok(()) => reply.ok(),
+            Err(e) => reply.error(e),
+        }
     }
 
     fn rename(&mut self, _req: &Request<'_>, parent: u64, name: &OsStr, newparent: u64, newname: &OsStr, _flags: u32, reply: ReplyEmpty) {

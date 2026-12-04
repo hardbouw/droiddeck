@@ -255,6 +255,8 @@ class LinkService : Service() {
         runCatching { s.send(b.setReplyTo(req.id).build()) }
     }
 
+    private val fileExec = java.util.concurrent.Executors.newCachedThreadPool()
+
     private fun dispatch(s: Session, env: Envelope) {
         when (env.bodyCase) {
             Envelope.BodyCase.PING -> reply(s, env, Envelope.newBuilder().setPong(Pong.newBuilder().setTs(env.ping.ts)))
@@ -264,7 +266,10 @@ class LinkService : Service() {
             Envelope.BodyCase.CONTACTS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setContactsReply(Contacts.read(this)))
             }.start()
-            Envelope.BodyCase.FILE_REQUEST -> reply(s, env, Envelope.newBuilder().setFileReply(FileOps.handle(this, env.fileRequest)))
+            // Off the control thread: a long copy or delete must not stop pings (FT6, old A8).
+            Envelope.BodyCase.FILE_REQUEST -> fileExec.execute {
+                reply(s, env, Envelope.newBuilder().setFileReply(FileOps.handle(this, env.fileRequest)))
+            }
             Envelope.BodyCase.PHONE_COMMAND -> phoneCommand(env.phoneCommand)
             Envelope.BodyCase.APPS_REQUEST -> Thread {
                 reply(s, env, Envelope.newBuilder().setAppsReply(Apps.list(this, env.appsRequest)))
@@ -366,6 +371,78 @@ class LinkService : Service() {
 
 /** File operations for Wi-Fi file access. Needs "All files access". */
 object FileOps {
+    /** Volume roots and the folders above them: never deleted, replaced or moved (C1, A5). */
+    fun isRoot(f: File): Boolean {
+        val segs = f.canonicalPath.lowercase().split('/').filter { it.isNotEmpty() }
+        return when {
+            segs.isEmpty() -> true
+            segs.size == 1 && segs[0] in setOf("sdcard", "storage", "mnt", "data") -> true
+            segs[0] == "storage" && segs.size == 2 -> true
+            segs.size == 3 && segs[0] == "storage" && (segs[1] == "emulated" || (segs[1] == "self" && segs[2] == "primary")) -> true
+            segs[0] == "mnt" && segs.size <= 3 -> true
+            else -> false
+        }
+    }
+
+    private fun sameOrAncestor(a: File, b: File): Boolean {
+        val x = a.canonicalPath.lowercase().trimEnd('/')
+        val y = b.canonicalPath.lowercase().trimEnd('/')
+        return x == y || x.isEmpty() || y.startsWith("$x/")
+    }
+
+    private fun caseOnly(a: File, b: File) = a.absolutePath != b.absolutePath && a.absolutePath.equals(b.absolutePath, ignoreCase = true)
+
+    /** Refuse moves onto a root, onto the item itself or a folder above it, or into itself. */
+    private fun checkMove(from: File, to: File) {
+        if (isRoot(from) || isRoot(to)) throw java.io.IOException("refusing to move, replace or copy onto a storage root")
+        if (caseOnly(from, to)) return
+        if (sameOrAncestor(to, from)) throw java.io.IOException("${to.path} is the item itself or a folder that contains it")
+        if (sameOrAncestor(from, to)) throw java.io.IOException("cannot put ${from.path} inside itself")
+    }
+
+    private fun aside(f: File) = File(f.parentFile, ".${f.name}.droiddeck-old-${System.nanoTime()}")
+
+    /** Rename, also when only the letter case changes (shared storage ignores case). */
+    private fun renameSafe(from: File, to: File) {
+        if (caseOnly(from, to)) {
+            val tmp = aside(from)
+            if (!from.renameTo(tmp)) throw java.io.IOException("rename failed")
+            if (!tmp.renameTo(to)) { tmp.renameTo(from); throw java.io.IOException("rename failed") }
+            return
+        }
+        if (to.exists()) throw java.io.IOException("${to.path} already exists")
+        if (!from.renameTo(to)) throw java.io.IOException("rename failed")
+    }
+
+    /** Replace `to` with `from` without deleting it first: a file replaces a file
+     *  atomically; anything else moves the old item aside until the move worked. */
+    fun moveReplace(from: File, to: File) {
+        checkMove(from, to)
+        when {
+            caseOnly(from, to) -> renameSafe(from, to)
+            !to.exists() -> if (!from.renameTo(to)) throw java.io.IOException("move failed")
+            to.isFile && from.isFile -> java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            else -> {
+                val old = aside(to)
+                if (!to.renameTo(old)) throw java.io.IOException("move failed")
+                if (!from.renameTo(to)) { old.renameTo(to); throw java.io.IOException("move failed") }
+                old.deleteRecursively()
+            }
+        }
+    }
+
+    /** Copy keeping dates (FT4). */
+    private fun copyKeepingDates(from: File, to: File) {
+        checkMove(from, to)
+        if (to.exists()) throw java.io.IOException("${to.path} already exists")
+        from.copyRecursively(to, overwrite = false)
+        from.walkTopDown().forEach { src ->
+            val dst = File(to, src.relativeTo(from).path)
+            if (src.isFile || src == from) dst.setLastModified(src.lastModified())
+        }
+        from.walkBottomUp().filter { it.isDirectory }.forEach { File(to, it.relativeTo(from).path).setLastModified(it.lastModified()) }
+    }
+
     private fun entry(f: File): FileEntry = FileEntry.newBuilder()
         .setName(f.name).setPath(f.absolutePath).setIsDir(f.isDirectory)
         .setSize(if (f.isDirectory) 0 else f.length()).setMtime(f.lastModified() / 1000).build()
@@ -383,22 +460,20 @@ object FileOps {
                 FileRequest.Op.MKDIR -> if (!f.isDirectory && !f.mkdirs()) throw java.io.IOException("cannot create ${r.path}")
                 FileRequest.Op.RENAME -> {
                     val to = File(r.to)
-                    if (to.exists()) throw java.io.IOException("${r.to} already exists")
-                    if (!f.renameTo(to)) throw java.io.IOException("rename failed")
+                    checkMove(f, to)
+                    renameSafe(f, to)
                     svc.scan(r.path); svc.scan(r.to)
                 }
                 FileRequest.Op.MOVE_REPLACE -> {
-                    File(r.to).deleteRecursively()
-                    if (!f.renameTo(File(r.to))) throw java.io.IOException("move failed")
+                    moveReplace(f, File(r.to))
                     svc.scan(r.to)
                 }
                 FileRequest.Op.COPY -> {
-                    f.copyRecursively(File(r.to), overwrite = false)
+                    copyKeepingDates(f, File(r.to))
                     svc.scan(r.to)
                 }
                 FileRequest.Op.DELETE -> {
-                    val roots = setOf("/", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0")
-                    if (f.absolutePath.trimEnd('/') in roots) throw java.io.IOException("refusing to delete a storage root")
+                    if (isRoot(f)) throw java.io.IOException("refusing to delete a storage root")
                     if (!f.deleteRecursively()) throw java.io.IOException("delete failed")
                     svc.scan(r.path)
                 }
@@ -452,21 +527,28 @@ private fun LinkService.bulk(sock: SSLSocket, input: DataInputStream, open: Bulk
             FileInputStream(f).use { it.copyTo(out, 256 * 1024) }
             out.flush()
         } else {
+            if (FileOps.isRoot(f) || f.isDirectory) throw java.io.IOException("${open.path} is a folder")
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, ".${f.name}.droiddeck-part")
-            var left = open.size
-            val buf = ByteArray(256 * 1024)
-            FileOutputStream(tmp).use { fo ->
-                while (left > 0) {
-                    val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                    if (n < 0) throw java.io.IOException("stream ended early")
-                    fo.write(buf, 0, n)
-                    left -= n
+            try {
+                var left = open.size
+                val buf = ByteArray(256 * 1024)
+                FileOutputStream(tmp).use { fo ->
+                    while (left > 0) {
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (n < 0) throw java.io.IOException("stream ended early")
+                        fo.write(buf, 0, n)
+                        left -= n
+                    }
+                    fo.fd.sync()
                 }
+                if (open.mtime > 0) tmp.setLastModified(open.mtime * 1000)
+                // Replace in one step: the old file stays until the new one is complete (C2).
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: Exception) {
+                tmp.delete()
+                throw e
             }
-            if (f.exists()) f.delete()
-            if (!tmp.renameTo(f)) throw java.io.IOException("cannot write ${open.path}")
-            if (open.mtime > 0) f.setLastModified(open.mtime * 1000)
             scan(f.absolutePath)
             Frames.write(out, Envelope.newBuilder().setFileReply(FileReply.newBuilder().setOk(true)).build())
         }

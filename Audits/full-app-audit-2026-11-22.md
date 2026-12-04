@@ -263,7 +263,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 
 ### C — Core: files, sync, mounts, adb
 
-**C1 · High · Move or copy can `rm -rf` a storage root, the source or its parent**
+**C1 · High · Move or copy can `rm -rf` a storage root, the source or its parent** — **Fixed** (2026-12-04)
 - Where: `core/src/webdav.rs:632-651`; `core/src/files.rs:140-141`; `core/src/fusefs.rs:454`.
 - Problem: `move_copy` checks only that the destination exists, then calls `move_replace`,
   which runs `rm -rf <to> && mv <from> <to>`. A destination that is a volume root, the source
@@ -274,7 +274,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
   In `move_replace` use `mv -f` for files, and for directories move the destination aside,
   move, then remove the aside copy.
 
-**C2 · High · Uploads replace the phone file in place (NV on adbd detail)**
+**C2 · High · Uploads replace the phone file in place (NV on adbd detail)** — **Fixed** (2026-12-04)
 - Where: `core/src/files.rs:278-283`; `core/src/adb/mod.rs:358-387`; `core/src/webdav.rs:593-600`.
 - Problem: `write_from` pushes straight to the final path. A disconnect, cancel or local read
   error mid-upload leaves a partial file or none. A WebDAV client that drops mid-PUT produces
@@ -283,7 +283,7 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - Fix: push to `<dir>/.<name>.droiddeck-part`, check the byte count when the size is known,
   then `mv -f` over the target; remove the part file on any error.
 
-**C3 · High · A failed phone read is served as a complete download**
+**C3 · High · A failed phone read is served as a complete download** — **Fixed** (2026-12-04)
 - Where: `core/src/webdav.rs:477`, `:545-551`.
 - Problem: the reader thread's error is discarded and a closed channel is reported as end of
   file. For bodies of 32 KiB or more the response is chunked, so Finder or GVfs keeps the
@@ -356,24 +356,24 @@ All findings are **open**. Paths are relative to the repo root; Android Kotlin f
 - `core/src/ffi.rs:1863`: sync pairs are keyed by route serial, so they stop when the phone
   moves from USB to Wi-Fi adb. Key by phone id.
 
-**C11 · Medium · FUSE marks a file saved before the upload succeeds**
+**C11 · Medium · FUSE marks a file saved before the upload succeeds** — **Fixed** (2026-12-04)
 - Where: `core/src/fusefs.rs:198-203`.
 - Problem: `dirty` is cleared before `write_from` runs. If the upload fails, later `release`
   and `fsync` report success and the edit is lost. The whole file is also read into memory.
 - Fix: clear `dirty` only after `write_from` returns `Ok`; stream from the cache file.
 
-**C12 · Medium · FUSE `rmdir` deletes non-empty folders**
+**C12 · Medium · FUSE `rmdir` deletes non-empty folders** — **Fixed** (2026-12-04)
 - Where: `core/src/fusefs.rs:437-439`.
 - Problem: `rmdir` calls `unlink`, which is `rm -rf`. POSIX requires `ENOTEMPTY`.
 - Fix: add a non-recursive `rmdir` to `PhoneFs` and use it.
 
-**C13 · Medium · Pulls overwrite existing local files without asking**
+**C13 · Medium · Pulls overwrite existing local files without asking** — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:395`; `core/src/ffi.rs:1042-1045`, `:1344`.
 - Problem: "Copy to computer" replaces a same-named file in the chosen folder. Photo import
   queues one job per photo into one folder, so equal names from two albums collide.
 - Fix: add a conflict policy to `pull` and default to rename (`copy_name` exists already).
 
-**C14 · Medium · A failed edit-in-place save is never retried**
+**C14 · Medium · A failed edit-in-place save is never retried** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:1099-1110`, `:1128-1135`.
 - Problem: the watcher advances its "last saved" marker before uploading. If the phone is
   briefly away the save is dropped and only `last_error` is set.
@@ -940,3 +940,4 @@ Releases: Mac build, APK, Fedora RPM.
 | 2026-12-04 | Claude (fix session, 2026-12-03 audit P1) | M7, M17, A10, A11, F16 | Won't fix: notifications, call alerts and now playing were removed at Hardus's request (2026-12-03 audit NT1, D6 b) | See the 2026-12-03 audit's Fix notes | Remove phone notifications, call alerts and now playing; uninstall for the current user only | — |
 | 2026-12-04 | Claude (fix session) | WP11: A19, F11, M26, C21 (input part), D4 | Removed every input path: scrcpy always `control=false` (no control socket, `msg` encoders, touch/scroll/key/press/text/paste/display power/rotate/notification panel exports); `InputEvent` and `PhoneCommand.LOCK` removed from the proto (tags reserved); "Phone apps in their own windows" removed on Mac and Fedora with `launchable_apps` / `open_app` (D4 says all remote control goes, and an app window you can't touch is useless); Mac and Fedora mirror windows lose mouse, scroll, keyboard and nav buttons; phone drops `SYSTEM_ALERT_WINDOW` and its Setup row, links and Wi-Fi mirror consent always use a notification; USB pairing now resets the overlay app-op to `default` instead of granting it; docs updated. | `cargo test -p droiddeck-core --locked`; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; grep finds no `InputEvent`, `control=true`, `SYSTEM_ALERT_WINDOW allow` | Remove remote control: mirroring is view only | Mirroring not yet re-tried on the phone; Hardus to confirm the banking app; `appops get za.co.hbit.droiddeck SYSTEM_ALERT_WINDOW` shows `default` after the next USB pairing. |
 | 2026-12-04 | Claude (fix session, 2026-12-03 audit P2) | L1, L3, L4, L13, M3, M4, M6, M9, A13, F1, F2; WP1 items 1–4, 6–11 | See the 2026-12-03 audit's Fix notes (P2). | `cargo test -p droiddeck-core --locked`; Mac and APK builds; Fedora `cargo check` in fedora-builder:45 | Clipboard sync that just works: text only, one push per phone, helper supervisor, GNOME extension | Real-phone checks of WP1's done-list; F1 on the laptop by Hardus. |
+| 2026-12-04 | Claude (fix session, P4 of the 2026-12-03 fix list) | C1, C2, C3, C11, C12, C13, C14 | **C1:** `files::is_protected_root` / `is_same_or_ancestor` / `check_move` used by adb rename, move_replace, copy, delete, `MemFs`, WebDAV MOVE/COPY (403) and the phone's `FileOps`; `move_replace` never `rm -rf`s first (file over file: `mv -f`; otherwise move aside, move, then remove); case-only renames go through a temporary name. **C2:** adb uploads go to `.<name>.droiddeck-part`, byte count checked, then `mv -f`; part removed on error; new files the queue knows are new are written directly and removed on failure; the phone's bulk write replaces with an atomic move instead of delete + rename. **C3:** the WebDAV GET channel carries data / end / error, a failed or short phone read cuts the connection; 416 for unsatisfiable ranges. **C11:** FUSE streams the save from the cache file and clears `dirty` only after the upload worked. **C12:** FUSE `rmdir` uses a real `rmdir` (ENOTEMPTY). **C13:** pulls never overwrite: conflict policy, default Keep both. **C14:** edit in place advances its marker only after a successful save and retries with 2–60 s backoff. | `cargo test -p droiddeck-core --locked` (new: `move_guards`, `push_conflict_policies`, `pull_keeps_both_and_dates`, `retry_continues_where_it_stopped`, `junk_is_skipped`, WebDAV `short_reads_are_errors`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. On the S25 over Wi-Fi adb with `droiddeck-cli` (old build = commit 77d2d4f): push 1,000 × 100 KB 67.9 s → 13.8 s, pull 77.2 s → 8.8 s (one 100 MB file: 9.6 s); all 1,000 files arrived, checksums match, phone dates kept on pull, no part files left. | Safe, fast copying: conflict prompt, resume, dates, pipelined adb transfers | C4–C10, C15–C17 and the rest of WP3 are still open. |

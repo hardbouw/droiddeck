@@ -78,7 +78,9 @@ pub struct Pages {
     clip_list: gtk::ListBox,
     clip_search: gtk::SearchEntry,
     transfers_list: gtk::ListBox,
-    transfers: RefCell<BTreeMap<u64, TransferInfo>>,
+    /// One row per job, updated in place (FT9, old F6).
+    transfer_rows: RefCell<BTreeMap<u64, TransferRow>>,
+    app: std::rc::Weak<App>,
     pairing_dialog: RefCell<Option<adw::Dialog>>,
 }
 
@@ -119,7 +121,8 @@ impl Pages {
             clip_list,
             clip_search,
             transfers_list,
-            transfers: RefCell::new(BTreeMap::new()),
+            transfer_rows: RefCell::new(BTreeMap::new()),
+            app: Rc::downgrade(app),
             pairing_dialog: RefCell::new(None),
         };
         p.reload_clips(app);
@@ -139,29 +142,32 @@ impl Pages {
     }
 
     pub fn transfer_updated(&self, t: &TransferInfo) {
-        self.transfers.borrow_mut().insert(t.id, t.clone());
-        clear_listbox(&self.transfers_list);
-        for t in self.transfers.borrow().values().rev() {
-            let row = adw::ActionRow::builder().title(glib::markup_escape_text(&t.name).as_str()).build();
-            let status = match t.state {
-                TransferState::Queued => "Queued".to_string(),
-                TransferState::Running => format!("{} of {} · {}/s{}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec), if t.files_total > 1 { format!(" · {}/{} files", t.files_done, t.files_total) } else { String::new() }),
-                TransferState::Done => format!("Done · {}", fmt_bytes(t.done_bytes)),
-                TransferState::Failed => format!("Failed: {}", t.error),
-                TransferState::Cancelled => "Cancelled".into(),
-            };
-            row.set_subtitle(&glib::markup_escape_text(&status));
-            row.add_prefix(&gtk::Image::from_icon_name(if t.direction == droiddeck_core::transfers::TransferDirection::Push { "go-up-symbolic" } else { "go-down-symbolic" }));
-            if t.state == TransferState::Running && t.total_bytes > 0 {
-                let pb = gtk::ProgressBar::new();
-                pb.set_fraction(t.done_bytes as f64 / t.total_bytes as f64);
-                pb.set_valign(gtk::Align::Center);
-                pb.set_width_request(160);
-                row.add_suffix(&pb);
-            }
-            row.set_widget_name(&t.id.to_string());
-            self.transfers_list.append(&row);
+        let Some(app) = self.app.upgrade() else { return };
+        let mut rows = self.transfer_rows.borrow_mut();
+        let was_done = rows.get(&t.id).map(|r| r.state == TransferState::Done).unwrap_or(false);
+        let row = rows.entry(t.id).or_insert_with(|| {
+            let r = TransferRow::new(&app, t);
+            self.transfers_list.prepend(&r.row);
+            r
+        });
+        row.update(t);
+        drop(rows);
+        // A copy into the folder on screen finished: show it (FM11).
+        if t.state == TransferState::Done && !was_done {
+            self.files.transfer_done(t);
         }
+    }
+
+    /// Forget rows of finished jobs (after Clear).
+    pub fn prune_transfers(&self, app: &Rc<App>) {
+        let live: std::collections::HashSet<u64> = app.core.transfers().iter().map(|t| t.id).collect();
+        self.transfer_rows.borrow_mut().retain(|id, r| {
+            let keep = live.contains(id);
+            if !keep {
+                self.transfers_list.remove(&r.row);
+            }
+            keep
+        });
     }
 
     pub fn reload_clips(&self, app: &Rc<App>) {
@@ -718,22 +724,51 @@ impl FilesPage {
         self.app.borrow().clone().unwrap()
     }
 
+    /// Copy desktop files here; ask first about names already in this folder (FT1).
     fn push_paths(self: &Rc<Self>, paths: Vec<String>) {
+        if paths.is_empty() {
+            return;
+        }
         let dir = self.path.borrow().clone();
+        let here: std::collections::HashSet<String> = self.entries.borrow().iter().map(|e| e.name.to_lowercase()).collect();
+        let clashes: Vec<String> = paths
+            .iter()
+            .filter_map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .filter(|n| here.contains(&n.to_lowercase()))
+            .collect();
         let me = self.clone();
-        self.act_then(
-            "copy",
-            move |c, s| {
-                for p in &paths {
-                    c.push(s.clone(), p.clone(), dir.clone())?;
-                }
-                Ok(())
-            },
-            move || {
-                let me = me.clone();
-                glib::timeout_add_seconds_local_once(2, move || me.reload());
-            },
-        );
+        ask_conflict(&self.app(), clashes, move |policy| {
+            let (paths, dir) = (paths.clone(), dir.clone());
+            me.act_then("copy", move |c, s| c.push_many(s, paths, dir, policy).map(|_| ()), || {});
+        });
+    }
+
+    /// A transfer finished: reload if it copied into the folder on screen (FM11).
+    pub fn transfer_done(self: &Rc<Self>, t: &TransferInfo) {
+        if t.direction == droiddeck_core::transfers::TransferDirection::Push
+            && self.results.borrow().is_none()
+            && droiddeck_core::files::parent(&t.remote_path) == droiddeck_core::files::normalize(&self.path.borrow())
+        {
+            self.reload();
+        }
+    }
+
+    /// Copy phone items to the download folder (Settings) or a folder picked now,
+    /// asking about names already there (FT1, FT9).
+    fn download_paths(self: &Rc<Self>, items: Vec<String>) {
+        if items.is_empty() {
+            return;
+        }
+        let me = self.clone();
+        let app = self.app();
+        pick_download_folder(&app.clone(), move |dir| {
+            let clashes = app.core.pull_conflicts(items.clone(), dir.clone());
+            let (me, items) = (me.clone(), items.clone());
+            ask_conflict(&app, clashes, move |policy| {
+                let (items, dir) = (items.clone(), dir.clone());
+                me.act_then("copy", move |c, s| c.pull_many(s, items, dir, policy).map(|_| ()), || {});
+            });
+        });
     }
 
     fn device_changed(self: &Rc<Self>, app: &Rc<App>) {
@@ -900,28 +935,7 @@ impl FilesPage {
 
     fn download_selected(self: &Rc<Self>) {
         let items: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
-        if items.is_empty() {
-            return;
-        }
-        let dialog = gtk::FileDialog::builder().title(tr("action.download")).build();
-        let me = self.clone();
-        let app = self.app();
-        let win = app.window.borrow().clone();
-        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
-            let Some(dir) = r.ok().and_then(|f| f.path()) else { return };
-            let dir = dir.to_string_lossy().into_owned();
-            let items = items.clone();
-            me.act_then(
-                "copy",
-                move |c, s| {
-                    for p in items {
-                        c.pull(s.clone(), p, dir.clone())?;
-                    }
-                    Ok(())
-                },
-                || {},
-            );
-        });
+        self.download_paths(items);
     }
 
     fn delete_selected(self: &Rc<Self>) {
@@ -1092,20 +1106,7 @@ impl FilesPage {
     }
 
     fn download(self: &Rc<Self>, e: &FileEntry) {
-        let dialog = gtk::FileDialog::builder().title(tr("action.download")).build();
-        let me = self.clone();
-        let p = e.path.clone();
-        let app = self.app();
-        let win = app.window.borrow().clone();
-        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
-            if let Ok(f) = r {
-                if let Some(dir) = f.path() {
-                    let dir = dir.to_string_lossy().into_owned();
-                    let p = p.clone();
-                    me.act_then("copy", move |c, s| c.pull(s, p, dir).map(|_| ()), || {});
-                }
-            }
-        });
+        self.download_paths(vec![e.path.clone()]);
     }
 
     fn rename(self: &Rc<Self>, e: &FileEntry) {
@@ -1551,6 +1552,152 @@ fn apps_page(app: &Rc<App>) -> gtk::Widget {
 
 // ---------------- Transfers ----------------
 
+fn fmt_duration(secs: u64) -> String {
+    match secs {
+        0..=59 => format!("{secs} s"),
+        60..=3599 => format!("{} min", secs / 60),
+        _ => format!("{} h {} min", secs / 3600, (secs % 3600) / 60),
+    }
+}
+
+fn transfer_status(t: &TransferInfo) -> String {
+    let files = if t.files_total > 1 { format!(" · {}/{} files", t.files_done, t.files_total) } else { String::new() };
+    let skipped = if t.files_skipped > 0 { format!(" · {} {}", t.files_skipped, tr("label.skipped")) } else { String::new() };
+    match t.state {
+        TransferState::Queued => "Queued".to_string(),
+        TransferState::Running => {
+            let eta = if t.eta_secs > 0 { format!(" · {} {}", fmt_duration(t.eta_secs), tr("label.left")) } else { String::new() };
+            let cur = if t.files_total > 1 && !t.current_file.is_empty() { format!(" · {}", t.current_file) } else { String::new() };
+            format!("{} of {} · {}/s{eta}{files}{cur}", fmt_bytes(t.done_bytes), fmt_bytes(t.total_bytes), fmt_bytes(t.bytes_per_sec))
+        }
+        TransferState::Done => format!("Done · {}{files}{skipped}", fmt_bytes(t.done_bytes)),
+        TransferState::Failed => format!("Failed: {}", t.error),
+        TransferState::Cancelled => "Cancelled".into(),
+    }
+}
+
+/// A transfer row with its own Cancel, Retry and Show in folder (FT9).
+pub struct TransferRow {
+    row: adw::ActionRow,
+    bar: gtk::ProgressBar,
+    cancel: gtk::Button,
+    retry: gtk::Button,
+    reveal: gtk::Button,
+    state: TransferState,
+    local: Rc<RefCell<String>>,
+}
+
+impl TransferRow {
+    fn new(app: &Rc<App>, t: &TransferInfo) -> Self {
+        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&t.name).as_str()).build();
+        row.add_prefix(&gtk::Image::from_icon_name(if t.direction == droiddeck_core::transfers::TransferDirection::Push { "go-up-symbolic" } else { "go-down-symbolic" }));
+        let bar = gtk::ProgressBar::new();
+        bar.set_valign(gtk::Align::Center);
+        bar.set_width_request(160);
+        let icon = |name: &str, tip: &str| {
+            let b = gtk::Button::from_icon_name(name);
+            b.set_tooltip_text(Some(tip));
+            b.set_valign(gtk::Align::Center);
+            b.add_css_class("flat");
+            b
+        };
+        let cancel = icon("process-stop-symbolic", &tr("action.cancel"));
+        let retry = icon("view-refresh-symbolic", &tr("action.retry"));
+        let reveal = icon("folder-open-symbolic", &tr("action.show_in_folder"));
+        for w in [bar.upcast_ref::<gtk::Widget>(), cancel.upcast_ref(), retry.upcast_ref(), reveal.upcast_ref()] {
+            row.add_suffix(w);
+        }
+        let id = t.id;
+        let a = app.clone();
+        cancel.connect_clicked(move |_| a.core.cancel_transfer(id));
+        let a = app.clone();
+        retry.connect_clicked(move |_| {
+            a.core.retry_transfer(id);
+        });
+        let local = Rc::new(RefCell::new(t.local_path.clone()));
+        let l = local.clone();
+        reveal.connect_clicked(move |_| show_in_file_manager(&l.borrow()));
+        Self { row, bar, cancel, retry, reveal, state: t.state, local }
+    }
+
+    fn update(&mut self, t: &TransferInfo) {
+        self.state = t.state;
+        *self.local.borrow_mut() = t.local_path.clone();
+        self.row.set_subtitle(&glib::markup_escape_text(&transfer_status(t)));
+        let running = t.state == TransferState::Running;
+        self.bar.set_visible(running && t.total_bytes > 0);
+        if t.total_bytes > 0 {
+            self.bar.set_fraction(t.done_bytes as f64 / t.total_bytes as f64);
+        }
+        self.cancel.set_visible(matches!(t.state, TransferState::Queued | TransferState::Running));
+        self.retry.set_visible(matches!(t.state, TransferState::Failed | TransferState::Cancelled));
+        self.reveal.set_visible(t.direction == droiddeck_core::transfers::TransferDirection::Pull && (t.state == TransferState::Done || t.files_done > 0));
+    }
+}
+
+/// Open the file manager with `path` selected (its folder if that fails).
+pub fn show_in_file_manager(path: &str) {
+    let f = gio::File::for_path(path);
+    let uri = f.uri();
+    let shown = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok().and_then(|bus| {
+        bus.call_sync(
+            Some("org.freedesktop.FileManager1"),
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1",
+            "ShowItems",
+            Some(&(vec![uri.to_string()], "").to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        )
+        .ok()
+    });
+    if shown.is_none() {
+        let dir = f.parent().unwrap_or(f);
+        let _ = gio::AppInfo::launch_default_for_uri(&dir.uri(), gio::AppLaunchContext::NONE);
+    }
+}
+
+/// Ask Replace / Skip / Keep both for items that are already there (FT1).
+/// `then` gets the choice; nothing happens on Cancel. No clash: Replace right away.
+pub fn ask_conflict(app: &Rc<App>, names: Vec<String>, then: impl Fn(droiddeck_core::transfers::ConflictPolicy) + 'static) {
+    use droiddeck_core::transfers::ConflictPolicy;
+    if names.is_empty() {
+        return then(ConflictPolicy::Replace);
+    }
+    let mut body = names.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+    if names.len() > 8 {
+        body.push_str(&format!("\n… +{}", names.len() - 8));
+    }
+    let d = adw::AlertDialog::builder().heading(tr("msg.conflict")).body(&body).build();
+    d.add_responses(&[("cancel", &tr("action.cancel")), ("skip", &tr("action.skip")), ("replace", &tr("action.replace")), ("both", &tr("action.keep_both"))]);
+    d.set_response_appearance("replace", adw::ResponseAppearance::Destructive);
+    d.set_response_appearance("both", adw::ResponseAppearance::Suggested);
+    d.set_default_response(Some("both"));
+    d.connect_response(None, move |_, r| match r {
+        "both" => then(ConflictPolicy::KeepBoth),
+        "replace" => then(ConflictPolicy::Replace),
+        "skip" => then(ConflictPolicy::Skip),
+        _ => {}
+    });
+    d.present(app.window.borrow().as_ref());
+}
+
+/// The download folder from Settings, or ask (FT9). `then` gets the folder.
+pub fn pick_download_folder(app: &Rc<App>, then: impl Fn(String) + 'static) {
+    if let Some(d) = app.core.get_setting("download_folder".into()).filter(|d| !d.is_empty() && std::path::Path::new(d).is_dir()) {
+        return then(d);
+    }
+    let dialog = gtk::FileDialog::builder().title(tr("action.download")).build();
+    let win = app.window.borrow().clone();
+    dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
+        if let Some(dir) = r.ok().and_then(|f| f.path()) {
+            then(dir.to_string_lossy().into_owned());
+        }
+    });
+}
+
 fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
     let b = page_box();
     let bar = toolbar();
@@ -1576,20 +1723,65 @@ fn transfers_page(app: &Rc<App>, list: &gtk::ListBox) -> gtk::Widget {
             }
         }
     });
+    let clear = button(&tr("action.clear"));
+    let me = app.clone();
+    clear.connect_clicked(move |_| {
+        me.core.clear_finished_transfers();
+        if let Some(p) = me.pages.borrow().as_ref() {
+            p.prune_transfers(&me);
+        }
+    });
     let log_btn = button("Activity log…");
     let me = app.clone();
     log_btn.connect_clicked(move |_| {
         let l = gtk::ListBox::new();
         l.add_css_class("boxed-list");
-        for e in me.core.transfer_log(500) {
-            l.append(&adw::ActionRow::builder().title(glib::markup_escape_text(&format!("{} {} → {}", e.direction, e.local_path, e.remote_path)).as_str()).subtitle(glib::markup_escape_text(&format!("{} · {} · {} {}", fmt_time(e.ts), fmt_bytes(e.bytes), e.status, e.error)).as_str()).build());
-        }
-        let d = adw::Dialog::builder().title("Activity log").child(&scrolled(&l)).content_width(700).content_height(600).build();
+        let search = gtk::SearchEntry::builder().placeholder_text(tr("label.search_log")).hexpand(true).build();
+        let clear_log = button(&tr("action.clear_log"));
+        clear_log.add_css_class("destructive-action");
+        let fill = {
+            let (me, l, search) = (me.clone(), l.clone(), search.clone());
+            Rc::new(move || {
+                clear_listbox(&l);
+                let q = search.text().to_lowercase();
+                for e in me.core.transfer_log(500) {
+                    let title = format!("{} {} → {}", e.direction, e.local_path, e.remote_path);
+                    let sub = format!("{} · {} · {} {}", fmt_time(e.ts), fmt_bytes(e.bytes), e.status, e.error);
+                    if !q.is_empty() && !format!("{title} {sub} {}", e.device).to_lowercase().contains(&q) {
+                        continue;
+                    }
+                    l.append(&adw::ActionRow::builder().title(glib::markup_escape_text(&title).as_str()).subtitle(glib::markup_escape_text(&sub).as_str()).build());
+                }
+            })
+        };
+        fill();
+        let f = fill.clone();
+        search.connect_search_changed(move |_| f());
+        let (f, m) = (fill.clone(), me.clone());
+        clear_log.connect_clicked(move |_| {
+            m.core.clear_transfer_log();
+            f();
+        });
+        let top = toolbar();
+        top.append(&search);
+        top.append(&clear_log);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        body.set_margin_top(12);
+        body.set_margin_bottom(12);
+        body.set_margin_start(12);
+        body.set_margin_end(12);
+        body.append(&top);
+        body.append(&scrolled(&l));
+        let tv = adw::ToolbarView::new();
+        tv.add_top_bar(&adw::HeaderBar::new());
+        tv.set_content(Some(&body));
+        let d = adw::Dialog::builder().title("Activity log").child(&tv).content_width(760).content_height(600).build();
         d.present(me.window.borrow().as_ref());
     });
     bar.append(&title);
     bar.append(&cancel_all);
     bar.append(&retry);
+    bar.append(&clear);
     bar.append(&log_btn);
     b.append(&bar);
     b.append(&scrolled(list));
@@ -1926,6 +2118,42 @@ fn settings_page(app: &Rc<App>) -> gtk::Widget {
         link.add(&row);
     }
     page.add(&link);
+
+    // FT9: where "Copy to computer" saves; empty = ask every time.
+    let files_group = adw::PreferencesGroup::builder().title(tr("tab.files")).build();
+    let dl_row = adw::ActionRow::builder().title(tr("label.download_folder")).build();
+    let show_dl = {
+        let (row, app) = (dl_row.clone(), app.clone());
+        Rc::new(move || {
+            let d = app.core.get_setting("download_folder".into()).unwrap_or_default();
+            row.set_subtitle(&glib::markup_escape_text(if d.is_empty() { tr("label.ask_every_time") } else { d }.as_str()));
+        })
+    };
+    show_dl();
+    let choose = button(&tr("action.choose_folder"));
+    choose.set_valign(gtk::Align::Center);
+    let (me, f) = (app.clone(), show_dl.clone());
+    choose.connect_clicked(move |_| {
+        let dialog = gtk::FileDialog::builder().title(tr("label.download_folder")).build();
+        let (me2, f) = (me.clone(), f.clone());
+        dialog.select_folder(me.window.borrow().as_ref(), gio::Cancellable::NONE, move |r| {
+            if let Some(dir) = r.ok().and_then(|f| f.path()) {
+                let _ = me2.core.set_setting("download_folder".into(), dir.to_string_lossy().into_owned());
+                f();
+            }
+        });
+    });
+    let ask = button(&tr("label.ask_every_time"));
+    ask.set_valign(gtk::Align::Center);
+    let (me, f) = (app.clone(), show_dl.clone());
+    ask.connect_clicked(move |_| {
+        let _ = me.core.set_setting("download_folder".into(), String::new());
+        f();
+    });
+    dl_row.add_suffix(&choose);
+    dl_row.add_suffix(&ask);
+    files_group.add(&dl_row);
+    page.add(&files_group);
 
     let wifi = adw::PreferencesGroup::builder().title("Wireless adb").description("Phone: Developer options › Wireless debugging › Pair device with pairing code").build();
     let fallback = adw::SwitchRow::builder()

@@ -163,14 +163,14 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
 - Fix: a status line "N items · X selected (size) · Y GB free"; type icons on Fedora; thumbnails
   for photos and videos later (the photos module already makes them).
 
-**FM11 · Low · New files don't appear after a copy finishes** (Mac, Fedora)
+**FM11 · Low · New files don't appear after a copy finishes** (Mac, Fedora) — **Fixed** (2026-12-04)
 - Where: `FilesView.swift:283-288` (reload after a fixed 1.5 s); `linux/src/pages.rs:680-696` (2 s).
 - Problem: a large upload is still running at that moment, and nothing reloads when it finishes.
 - Fix: reload when a transfer into the folder being shown reaches Done.
 
 ### FT — File copying and transfers
 
-**FT1 · High · Copies replace existing files without asking, both ways**
+**FT1 · High · Copies replace existing files without asking, both ways** — **Fixed** (2026-12-04)
 - Where: push `core/src/transfers.rs:331` (writes straight to the target path); pull `:395` (renames over an existing file); phone side `LinkService.kt` `bulk()` deletes the old file before renaming the part file.
 - Problem: copying `report.pdf` to a phone folder that already has a different `report.pdf`
   replaces it with no prompt; the same when copying to the Mac. Old C2 (in-place upload) and C13
@@ -179,7 +179,7 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
   "Do this for all"), **Skip if identical** (same size and mtime) for imports and sync. Keep both
   uses `copy_name` (`core/src/files.rs:70`).
 
-**FT2 · High · After a USB ↔ Wi-Fi switch, queued copies and every Retry fail**
+**FT2 · High · After a USB ↔ Wi-Fi switch, queued copies and every Retry fail** — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:166-175` (retry reuses `job.fs`); `core/src/ffi.rs:1036-1045` (`push`/`pull` bind the job to the route chosen at queue time).
 - Problem: a job holds the `AdbFs` for the USB serial. Unplug the cable during a big copy: the
   running file fails, every queued job then fails on the dead serial, and Retry fails again
@@ -188,28 +188,28 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
   `inner.fs(best route)` when the job starts and on retry. If the route drops mid-file, wait up to
   30 s for another route and continue from that file.
 
-**FT3 · Medium · Retry starts a whole folder again**
+**FT3 · Medium · Retry starts a whole folder again** — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:166-175`, `:341-370`.
 - Problem: retrying a 3,000-photo folder that failed at photo 2,900 copies all 3,000 again (and
   with FT1's Replace, overwrites the ones already there).
 - Fix: track completed files in the job; Retry continues with the failed file. Clean the
   `.droiddeck-part` left by the failed one.
 
-**FT4 · Medium · Files copied to the computer lose their dates**
+**FT4 · Medium · Files copied to the computer lose their dates** — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:341-400` (no mtime set after `rename`); phone-side copy `core/src/files.rs:145` (`cp -r`) and `LinkService.kt` `FileOps` COPY (`copyRecursively`).
 - Problem: every pulled photo shows today's date in Finder or Nautilus, so sorting by date is
   useless. Duplicates on the phone also get new dates. (Pushes do keep the date.)
 - Fix: `File::set_modified(phone mtime)` after the rename (also for folder entries); `cp -rp` on
   the phone; set `lastModified` per file in `FileOps` COPY.
 
-**FT5 · Medium · Folders with many small files copy slowly (NV on real numbers)**
+**FT5 · Medium · Folders with many small files copy slowly (NV on real numbers)** — **Fixed** (2026-12-04)
 - Where: `core/src/adb/mod.rs:110-113` and `:209-210` (`features` host query on every sync session, not cached); `core/src/files.rs` `AdbFs::read_to` / `write_from` (new connection per file); `RemoteFs::list` (new connection per folder in `walk`); `core/src/transfers.rs:304-306` (one `mkdir -p` shell per folder); `core/src/link/fs.rs` `bulk()` (new TLS connection per file over Wi-Fi).
 - Problem: per-file setup costs dominate for photo folders, music libraries and project folders.
 - Fix: cache `features` per serial; reuse one sync session per job; one `mkdir -p` with all
   folders; over the link reuse a bulk connection for consecutive files or run 2–4 files at once.
   Measure before and after with 1,000 × 100 KB files over USB and Wi-Fi.
 
-**FT6 · Medium · Copy, duplicate and delete on the phone have no progress and can time out**
+**FT6 · Medium · Copy, duplicate and delete on the phone have no progress and can time out** — **Partly fixed** (2026-12-04): no time-outs or stalled link; no progress yet
 - Where: `core/src/files.rs:145` (`cp -r` in one blocking shell with no timeout, old C16); `core/src/link/fs.rs` `op()` (30 s request timeout) with the phone doing the work on the control thread (old A8).
 - Problem: duplicating a large folder over Wi-Fi reports failure after 30 s while the phone keeps
   copying, and the link can drop because pings stop. Over USB the UI just waits with no feedback.
@@ -217,7 +217,7 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
   progress and cancel); over the link make long operations asynchronous (operation id plus
   progress messages) on a worker thread.
 
-**FT7 · Medium · "Share to desktop" from the phone is invisible and can fail silently**
+**FT7 · Medium · "Share to desktop" from the phone is invisible and can fail silently** — **Partly fixed** (2026-12-04): through the queue, outbox copy deleted; phone still copies to the outbox first
 - Where: `Activities.kt:466-497` (`ShareActivity` copies the whole file to the outbox first); `core/src/ffi.rs:679-713` (`receive_offer` pulls outside the transfer queue, errors only logged at `:682-684`).
 - Problem: sharing a 2 GB video copies 2 GB on the phone before anything starts; the desktop then
   pulls it with no progress and no cancel, and if it fails Hardus is never told and a
@@ -227,13 +227,13 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
   the shared content URI over the bulk link instead of copying to the outbox, or delete the outbox
   copy once the desktop confirms; remove the part file on error.
 
-**FT8 · Medium · "Send to phone" says files were saved even when they failed**
+**FT8 · Medium · "Send to phone" says files were saved even when they failed** — **Fixed** (2026-12-04)
 - Where: `core/src/ffi.rs:1068-1088`.
 - Problem: after waiting for the jobs it posts "N file(s) saved to Download/DroidDeck" on the
   phone whatever their state. The target folder is fixed.
 - Fix: count Done jobs and report failures on both sides; let Settings choose the target folder.
 
-**FT9 · Low · The transfer list lacks basics** (Mac, Fedora)
+**FT9 · Low · The transfer list lacks basics** (Mac, Fedora) — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:31-45` (`TransferInfo`); Mac `mac/DroidDeck/Views/ManageViews.swift:92-185`; Fedora `linux/src/pages.rs:155-180`, `:1389-1434`; Mac download dialog `FilesView.swift:219-228`.
 - Problem: folder jobs show no current file name and no time left; Retry leaves the failed row
   next to the new one; Fedora has no per-row Cancel, Retry or Show in folder (only "all" buttons)
@@ -242,7 +242,7 @@ root; Android Kotlin files are under `android/app/src/main/java/za/co/hbit/droid
 - Fix: add `current_file` and `eta_secs` to `TransferInfo`; replace the retried row; per-row
   actions on Fedora; a default download folder in Settings with an "Ask every time" option.
 
-**FT10 · Low · Folder uploads copy Mac and Windows junk**
+**FT10 · Low · Folder uploads copy Mac and Windows junk** — **Fixed** (2026-12-04)
 - Where: `core/src/transfers.rs:416-418` (only `.DS_Store` is skipped).
 - Fix: also skip `._*`, `.Spotlight-V100`, `.Trashes`, `.fseventsd`, `Thumbs.db`, `desktop.ini`.
 
@@ -668,3 +668,4 @@ uninstall it; verify NV items on the device first). In addition:
 | 2026-12-04 | Claude (fix session) | NT1, AP1, AP2; DV7, DV16, DV28 won't fix | P1. Removed phone-notification mirroring, call alerts and Now Playing everywhere: phone `NotificationService` and its Notification access / restricted-settings rows; proto messages (Envelope tags 21–27 reserved); core exports, callbacks and the `notifications` / `notif_filters` tables (dropped on start, `notif_history` setting deleted); Mac Notifications tab, call banner, menu-bar media block, notification categories; Fedora Notifications page, gio phone notifications and actions; strings and docs. DroidDeck's own pop-ups stay. AP1: `pm uninstall --user current`, dialog names the app and says only the main user's copy goes. AP2: no Uninstall for `za.co.hbit.droiddeck` (UI hidden, core refuses). | `cargo test -p droiddeck-core --locked` (66 passed); Mac `xcodebuild` Release succeeded; `scripts/build-apk.sh` succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not yet tried on the phone. | Remove phone notifications, call alerts and now playing; uninstall for the current user only | Volume control now only via media keys (DV22, P6). |
 | 2026-12-04 | Claude (fix session) | CB1–CB10, DV1, DV4, DV5, DV19; old L1, L3, L4, L13, M3, M4, M6, M9, A13, F1, F2 | P2. **Core:** echo guards (`clipboard::EchoGuard`) drop only the first echo of our own write within 10 s and clear on any other text; one push per phone to its best route (`phone_targets`); a supervisor thread keeps one helper per ready phone on its best adb route and restarts it (`clip_supervisor_loop`); text only (helper stops reporting images, link image clips ignored); manual pull and the phone's Send skip the guards and re-emit an existing row; `clipboard_received(entry, apply)`; pull waits up to 3 s for the helper's TEXT/ERR and returns its error; over the link only, `ClipboardRequest` (Envelope 34, protocol 2) makes the phone post a tap-to-send notification and answer with what to do; `clipboard_status` for the device card; `clip_copied_from_history` moves a row to the top; helper file name carries a checksum so a changed helper is always pushed; `wait_for_phone` for cold-start actions; DV1: a direct link only moves to USB, adb tunnels over Wi-Fi/Tailscale come after direct addresses; DV5: Wi-Fi adb addresses merged (LAN first, Tailscale kept). **Phone:** helper drops its own write once and reports ERR on a forced GET; Send always sends; text-only Send; `ClipboardRequest` handling; "Send to desktop" in the text-selection menu (`PROCESS_TEXT`). **Mac:** no `ignoreNextPasteboard`; pasteboard set by taking over the change count; search kept in the model; auto-sync toggle bound to the model; history copy moves the row; password-manager and Finder file copies skipped; clipboard status on the device card; wait for a phone on Open With/Services; Start at login (`SMAppService`). **Fedora:** GNOME Shell extension `droiddeck-clipboard@hbit.co.za` (in the RPM and `install.sh`) relays copies over D-Bus (`desktop-clip` action, `PhoneClip` signal); focus fallback only reports real changes and sets a pending phone clip; image branch gone; history copy moves the row; clipboard status in device details; Settings: Turn on extension, Start at login (`--background`); messages become system notifications while the window is hidden; wait for a phone on `--send`. | `cargo test -p droiddeck-core --locked` (new tests: echo guard sequences, helper name, address merge, link `ClipboardRequest`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; `node --check` on the extension. Not yet on the real phone or laptop. | Clipboard sync that just works: text only, one push per phone, helper supervisor, GNOME extension | Hardus: on the laptop enable the extension and test F1; on the phone, the WP1 done-list. Helper over Tailscale adb (WP1 item 1) not verified on the S25. |
 | 2026-12-04 | Claude (fix session) | FM1, FM2, FM3, FM4 | P3. **Core:** `files::natural_cmp` / `sort_entries` (folders first, natural order) for every listing; `search_files(serial, root, query, limit, thorough)`: over adb a MediaStore query by default (about 1.3 s on the S25) and toybox `find … -iname … -exec stat` when Thorough is on (about 50 s, skips `Android/data`, `Android/obb`, `.thumbnails`); over the link `FileRequest.Op.SEARCH = 9` (`query`, `limit`; older phones fall back to walking with `list`); results capped (1–5000) and sorted. **Phone:** `SEARCH` walks with skips, 60 s deadline and the limit. **Mac:** sortable Table columns Name (natural), Size, Modified, Kind, plus Folder for results; order, Folders first, Show hidden and Thorough remembered; filter field filters as you type, Return or the magnifier searches the phone below the folder with a results banner, Cancel and Show in folder; selection kept on reload, Up selects the folder you came from. **Fedora:** second toolbar with filter (Enter searches the phone), Thorough, sort drop-down and direction (remembered in core settings), Show hidden toggle; search results banner with Cancel and Show in folder; Select mode with checkboxes, Ctrl+A, and an action bar with Select all, Copy to computer (one folder dialog for all) and Delete (one confirmation). | `cargo test -p droiddeck-core --locked` (search and MediaStore parser tests); MediaStore and `find` commands run by hand on the S25; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. Not yet clicked through on the laptop. | Files: sort, filter, search the phone, hidden files, multi-select | Copy/Move between phone folders from the selection (FM4 wording) comes with P4/P5; "Show more" past 2,000 results not added (limit raised instead). |
+| 2026-12-04 | Claude (fix session) | Old C1, C2, C3, C11–C14; FT1–FT5, FT8–FT10, FM11; FT6 and FT7 partly | P4. **Core transfers:** `ConflictPolicy` (Replace, Skip, Keep both, Skip identical) per job, `push_conflicts` / `pull_conflicts` / `push_many` / `pull_many`; jobs find the phone's best route when they start, on Retry and after a failure (up to 30 s, FT2); Retry reuses the row and skips files already copied (FT3); pulled files and folders get the phone's dates, phone copies use `cp -rp` and the phone keeps dates on COPY (FT4); `TransferInfo` has `current_file`, `eta_secs`, `files_skipped` (FT9); Mac/Windows junk skipped (FT10); "Send to phone" keeps both, honours `send_folder` and tells the phone how many arrived and failed (FT8); shared files from the phone go through the queue and the outbox copy is deleted afterwards (FT7). **Speed (FT5):** adb `features` cached per device, sync sessions reused, all folders created in one `mkdir -p`, small new files pushed back to back with acknowledgements read in batches of 64, small files pulled with up to 16 requests ahead. **Phone:** file requests run off the control thread; long link operations wait up to 30 min (FT6). **Mac and Fedora:** Replace / Skip / Keep both prompt for uploads and downloads; default download folder in Settings (or ask every time); transfer rows with current file, time left and skipped count; Fedora rows updated in place with their own Cancel, Retry and Show in folder, a Clear button, and a searchable activity log with Clear log (Mac too); the folder reloads when a copy into it finishes (FM11). | `cargo test -p droiddeck-core --locked` (new: `move_guards`, `push_conflict_policies`, `pull_keeps_both_and_dates`, `retry_continues_where_it_stopped`, `junk_is_skipped`, WebDAV `short_reads_are_errors`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. On the S25 over Wi-Fi adb with `droiddeck-cli` (old build = commit 77d2d4f): push 1,000 × 100 KB 67.9 s → 13.8 s, pull 77.2 s → 8.8 s (one 100 MB file: 9.6 s); all 1,000 files arrived, checksums match, phone dates kept on pull, no part files left. | Safe, fast copying: conflict prompt, resume, dates, pipelined adb transfers | FT6: no progress for phone-side copy/move/delete yet. FT7: the phone still copies a shared file into its outbox first and USB-only sharing needs the link. FT5 over the link (Wi-Fi without adb): one bulk connection per file still. Not yet clicked through in either app on the real phone. |

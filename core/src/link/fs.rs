@@ -29,10 +29,13 @@ fn to_entry(e: &pb::FileEntry) -> FileEntry {
 
 impl LinkFs {
     fn op(&self, op: pb::file_request::Op, path: &str, to: &str) -> Result<pb::FileReply> {
-        let env = self.conn.request(
-            Body::FileRequest(pb::FileRequest { op: op as i32, path: path.to_string(), to: to.to_string(), ..Default::default() }),
-            Duration::from_secs(30),
-        )?;
+        use pb::file_request::Op;
+        // Copies, moves and deletes of big folders run on the phone for a while (FT6).
+        let wait = match op {
+            Op::Copy | Op::MoveReplace | Op::Delete | Op::Rename => Duration::from_secs(30 * 60),
+            _ => Duration::from_secs(30),
+        };
+        let env = self.conn.request(Body::FileRequest(pb::FileRequest { op: op as i32, path: path.to_string(), to: to.to_string(), ..Default::default() }), wait)?;
         match env.body {
             Some(Body::FileReply(r)) if r.ok => Ok(r),
             Some(Body::FileReply(r)) => Err(CoreError::device(r.error)),
