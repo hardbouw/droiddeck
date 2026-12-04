@@ -10,6 +10,12 @@ struct PhotosView: View {
     @State private var error: String?
     /// Index into `shown` of the photo open in the gallery viewer.
     @State private var galleryIndex: Int?
+    /// Items already in this phone's import folder (PH9).
+    @State private var imported = Set<String>()
+    @State private var importFolder: String?
+
+    /// Selected items in the album shown (PH4).
+    var selectedShown: [PhotoItem] { shown.filter { selection.contains($0.path) } }
 
     var albums: [String] { ["All"] + Array(Set(items.map(\.album))).sorted() }
     var shown: [PhotoItem] { album == "All" ? items : items.filter { $0.album == album } }
@@ -18,10 +24,14 @@ struct PhotosView: View {
         VStack(spacing: 0) {
             HStack {
                 Picker("", selection: $album) { ForEach(albums, id: \.self) { Text($0) } }.frame(width: 200)
-                Text("\(shown.count) items · \(selection.count) selected").foregroundStyle(.secondary)
+                Text("\(shown.count) items · \(selectedShown.count) selected · \(shown.filter { imported.contains($0.path) }.count) on this Mac").foregroundStyle(.secondary)
                 Spacer()
                 Button("action.refresh") { Task { await load() } }
-                Button("action.import") { importItems(shown.filter { selection.contains($0.path) }) }.disabled(selection.isEmpty)
+                Button("action.import") { importItems(selectedShown) }.disabled(selectedShown.isEmpty)
+                // Only what isn't on the Mac yet, into the remembered folder (PH9).
+                Button("action.import_new") { importItems(shown.filter { !imported.contains($0.path) }, ask: importFolder == nil) }
+                    .disabled(shown.isEmpty)
+                    .help(importFolder.map { "Into \(($0 as NSString).abbreviatingWithTildeInPath)" } ?? "")
                 Button("action.import_all") { importItems(shown) }.disabled(shown.isEmpty)
             }
             .padding(8)
@@ -32,7 +42,7 @@ struct PhotosView: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
                     ForEach(shown) { item in
-                        Thumb(item: item, selected: selection.contains(item.path))
+                        Thumb(item: item, selected: selection.contains(item.path), imported: imported.contains(item.path))
                             .onTapGesture(count: 2) {
                                 galleryIndex = shown.firstIndex(where: { $0.path == item.path })
                             }
@@ -62,22 +72,43 @@ struct PhotosView: View {
         do {
             items = try await Task.detached { try core.photos(serial: s) }.value
             error = nil
+            refreshImported()
         } catch {
             self.error = AppModel.describe(error)
         }
     }
 
-    func importItems(_ list: [PhotoItem]) {
-        guard let s = model.selectedDevice?.serial, !list.isEmpty else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
-        panel.prompt = String(localized: "action.import")
-        guard panel.runModal() == .OK, let dir = panel.url?.path else { return }
+    func refreshImported() {
+        guard let core = model.core, let s = model.selectedDevice?.serial else { return }
+        let list = items
+        Task {
+            let (flags, folder) = await Task.detached { (core.importedFlags(serial: s, items: list), core.importFolder(serial: s)) }.value
+            imported = Set(zip(list, flags).filter(\.1).map(\.0.path))
+            importFolder = folder
+        }
+    }
+
+    /// Import into the remembered folder; `ask` (or none yet) shows the folder picker.
+    func importItems(_ list: [PhotoItem], ask: Bool = true) {
+        guard let s = model.selectedDevice?.serial, !list.isEmpty else {
+            if !list.isEmpty || !ask { model.flash("Everything here is already on this Mac") }
+            return
+        }
+        var dir = importFolder
+        if ask || dir == nil {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.directoryURL = importFolder.map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+            panel.prompt = String(localized: "action.import")
+            guard panel.runModal() == .OK, let d = panel.url?.path else { return }
+            dir = d
+        }
+        guard let dir else { return }
         let paths = list.map(\.path)
         model.run("Import", { try $0.importPhotos(serial: s, remotePaths: paths, destDir: dir) }) { ids in
+            importFolder = dir
             model.flash("Importing \(ids.count) item(s)…")
             model.section = .transfers
         }
@@ -88,6 +119,7 @@ struct Thumb: View {
     @EnvironmentObject var model: AppModel
     let item: PhotoItem
     let selected: Bool
+    var imported = false
     @State private var image: NSImage?
 
     var body: some View {
@@ -105,6 +137,9 @@ struct Thumb: View {
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.accentColor : .clear, lineWidth: 3))
         .overlay(alignment: .topTrailing) {
             if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Color.accentColor).padding(4) }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if imported { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.white).shadow(radius: 2).padding(4).help("Already on this Mac") }
         }
         .task {
             guard let core = model.core, let s = model.selectedDevice?.serial, !item.isVideo else { return }
@@ -222,9 +257,9 @@ struct GalleryView: View {
     func load() {
         error = nil
         fetch(index)
-        // Prefetch neighbours so moving through the gallery is quick.
-        fetch(index + 1)
-        fetch(index - 1)
+        // Prefetch neighbouring photos so moving through the gallery is quick;
+        // never videos, which can be gigabytes (PH1).
+        for n in [index + 1, index - 1] where n >= 0 && n < items.count && !items[n].isVideo { fetch(n) }
     }
 
     func fetch(_ i: Int) {

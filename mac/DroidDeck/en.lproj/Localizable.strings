@@ -48,6 +48,7 @@
 "action.cut" = "Cut";
 "action.paste" = "Paste";
 "action.paste_into" = "Paste into folder";
+"action.import_new" = "Import new";
 "action.move_to" = "Move to…";
 "action.copy_to" = "Copy to…";
 "hint.unauthorized" = "Accept the USB debugging prompt on the phone";

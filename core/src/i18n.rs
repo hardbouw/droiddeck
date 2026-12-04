@@ -85,6 +85,7 @@ pub const STRINGS: &[(&str, &str, &str)] = &[
     ("action.cut", "Cut", "Knip"),
     ("action.paste", "Paste", "Plak"),
     ("action.paste_into", "Paste into folder", "Plak in vouer"),
+    ("action.import_new", "Import new", "Voer nuwes in"),
     ("action.move_to", "Move to…", "Skuif na…"),
     ("action.copy_to", "Copy to…", "Kopieer na…"),
     ("hint.unauthorized", "Accept the USB debugging prompt on the phone", "Aanvaar die USB-ontfoutingsversoek op die foon"),

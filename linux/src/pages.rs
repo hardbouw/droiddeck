@@ -6,7 +6,7 @@ use adw::prelude::*;
 use droiddeck_core::device::{DeviceState, Transport};
 use droiddeck_core::files::FileEntry;
 use droiddeck_core::i18n::tr;
-use droiddeck_core::sync::{SyncAction, SyncDirection};
+use droiddeck_core::sync::{SyncAction, SyncActionKind, SyncDirection};
 use droiddeck_core::tracker::DeviceInfo;
 use droiddeck_core::transfers::{TransferInfo, TransferState};
 use glib::BoxedAnyObject;
@@ -1541,99 +1541,194 @@ fn clipboard_page(app: &Rc<App>, list: &gtk::ListBox, search: &gtk::SearchEntry)
 // ---------------- Photos ----------------
 
 fn photos_page(app: &Rc<App>) -> gtk::Widget {
+    use droiddeck_core::photos::PhotoItem;
     let b = page_box();
     let bar = toolbar();
-    let info = gtk::Label::new(Some("Import copies to this computer and skips files already there. Nothing is deleted from the phone."));
-    info.set_hexpand(true);
-    info.set_xalign(0.0);
-    info.set_wrap(true);
+    let count = gtk::Label::new(None);
+    count.set_hexpand(true);
+    count.set_xalign(0.0);
     let load = button(&tr("action.refresh"));
     let import_sel = button(&tr("action.import"));
+    let import_new = button(&tr("action.import_new"));
     let import_all = button(&tr("action.import_all"));
-    bar.append(&info);
+    bar.append(&count);
     bar.append(&load);
     bar.append(&import_sel);
+    bar.append(&import_new);
     bar.append(&import_all);
     b.append(&bar);
-    let flow = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::Multiple)
-        .activate_on_single_click(false) // single click selects, double click opens the gallery
-        .max_children_per_line(12)
-        .min_children_per_line(2)
-        .homogeneous(true)
-        .build();
-    b.append(&scrolled(&flow));
-    let items: Rc<RefCell<Vec<droiddeck_core::photos::PhotoItem>>> = Rc::new(RefCell::new(vec![]));
-    let (me, it) = (app.clone(), items.clone());
-    flow.connect_child_activated(move |_, child| {
-        let list = it.borrow().clone();
-        if let Some(serial) = me.serial() {
-            gallery_window(&me, serial, list, child.index().max(0) as usize);
+    let info = gtk::Label::new(Some("Import copies to this computer and skips files already there. Nothing is deleted from the phone."));
+    info.set_xalign(0.0);
+    info.set_wrap(true);
+    info.add_css_class("dim-label");
+    b.append(&info);
+
+    // Every item, in a grid that only builds the tiles on screen (PH2).
+    let store = gio::ListStore::new::<BoxedAnyObject>();
+    let sel = gtk::MultiSelection::new(Some(store.clone()));
+    let thumbs: Rc<RefCell<BTreeMap<String, Option<String>>>> = Rc::new(RefCell::new(BTreeMap::new()));
+    let imported: Rc<RefCell<std::collections::HashSet<String>>> = Rc::new(RefCell::new(Default::default()));
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, li| {
+        let li = li.downcast_ref::<gtk::ListItem>().unwrap();
+        let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let overlay = gtk::Overlay::new();
+        let pic = gtk::Picture::new();
+        pic.set_size_request(128, 128);
+        pic.set_content_fit(gtk::ContentFit::Cover);
+        overlay.set_child(Some(&pic));
+        let badge = gtk::Image::from_icon_name("emblem-ok-symbolic");
+        badge.set_halign(gtk::Align::End);
+        badge.set_valign(gtk::Align::End);
+        badge.set_margin_end(4);
+        badge.set_margin_bottom(4);
+        badge.set_tooltip_text(Some("Already on this computer"));
+        overlay.add_overlay(&badge);
+        let name = gtk::Label::new(None);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        name.set_max_width_chars(14);
+        name.add_css_class("caption");
+        v.append(&overlay);
+        v.append(&name);
+        li.set_child(Some(&v));
+    });
+    let (me, th, imp) = (app.clone(), thumbs.clone(), imported.clone());
+    factory.connect_bind(move |_, li| {
+        let li = li.downcast_ref::<gtk::ListItem>().unwrap();
+        let Some(obj) = li.item().and_downcast::<BoxedAnyObject>() else { return };
+        let item: PhotoItem = obj.borrow::<PhotoItem>().clone();
+        let v = li.child().and_downcast::<gtk::Box>().unwrap();
+        let overlay = v.first_child().and_downcast::<gtk::Overlay>().unwrap();
+        let pic = overlay.child().and_downcast::<gtk::Picture>().unwrap();
+        let badge = overlay.last_child().and_downcast::<gtk::Image>().unwrap();
+        let name = v.last_child().and_downcast::<gtk::Label>().unwrap();
+        name.set_text(&item.name);
+        badge.set_visible(imp.borrow().contains(&item.path));
+        pic.set_paintable(None::<&gtk::gdk::Paintable>);
+        if item.is_video {
+            pic.set_paintable(gtk::IconTheme::for_display(&pic.display()).lookup_icon("video-x-generic-symbolic", &[], 64, 1, gtk::TextDirection::None, gtk::IconLookupFlags::empty()).upcast_ref::<gtk::gdk::Paintable>().into());
+            return;
+        }
+        let known = th.borrow().get(&item.path).cloned();
+        match known {
+            Some(Some(p)) => pic.set_filename(Some(&p)),
+            Some(None) => {}
+            None => {
+                let Some(s) = me.serial() else { return };
+                th.borrow_mut().insert(item.path.clone(), None);
+                let (th2, key, pic) = (th.clone(), item.path.clone(), pic.clone());
+                let shown = name.clone();
+                me.run("Thumb", move |c| c.photo_thumbnail(s, item), move |_, p| {
+                    th2.borrow_mut().insert(key.clone(), p.clone());
+                    // The tile may show another item by now.
+                    if let Some(p) = p {
+                        if shown.text().as_str() == key.rsplit('/').next().unwrap_or("") {
+                            pic.set_filename(Some(&p));
+                        }
+                    }
+                });
+            }
         }
     });
+    let grid = gtk::GridView::builder().model(&sel).factory(&factory).max_columns(12).min_columns(2).enable_rubberband(true).build();
+    b.append(&scrolled(&grid));
+    let items: Rc<RefCell<Vec<PhotoItem>>> = Rc::new(RefCell::new(vec![]));
+    let (me, it) = (app.clone(), items.clone());
+    grid.connect_activate(move |_, pos| {
+        let list = it.borrow().clone();
+        if let Some(serial) = me.serial() {
+            gallery_window(&me, serial, list, pos as usize);
+        }
+    });
+    let update_count = {
+        let (count, sel, it, imp) = (count.clone(), sel.clone(), items.clone(), imported.clone());
+        Rc::new(move || {
+            let n = it.borrow().len();
+            let s = sel.selection().size();
+            let on = it.borrow().iter().filter(|i| imp.borrow().contains(&i.path)).count();
+            count.set_text(&format!("{n} items · {s} selected · {on} on this computer"));
+        })
+    };
+    let uc = update_count.clone();
+    sel.connect_selection_changed(move |_, _, _| uc());
 
-    let (me, fl, it) = (app.clone(), flow.clone(), items.clone());
-    load.connect_clicked(move |_| {
+    let (me, st, it, imp, uc) = (app.clone(), store.clone(), items.clone(), imported.clone(), update_count.clone());
+    let reload = Rc::new(move || {
         let Some(s) = me.serial() else { return };
-        let (fl, it) = (fl.clone(), it.clone());
-        let s2 = s.clone();
-        me.run("Photos", move |c| c.photos(s2), move |me, list| {
-            while let Some(c) = fl.first_child() {
-                fl.remove(&c);
+        let (st, it, imp, uc) = (st.clone(), it.clone(), imp.clone(), uc.clone());
+        me.run(
+            "Photos",
+            move |c| {
+                let list = c.photos(s.clone())?;
+                let flags = c.imported_flags(s, list.clone());
+                Ok((list, flags))
+            },
+            move |_, (list, flags)| {
+                *imp.borrow_mut() = list.iter().zip(flags).filter(|(_, f)| *f).map(|(i, _)| i.path.clone()).collect();
+                st.remove_all();
+                for i in &list {
+                    st.append(&BoxedAnyObject::new(i.clone()));
+                }
+                *it.borrow_mut() = list;
+                uc();
+            },
+        );
+    });
+    let r = reload.clone();
+    load.connect_clicked(move |_| r());
+    // ask: always show the folder picker; otherwise use the remembered folder (PH9).
+    let import = {
+        let reload = reload.clone();
+        Rc::new(move |app: &Rc<App>, paths: Vec<String>, ask: bool| {
+            let Some(s) = app.serial() else { return };
+            if paths.is_empty() {
+                app.toast("Everything here is already on this computer");
+                return;
             }
-            *it.borrow_mut() = list.clone();
-            for item in list.into_iter().take(600) {
-                let v = gtk::Box::new(gtk::Orientation::Vertical, 2);
-                let pic = gtk::Picture::new();
-                pic.set_size_request(128, 128);
-                pic.set_content_fit(gtk::ContentFit::Cover);
-                let name = gtk::Label::new(Some(&item.name));
-                name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-                name.set_max_width_chars(14);
-                name.add_css_class("caption");
-                v.append(&pic);
-                v.append(&name);
-                fl.append(&v);
-                if !item.is_video {
-                    let (s, item) = (s.clone(), item.clone());
-                    me.run("Thumb", move |c| c.photo_thumbnail(s, item), move |_, p| {
-                        if let Some(p) = p {
-                            pic.set_filename(Some(&p));
+            let start = {
+                let (me, s, reload) = (app.clone(), s.clone(), reload.clone());
+                Rc::new(move |dir: String| {
+                    let n = paths.len();
+                    let (s, paths, reload) = (s.clone(), paths.clone(), reload.clone());
+                    me.run("Import", move |c| c.import_photos(s, paths, dir), move |me, _| {
+                        me.toast(&format!("Importing {n} item(s)…"));
+                        let r = reload.clone();
+                        glib::timeout_add_seconds_local_once(3, move || r());
+                    });
+                })
+            };
+            match app.core.import_folder(s).filter(|_| !ask) {
+                Some(dir) => start(dir),
+                None => {
+                    let dialog = gtk::FileDialog::builder().title(tr("action.import")).build();
+                    let win = app.window.borrow().clone();
+                    dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
+                        if let Some(dir) = r.ok().and_then(|f| f.path()) {
+                            start(dir.to_string_lossy().into_owned());
                         }
                     });
                 }
             }
-        });
-    });
-    let import = move |app: &Rc<App>, paths: Vec<String>| {
-        let Some(s) = app.serial() else { return };
-        let dialog = gtk::FileDialog::builder().title(tr("action.import")).build();
-        let me = app.clone();
-        let win = app.window.borrow().clone();
-        dialog.select_folder(win.as_ref(), gio::Cancellable::NONE, move |r| {
-            if let Ok(f) = r {
-                if let Some(dir) = f.path() {
-                    let dir = dir.to_string_lossy().into_owned();
-                    let n = paths.len();
-                    let s = s.clone();
-                    let paths = paths.clone();
-                    me.run("Import", move |c| c.import_photos(s, paths, dir), move |me, _| me.toast(&format!("Importing {n} item(s)…")));
-                }
-            }
-        });
+        })
     };
-    let (me, fl, it) = (app.clone(), flow.clone(), items.clone());
+    let (me, sl, it, imp_fn) = (app.clone(), sel.clone(), items.clone(), import.clone());
     import_sel.connect_clicked(move |_| {
-        let sel: Vec<String> = fl.selected_children().iter().filter_map(|c| it.borrow().get(c.index() as usize).map(|i| i.path.clone())).collect();
-        if !sel.is_empty() {
-            import(&me, sel);
+        let set = sl.selection();
+        let chosen: Vec<String> = it.borrow().iter().enumerate().filter(|(i, _)| set.contains(*i as u32)).map(|(_, x)| x.path.clone()).collect();
+        if !chosen.is_empty() {
+            imp_fn(&me, chosen, true);
         }
     });
-    let (me, it) = (app.clone(), items.clone());
+    let (me, it, imp, imp_fn) = (app.clone(), items.clone(), imported.clone(), import.clone());
+    import_new.connect_clicked(move |_| {
+        let new: Vec<String> = it.borrow().iter().filter(|i| !imp.borrow().contains(&i.path)).map(|i| i.path.clone()).collect();
+        imp_fn(&me, new, false);
+    });
+    let (me, it, imp_fn) = (app.clone(), items.clone(), import.clone());
     import_all.connect_clicked(move |_| {
         let all: Vec<String> = it.borrow().iter().map(|i| i.path.clone()).collect();
         if !all.is_empty() {
-            import(&me, all);
+            imp_fn(&me, all, true);
         }
     });
     b.upcast()
@@ -1684,10 +1779,12 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
     }
 
     // show(i): display item i (fetching it if needed) and prefetch neighbours.
+    let failed: Rc<RefCell<BTreeMap<String, String>>> = Rc::new(RefCell::new(BTreeMap::new()));
     type ShowFn = Rc<dyn Fn()>;
     let show: Rc<RefCell<Option<ShowFn>>> = Rc::new(RefCell::new(None));
     let fetch = {
         let (app, serial, paths, show) = (app.clone(), serial.clone(), paths.clone(), show.clone());
+        let failed_all = failed.clone();
         let items = items.clone();
         let index = index.clone();
         Rc::new(move |i: usize| {
@@ -1697,8 +1794,17 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
             }
             let (s, p2, sh, idx) = (serial.clone(), paths.clone(), show.clone(), index.clone());
             let key = item.path.clone();
-            app.run("Gallery", move |c| c.photo_original(s, item), move |_, local| {
-                p2.borrow_mut().insert(key, local);
+            let failed = failed_all.clone();
+            // Errors are shown in the viewer instead of spinning for ever (PH7).
+            app.run("Gallery", move |c| Ok(c.photo_original(s, item)), move |_, r| {
+                match r {
+                    Ok(local) => {
+                        p2.borrow_mut().insert(key, local);
+                    }
+                    Err(e) => {
+                        failed.borrow_mut().insert(key, e.to_string());
+                    }
+                }
                 if idx.get() == i {
                     if let Some(f) = sh.borrow().as_ref() {
                         f();
@@ -1708,7 +1814,7 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
         })
     };
     {
-        let (items, index, paths, fetch) = (items.clone(), index.clone(), paths.clone(), fetch.clone());
+        let (items, index, paths, fetch, failed) = (items.clone(), index.clone(), paths.clone(), fetch.clone(), failed.clone());
         let (stack, picture, video, message, title, prev, next) = (stack.clone(), picture.clone(), video.clone(), message.clone(), title.clone(), prev.clone(), next.clone());
         *show.borrow_mut() = Some(Rc::new(move || {
             let i = index.get();
@@ -1733,13 +1839,20 @@ fn gallery_window(app: &Rc<App>, serial: String, items: Vec<droiddeck_core::phot
                         stack.set_visible_child_name("message");
                     }
                 },
-                None => stack.set_visible_child_name("loading"),
+                None => match failed.borrow().get(&item.path) {
+                    Some(e) => {
+                        message.set_text(&format!("Couldn't copy this from the phone: {e}"));
+                        stack.set_visible_child_name("message");
+                    }
+                    None => stack.set_visible_child_name("loading"),
+                },
             }
             fetch(i);
-            if i + 1 < items.len() {
+            // Prefetch neighbouring photos, never videos (PH1).
+            if i + 1 < items.len() && !items[i + 1].is_video {
                 fetch(i + 1);
             }
-            if i > 0 {
+            if i > 0 && !items[i - 1].is_video {
                 fetch(i - 1);
             }
         }));
@@ -2341,6 +2454,16 @@ fn sync_page(app: &Rc<App>) -> gtk::Widget {
     b.upcast()
 }
 
+fn kind_label(k: SyncActionKind) -> &'static str {
+    match k {
+        SyncActionKind::CopyToPhone => "Copy to phone",
+        SyncActionKind::CopyToDesktop => "Copy to computer",
+        SyncActionKind::DeleteOnPhone => "Delete on phone",
+        SyncActionKind::DeleteOnDesktop => "Delete on computer",
+        SyncActionKind::Conflict => "Conflict (keep both)",
+    }
+}
+
 fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
     if actions.is_empty() {
         app.toast("Already in sync");
@@ -2354,7 +2477,7 @@ fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
     list.add_css_class("boxed-list");
     let checks: Rc<RefCell<Vec<(gtk::CheckButton, SyncAction)>>> = Rc::new(RefCell::new(vec![]));
     for a in actions {
-        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&a.rel_path).as_str()).subtitle(format!("{:?}{}", a.kind, if a.size > 0 { format!(" · {}", fmt_bytes(a.size)) } else { String::new() })).build();
+        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&a.rel_path).as_str()).subtitle(format!("{}{}", kind_label(a.kind), if a.size > 0 { format!(" · {}", fmt_bytes(a.size)) } else { String::new() })).build();
         let cb = gtk::CheckButton::new();
         cb.set_active(!a.needs_review);
         row.add_prefix(&cb);
@@ -2368,13 +2491,21 @@ fn review_dialog(app: &Rc<App>, id: i64, actions: Vec<SyncAction>) {
     bx.append(&apply);
     let d = adw::Dialog::builder().title(tr("tab.sync")).child(&bx).content_width(640).content_height(600).build();
     let (me, dd) = (app.clone(), d.clone());
-    apply.connect_clicked(move |_| {
+    apply.connect_clicked(move |btn| {
         let chosen: Vec<SyncAction> = checks.borrow().iter().filter(|(c, _)| c.is_active()).map(|(_, a)| a.clone()).collect();
         let n = chosen.len();
-        me.run("Sync", move |c| c.apply_sync(id, chosen), move |me, errs| {
-            me.toast(&if errs.is_empty() { format!("Sync done ({n} changes)") } else { format!("Sync: {} error(s): {}", errs.len(), errs[0]) });
+        // SY1: the dialog stays open, with Apply disabled, until the sync finishes.
+        btn.set_sensitive(false);
+        btn.set_label("Syncing…");
+        let dd = dd.clone();
+        me.run("Sync", move |c| Ok(c.apply_sync(id, chosen)), move |me, r| {
+            dd.close();
+            me.toast(&match r {
+                Ok(errs) if errs.is_empty() => format!("Sync done ({n} changes)"),
+                Ok(errs) => format!("Sync: {} error(s): {}", errs.len(), errs[0]),
+                Err(e) => format!("Sync: {e}"),
+            });
         });
-        dd.close();
     });
     d.present(app.window.borrow().as_ref());
 }

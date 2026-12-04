@@ -218,6 +218,7 @@ struct SyncView: View {
     @State private var newAuto = true
     @State private var review: (Int64, [SyncAction])? = nil
     @State private var approved = Set<String>()
+    @State private var applying = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -245,7 +246,8 @@ struct SyncView: View {
                         Text("label.review_deletes").font(.caption).foregroundStyle(.orange)
                         Spacer()
                         Button("action.cancel") { review = nil }
-                        Button("action.apply") { apply(id, actions) }.buttonStyle(.borderedProminent)
+                        if applying { ProgressView().controlSize(.small) }
+                        Button("action.apply") { apply(id, actions) }.buttonStyle(.borderedProminent).disabled(applying)
                     }
                     List(actions, id: \.relPath) { a in
                         Toggle(isOn: Binding(get: { approved.contains(a.relPath) }, set: { v in if v { approved.insert(a.relPath) } else { approved.remove(a.relPath) } })) {
@@ -310,9 +312,16 @@ struct SyncView: View {
 
     func apply(_ id: Int64, _ actions: [SyncAction]) {
         let chosen = actions.filter { approved.contains($0.relPath) }
-        model.run("Sync", { try $0.applySync(id: id, actions: chosen) }) { errors in
-            review = nil
-            model.flash(errors.isEmpty ? "Sync done (\(chosen.count) changes)" : "Sync finished with \(errors.count) error(s): \(errors.first ?? "")")
+        applying = true
+        model.run("Sync", { core in Result { try core.applySync(id: id, actions: chosen) } }) { r in
+            applying = false
+            switch r {
+            case .success(let errors):
+                review = nil
+                model.flash(errors.isEmpty ? "Sync done (\(chosen.count) changes)" : "Sync finished with \(errors.count) error(s): \(errors.first ?? "")")
+            case .failure(let e):
+                model.flash("Sync: \(AppModel.describe(e))")
+            }
         }
     }
 }

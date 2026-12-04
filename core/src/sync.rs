@@ -59,6 +59,20 @@ pub struct SyncAction {
 pub struct FileState {
     pub size: u64,
     pub mtime: i64,
+    /// In a snapshot: the desktop copy's mtime when it differs from the phone's
+    /// (`mtime` is the phone's). Older snapshots don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lmtime: Option<i64>,
+}
+
+impl FileState {
+    pub fn new(size: u64, mtime: i64) -> Self {
+        Self { size, mtime, lmtime: None }
+    }
+    /// The desktop side of a snapshot entry.
+    fn local(&self) -> Self {
+        Self::new(self.size, self.lmtime.unwrap_or(self.mtime))
+    }
 }
 
 pub type Snapshot = BTreeMap<String, FileState>;
@@ -76,6 +90,7 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
         let l = local.get(rel);
         let r = remote.get(rel);
         let p = last.get(rel);
+        let pl = p.map(|p| p.local());
         let act = |kind, size, review| SyncAction { kind, rel_path: rel.clone(), size, needs_review: review };
         match dir {
             SyncDirection::PhoneToDesktop => {
@@ -98,9 +113,10 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
             SyncDirection::TwoWay => match (l, r, p) {
                 (Some(l), Some(r), _) if same(l, r) => {}
                 (Some(l), Some(r), Some(p)) => {
-                    let lc = !same(l, p);
+                    let lc = !same(l, &p.local());
                     let rc = !same(r, p);
                     match (lc, rc) {
+                        (false, false) => {}
                         (true, false) => out.push(act(SyncActionKind::CopyToPhone, l.size, false)),
                         (false, true) => out.push(act(SyncActionKind::CopyToDesktop, r.size, false)),
                         _ => out.push(act(SyncActionKind::Conflict, r.size, true)),
@@ -115,8 +131,8 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
                 }
                 (Some(l), None, None) => out.push(act(SyncActionKind::CopyToPhone, l.size, false)),
                 (None, Some(r), None) => out.push(act(SyncActionKind::CopyToDesktop, r.size, false)),
-                (Some(l), None, Some(p)) => {
-                    if same(l, p) {
+                (Some(l), None, Some(_)) => {
+                    if same(l, pl.as_ref().unwrap()) {
                         out.push(act(SyncActionKind::DeleteOnDesktop, 0, true))
                     } else {
                         out.push(act(SyncActionKind::CopyToPhone, l.size, false))
@@ -159,7 +175,7 @@ pub fn scan_local(root: &Path) -> Result<Snapshot> {
                 stack.push((e.path(), r));
             } else {
                 let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
-                snap.insert(r, FileState { size: md.len(), mtime });
+                snap.insert(r, FileState::new(md.len(), mtime));
             }
         }
     }
@@ -175,7 +191,7 @@ pub fn scan_remote(fs: &dyn PhoneFs, root: &str) -> Result<Snapshot> {
         if e.is_dir || rel.split('/').any(skip_name) {
             continue;
         }
-        snap.insert(rel, FileState { size: e.size, mtime: e.mtime });
+        snap.insert(rel, FileState::new(e.size, e.mtime));
     }
     Ok(snap)
 }
@@ -200,14 +216,75 @@ pub fn save_snapshot(p: &Path, s: &Snapshot) -> Result<()> {
 pub fn plan(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, dir: SyncDirection, snapshot: &Path) -> Result<Vec<SyncAction>> {
     let local = scan_local(local_root)?;
     let remote = scan_remote(fs, remote_root)?;
-    let last = load_snapshot(snapshot);
-    Ok(plan_actions(dir, &local, &remote, &last))
+    let mut last = load_snapshot(snapshot);
+    let mut actions = plan_actions(dir, &local, &remote, &last);
+    if dir == SyncDirection::TwoWay {
+        // SY2: files on both sides with no history and the same size are compared
+        // byte for byte; identical ones are recorded as in sync instead of conflicts.
+        let mut budget: u64 = COMPARE_BUDGET;
+        let mut matched = false;
+        actions.retain(|a| {
+            if a.kind != SyncActionKind::Conflict || last.contains_key(&a.rel_path) {
+                return true;
+            }
+            let (Some(l), Some(r)) = (local.get(&a.rel_path), remote.get(&a.rel_path)) else { return true };
+            if l.size != r.size || l.size > budget {
+                return true;
+            }
+            budget -= l.size;
+            if same_content(fs, &join(remote_root, &a.rel_path), &local_root.join(&a.rel_path)) {
+                last.insert(a.rel_path.clone(), FileState { size: r.size, mtime: r.mtime, lmtime: Some(l.mtime) });
+                matched = true;
+                false
+            } else {
+                true
+            }
+        });
+        if matched {
+            save_snapshot(snapshot, &last)?;
+        }
+    }
+    Ok(actions)
+}
+
+/// How many bytes one plan may read from the phone to compare files.
+const COMPARE_BUDGET: u64 = 4 << 30;
+
+/// Reads the phone file and compares it with the desktop file as it streams.
+fn same_content(fs: &dyn PhoneFs, remote: &str, local: &Path) -> bool {
+    struct Cmp {
+        f: std::io::BufReader<std::fs::File>,
+        buf: Vec<u8>,
+    }
+    impl std::io::Write for Cmp {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            use std::io::Read;
+            self.buf.resize(data.len(), 0);
+            self.f.read_exact(&mut self.buf)?;
+            if self.buf != data {
+                return Err(std::io::Error::other("files differ"));
+            }
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let Ok(f) = std::fs::File::open(local) else { return false };
+    let mut cmp = Cmp { f: std::io::BufReader::new(f), buf: Vec::new() };
+    if fs.read_to(remote, &mut cmp, &mut |_, _| true).is_err() {
+        return false;
+    }
+    use std::io::Read;
+    let mut rest = [0u8; 1];
+    matches!(cmp.f.read(&mut rest), Ok(0))
 }
 
 /// Apply approved actions. Desktop-side deletes move files into
 /// `.droiddeck-trash` inside the synced folder instead of removing them.
 pub fn apply(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, actions: &[SyncAction], snapshot: &Path) -> Result<Vec<String>> {
     let mut errors = Vec::new();
+    let mut failed = BTreeSet::new();
     for a in actions {
         let lp = local_root.join(&a.rel_path);
         let rp = join(remote_root, &a.rel_path);
@@ -260,17 +337,23 @@ pub fn apply(fs: &dyn PhoneFs, local_root: &Path, remote_root: &str, actions: &[
         })();
         if let Err(e) = r {
             errors.push(format!("{}: {e}", a.rel_path));
+            failed.insert(a.rel_path.as_str());
         }
     }
-    // New snapshot = state after applying.
+    // New snapshot = state after applying. A file counts as in sync when both
+    // sides match, or when it was copied just now. A skipped conflict keeps its
+    // old entry (or none), so it is offered again next time.
+    let done: BTreeSet<&str> = actions.iter().map(|a| a.rel_path.as_str()).filter(|p| !failed.contains(p)).collect();
+    let old = load_snapshot(snapshot);
     let local = scan_local(local_root)?;
     let remote = scan_remote(fs, remote_root)?;
     let mut snap = Snapshot::new();
     for (k, l) in &local {
-        if let Some(r) = remote.get(k) {
-            if l.size == r.size {
-                snap.insert(k.clone(), *r);
-            }
+        let Some(r) = remote.get(k) else { continue };
+        if same(l, r) || (l.size == r.size && done.contains(k.as_str())) {
+            snap.insert(k.clone(), FileState { size: r.size, mtime: r.mtime, lmtime: (l.mtime != r.mtime).then_some(l.mtime) });
+        } else if let Some(p) = old.get(k) {
+            snap.insert(k.clone(), *p);
         }
     }
     save_snapshot(snapshot, &snap)?;
@@ -283,7 +366,7 @@ mod tests {
     use crate::files::MemFs;
 
     fn fs(entries: &[(&str, u64, i64)]) -> Snapshot {
-        entries.iter().map(|(p, s, m)| (p.to_string(), FileState { size: *s, mtime: *m })).collect()
+        entries.iter().map(|(p, s, m)| (p.to_string(), FileState::new(*s, *m))).collect()
     }
 
     #[test]
@@ -329,5 +412,31 @@ mod tests {
         // Second run: in sync (sizes equal; mtimes may differ on MemFs but sizes+snapshot agree)
         let again = plan(&mem, &local, "/sdcard/Sync", SyncDirection::PhoneToDesktop, &snap).unwrap();
         assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn first_two_way_sync_of_matching_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("same.txt"), b"hello").unwrap();
+        std::fs::write(local.join("diff.txt"), b"abcde").unwrap();
+        let mem = MemFs::default();
+        mem.mkdir("/sdcard/S").unwrap();
+        // Different mtimes than the desktop copies (e.g. copied without dates).
+        mem.write_from("/sdcard/S/same.txt", &mut &b"hello"[..], None, 1000, &mut |_, _| true).unwrap();
+        mem.write_from("/sdcard/S/diff.txt", &mut &b"vwxyz"[..], None, 1000, &mut |_, _| true).unwrap();
+        let snap = tmp.path().join("snap.json");
+        let a = plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).unwrap();
+        assert_eq!(a.iter().map(|x| (x.rel_path.as_str(), x.kind)).collect::<Vec<_>>(), vec![("diff.txt", SyncActionKind::Conflict)]);
+        // Skip the conflict: nothing is recorded for it, so it is offered again,
+        // and the identical file is not uploaded.
+        apply(&mem, &local, "/sdcard/S", &[], &snap).unwrap();
+        let again = plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).unwrap();
+        assert_eq!(again.iter().map(|x| (x.rel_path.as_str(), x.kind)).collect::<Vec<_>>(), vec![("diff.txt", SyncActionKind::Conflict)]);
+        // A later desktop edit is still seen as a desktop change.
+        std::fs::write(local.join("same.txt"), b"hello, world").unwrap();
+        let after = plan(&mem, &local, "/sdcard/S", SyncDirection::TwoWay, &snap).unwrap();
+        assert!(after.iter().any(|x| x.rel_path == "same.txt" && x.kind == SyncActionKind::CopyToPhone), "{after:?}");
     }
 }

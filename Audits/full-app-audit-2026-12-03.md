@@ -482,6 +482,7 @@ always to Downloads (`:1306`).
 ### PH — Photos and gallery
 
 **PH1 · Medium · The gallery deletes a video over 2 GB right after downloading it**
+- **Fixed** (2026-12-04): the pruner never removes the file just written or part files; neighbours are prefetched only for photos. Videos are still downloaded whole before playing (no streaming).
 - Where: `core/src/photos.rs:113-122` (`prune_cache` after the rename), `:126-145` (oldest first, the new file included); neighbour prefetch `mac/DroidDeck/Views/PhotosView.swift:222-228`, `linux/src/pages.rs:1135-1141`.
 - Problem: open a clip larger than 2 GB: it downloads, the pruner empties the cache and then
   deletes the new file, and the viewer gets a path that no longer exists (black player). Every
@@ -491,11 +492,13 @@ always to Downloads (`:1306`).
   whole; prefetch only images.
 
 **PH2 · Medium · Fedora Photos shows only the newest 600 items, silently**
+- **Fixed** (2026-12-04): virtualised `gtk::GridView`, thumbnails load when tiles bind, count shown.
 - Where: `linux/src/pages.rs:982` (`take(600)`).
 - Problem: with 5,000 photos, older ones can't be seen or opened; "Import all" still imports all.
 - Fix: a virtualised `gtk::GridView` that loads thumbnails when tiles are shown; show the count.
 
 **PH3 · Medium · Thumbnails ignore EXIF orientation (NV)**
+- **Fixed** (2026-12-04): decoder orientation applied, also to EXIF previews; new cache key (`o.jpg`). Not yet checked on the phone.
 - Where: `core/src/photos.rs:94` (`image::load_from_memory`, which does not apply orientation).
 - Problem: portrait photos stored with a rotation tag show sideways in the grid while the Mac
   viewer shows them upright.
@@ -503,17 +506,17 @@ always to Downloads (`:1306`).
   thumbnails are rebuilt.
 
 **PH4 · Low** Mac: "8 selected" counts selections in other albums but Import copies only the
-current album's (`PhotosView.swift:21`, `:24`). **PH5 · Low** Skipped imports show as
+current album's (`PhotosView.swift:21`, `:24`) — **fixed** 2026-12-04 (counts only what is shown). **PH5 · Low** Skipped imports show as
 "Done · Zero KB" (`core/src/transfers.rs:362-370`); show "Already on computer". **PH6 · Low**
 Photos is empty for an MTP device with no explanation (`core/src/photos.rs:20-25`, errors
 swallowed at `:57-61`). **PH7 · Low** Fedora gallery spins for ever after a failed download
-(`linux/src/pages.rs:1097-1104`, `:1133`).
+(`linux/src/pages.rs:1097-1104`, `:1133`) — **fixed** 2026-12-04 (shows the error).
 
 Gaps: **PH8 (Medium)** no video or HEIC thumbnails, and each thumbnail downloads the full original
 (`core/src/photos.rs:79-90`; old M16, F5): ask the companion for MediaStore thumbnails
-(`ContentResolver.loadThumbnail`), a few KB each, adb as fallback. **PH9 (Medium)** no "Import
+(`ContentResolver.loadThumbnail`), a few KB each, adb as fallback — **partly fixed** 2026-12-04: for JPEGs only the first 256 KB is read and the EXIF preview used; videos and HEIC still show icons, no companion thumbnails yet. **PH9 (Medium)** no "Import
 new": the folder is chosen every time and nothing remembers what was imported; remember the folder
-per phone, record imported items, mark them in the grid. **PH10 (Low)** only Camera, Screenshots and
+per phone, record imported items, mark them in the grid — **fixed** 2026-12-04 (Import new, folder remembered per phone, imported items marked by name and size in that folder). **PH10 (Low)** only Camera, Screenshots and
 Screen recordings (`core/src/photos.rs:20-25`); add WhatsApp, Pictures, Download, Movies or albums
 from MediaStore. **PH11 (Low)** grid basics: select all and shift-select, date headers, sort and
 filter, zoom, Show in Finder; Fedora also lacks album filter, counts and a video placeholder.
@@ -521,12 +524,14 @@ filter, zoom, Show in Finder; Fedora also lacks album filter, counts and a video
 ### SY — Folder sync and auto-import
 
 **SY1 · Medium · A sync can run twice at once on the same pair**
+- **Fixed** (2026-12-04): per-pair lock in the core shared by plan, apply and the auto loop ("This sync is already running"); Mac Apply disabled with a spinner, Fedora keeps the dialog open with Apply disabled until done.
 - Where: no lock between the auto loop (`core/src/ffi.rs:741-769`) and `apply_sync` (`:1879`); Mac Apply stays enabled with no spinner (`ManageViews.swift:225`, `:288-293`); Fedora closes the dialog at once (`linux/src/pages.rs:1667-1674`); both runs share one part file (`core/src/sync.rs:230-234`).
 - Problem: a second click on Apply (or the 5-minute auto run) copies everything twice, one run
   fails on the shared part file, and a conflict copy can be overwritten, losing the desktop version.
 - Fix: a per-pair lock in the core ("sync already running"); disable Apply with progress.
 
 **SY2 · Medium · The first two-way sync of folders that already match marks every file as a conflict**
+- **Fixed** (2026-12-04): with no history and equal sizes, the phone file is streamed and compared byte for byte (up to 4 GB per plan); identical files are recorded as in sync. Snapshots now keep the desktop mtime too, and a skipped conflict is no longer recorded, so it is offered again instead of being uploaded.
 - Where: `core/src/sync.rs:67-69` (equal only within 2 s), `:109-115` (no snapshot → Conflict).
 - Problem: copy a phone folder to the Mac with DroidDeck (which gives the copies today's date,
   FT4), then add a two-way pair: every file is a conflict. Ticking them duplicates everything;
@@ -540,7 +545,7 @@ the interval is fixed at 5 min. **SY4 (Medium, NV)** auto-import has no "only on
 Wi-Fi" condition, so once pairs follow the phone (old C10) new videos could be pulled over
 Tailscale on mobile data. **SY5 (Low)** review has no select all/none (300 deletes = 300 clicks),
 the phone folder is typed with no browser, Fedora has no computer-folder chooser and shows raw
-names like `DeleteOnPhone`, a pair can't be edited without losing its snapshot. Old **C10** (first
+names like `DeleteOnPhone` (raw names fixed 2026-12-04), a pair can't be edited without losing its snapshot. Old **C10** (first
 bullet) is worse than it looked: any photo moved out of an auto-import folder is downloaded again
 within 5 minutes, every time.
 
@@ -670,3 +675,4 @@ uninstall it; verify NV items on the device first). In addition:
 | 2026-12-04 | Claude (fix session) | FM1, FM2, FM3, FM4 | P3. **Core:** `files::natural_cmp` / `sort_entries` (folders first, natural order) for every listing; `search_files(serial, root, query, limit, thorough)`: over adb a MediaStore query by default (about 1.3 s on the S25) and toybox `find … -iname … -exec stat` when Thorough is on (about 50 s, skips `Android/data`, `Android/obb`, `.thumbnails`); over the link `FileRequest.Op.SEARCH = 9` (`query`, `limit`; older phones fall back to walking with `list`); results capped (1–5000) and sorted. **Phone:** `SEARCH` walks with skips, 60 s deadline and the limit. **Mac:** sortable Table columns Name (natural), Size, Modified, Kind, plus Folder for results; order, Folders first, Show hidden and Thorough remembered; filter field filters as you type, Return or the magnifier searches the phone below the folder with a results banner, Cancel and Show in folder; selection kept on reload, Up selects the folder you came from. **Fedora:** second toolbar with filter (Enter searches the phone), Thorough, sort drop-down and direction (remembered in core settings), Show hidden toggle; search results banner with Cancel and Show in folder; Select mode with checkboxes, Ctrl+A, and an action bar with Select all, Copy to computer (one folder dialog for all) and Delete (one confirmation). | `cargo test -p droiddeck-core --locked` (search and MediaStore parser tests); MediaStore and `find` commands run by hand on the S25; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. Not yet clicked through on the laptop. | Files: sort, filter, search the phone, hidden files, multi-select | Copy/Move between phone folders from the selection (FM4 wording) comes with P4/P5; "Show more" past 2,000 results not added (limit raised instead). |
 | 2026-12-04 | Claude (fix session) | Old C1, C2, C3, C11–C14; FT1–FT5, FT8–FT10, FM11; FT6 and FT7 partly | P4. **Core transfers:** `ConflictPolicy` (Replace, Skip, Keep both, Skip identical) per job, `push_conflicts` / `pull_conflicts` / `push_many` / `pull_many`; jobs find the phone's best route when they start, on Retry and after a failure (up to 30 s, FT2); Retry reuses the row and skips files already copied (FT3); pulled files and folders get the phone's dates, phone copies use `cp -rp` and the phone keeps dates on COPY (FT4); `TransferInfo` has `current_file`, `eta_secs`, `files_skipped` (FT9); Mac/Windows junk skipped (FT10); "Send to phone" keeps both, honours `send_folder` and tells the phone how many arrived and failed (FT8); shared files from the phone go through the queue and the outbox copy is deleted afterwards (FT7). **Speed (FT5):** adb `features` cached per device, sync sessions reused, all folders created in one `mkdir -p`, small new files pushed back to back with acknowledgements read in batches of 64, small files pulled with up to 16 requests ahead. **Phone:** file requests run off the control thread; long link operations wait up to 30 min (FT6). **Mac and Fedora:** Replace / Skip / Keep both prompt for uploads and downloads; default download folder in Settings (or ask every time); transfer rows with current file, time left and skipped count; Fedora rows updated in place with their own Cancel, Retry and Show in folder, a Clear button, and a searchable activity log with Clear log (Mac too); the folder reloads when a copy into it finishes (FM11). | `cargo test -p droiddeck-core --locked` (new: `move_guards`, `push_conflict_policies`, `pull_keeps_both_and_dates`, `retry_continues_where_it_stopped`, `junk_is_skipped`, WebDAV `short_reads_are_errors`); Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. On the S25 over Wi-Fi adb with `droiddeck-cli` (old build = commit 77d2d4f): push 1,000 × 100 KB 67.9 s → 13.8 s, pull 77.2 s → 8.8 s (one 100 MB file: 9.6 s); all 1,000 files arrived, checksums match, phone dates kept on pull, no part files left. | Safe, fast copying: conflict prompt, resume, dates, pipelined adb transfers | FT6: no progress for phone-side copy/move/delete yet. FT7: the phone still copies a shared file into its outbox first and USB-only sharing needs the link. FT5 over the link (Wi-Fi without adb): one bulk connection per file still. Not yet clicked through in either app on the real phone. |
 | 2026-12-04 | Claude (fix session) | FM5, FM6, FM7, FM8, FM9, FM10 | P5. **Core:** `copy_items` / `move_items` / `phone_conflicts` copy or move phone items between phone folders with Replace / Skip / Keep both (Replace copies next to the target first; a copy into its own folder is a duplicate); the phone moves across volumes by copy + delete; `open_copy` fetches a read-only copy through the transfer queue; edit in place remembers the phone file's size and date, re-opening after the phone changed starts from the phone's version and keeps unsaved local changes as "name (my changes)", and a save never replaces a phone file that changed meanwhile (it goes next to it as "name (copy)"); an old watcher no longer removes a newer session. **Mac:** Cut / Copy / Paste and Paste into folder in the context menu, a Paste button; folder rows take drops (from Finder: upload into that folder; rows dragged from the table: moved); double-click opens a fetched copy (Edit stays in the menu), space bar Quick Look; back / forward (⌘[ ⌘]), ⌘↑, ⌘⇧N, ⌫ delete, clickable path segments and a typed path (⌘L); status line with items, selection size and free space. **Fedora:** the same Cut / Copy / Paste (also in Select mode and Ctrl+X/C/V), folder rows take drops (from Nautilus: upload; from the mounted phone: move), activating a file opens a fetched copy, Back / Forward, an editable path (Ctrl+L), Delete, F2, Alt+Up/Left/Right, Ctrl+Shift+N, scroll position kept, Up focuses the folder you came from, type icons, status line. | `cargo test -p droiddeck-core --locked`; Mac Release build; APK build; Fedora `cargo check --workspace --all-targets` in fedora-builder:45. Not yet clicked through on the phone. | Files: move and copy on the phone, open vs edit, navigation, status line | Mac: dragging a row onto a folder pulls it to a temp folder first, then moves it on the phone (works, but wastes the pull for big files). Thumbnails (FM10) not added. Copy/move on the phone still has no progress (FT6). |
+| 2026-12-04 | Claude (fix session) | PH1, PH2, PH3, PH4, PH7, PH9, SY1, SY2; PH8 partly; SY5 partly | P6 (first part). **Photos:** `prune_cache` keeps the new file and part files; only photos are prefetched; thumbnails read the first 256 KB of a JPEG and use its EXIF preview, decoded upright (`ImageReader` orientation, cache key `o.jpg`); `import_photos` remembers the folder per phone and skips identical files; `import_folder` / `imported_flags`. Mac: Import new, imported badge, selection counts only shown items. Fedora: gallery rewritten as a `GridView` with multi-select, count, imported badge, Import new, error shown on failed downloads. **Sync:** per-pair lock (`Inner::sync_lock`); first two-way sync compares content; snapshot keeps the desktop mtime (`lmtime`); skipped conflicts not recorded; Apply disabled while running on both apps; Fedora action names readable. | `cargo test -p droiddeck-core --locked` (69 passed, new `prune_keeps_the_new_file`, `exif_preview_and_orientation`, `first_two_way_sync_of_matching_folders`); Mac `xcodebuild` Release succeeded; Fedora `cargo check --workspace --all-targets` in fedora-builder:45; RPM via `scripts/release-linux.sh`. Not tried on the phone (offline). | Photos: upright cheap thumbnails, all items on Fedora, import new; sync lock and content compare | Video/HEIC thumbnails (PH8), video streaming, SY3–SY5. |

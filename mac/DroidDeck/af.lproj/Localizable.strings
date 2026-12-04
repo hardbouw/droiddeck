@@ -48,6 +48,7 @@
 "action.cut" = "Knip";
 "action.paste" = "Plak";
 "action.paste_into" = "Plak in vouer";
+"action.import_new" = "Voer nuwes in";
 "action.move_to" = "Skuif na…";
 "action.copy_to" = "Kopieer na…";
 "hint.unauthorized" = "Aanvaar die USB-ontfoutingsversoek op die foon";

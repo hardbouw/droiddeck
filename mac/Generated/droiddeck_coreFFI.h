@@ -548,9 +548,19 @@ void uniffi_droiddeck_core_fn_method_droiddeck_find_phone(void*_Nonnull ptr, Rus
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_get_setting(void*_Nonnull ptr, RustBuffer key, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORT_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORT_FOLDER
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_import_folder(void*_Nonnull ptr, RustBuffer serial, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORT_PHOTOS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORT_PHOTOS
 RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_import_photos(void*_Nonnull ptr, RustBuffer serial, RustBuffer remote_paths, RustBuffer dest_dir, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORTED_FLAGS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_IMPORTED_FLAGS
+RustBuffer uniffi_droiddeck_core_fn_method_droiddeck_imported_flags(void*_Nonnull ptr, RustBuffer serial, RustBuffer items, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_FN_METHOD_DROIDDECK_INSTALL_APK
@@ -1532,9 +1542,21 @@ uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_get_setting(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORT_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORT_FOLDER
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_import_folder(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORT_PHOTOS
 #define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORT_PHOTOS
 uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_import_photos(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORTED_FLAGS
+#define UNIFFI_FFIDEF_UNIFFI_DROIDDECK_CORE_CHECKSUM_METHOD_DROIDDECK_IMPORTED_FLAGS
+uint16_t uniffi_droiddeck_core_checksum_method_droiddeck_imported_flags(void
     
 );
 #endif

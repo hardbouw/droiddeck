@@ -723,9 +723,23 @@ public protocol DroidDeckProtocol: AnyObject, Sendable {
     func getSetting(key: String)  -> String?
     
     /**
+     * The folder photos from this phone were last imported into (PH9).
+     */
+    func importFolder(serial: String)  -> String?
+    
+    /**
      * Copy photos into `dest_dir` (files already there with the same size are skipped). Never deletes from the phone.
+     * Import into `dest_dir`; files already there (same name and size) are
+     * skipped, same names with other content are kept side by side. The folder
+     * is remembered for this phone (PH9).
      */
     func importPhotos(serial: String, remotePaths: [String], destDir: String) throws  -> [UInt64]
+    
+    /**
+     * For each item: is it already in this phone's import folder (same name
+     * and size)? All false when no folder is known (PH9).
+     */
+    func importedFlags(serial: String, items: [PhotoItem])  -> [Bool]
     
     func installApk(serial: String, apkPath: String) throws  -> String
     
@@ -1358,7 +1372,21 @@ open func getSetting(key: String) -> String?  {
 }
     
     /**
+     * The folder photos from this phone were last imported into (PH9).
+     */
+open func importFolder(serial: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_import_folder(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),$0
+    )
+})
+}
+    
+    /**
      * Copy photos into `dest_dir` (files already there with the same size are skipped). Never deletes from the phone.
+     * Import into `dest_dir`; files already there (same name and size) are
+     * skipped, same names with other content are kept side by side. The folder
+     * is remembered for this phone (PH9).
      */
 open func importPhotos(serial: String, remotePaths: [String], destDir: String)throws  -> [UInt64]  {
     return try  FfiConverterSequenceUInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1366,6 +1394,19 @@ open func importPhotos(serial: String, remotePaths: [String], destDir: String)th
         FfiConverterString.lower(serial),
         FfiConverterSequenceString.lower(remotePaths),
         FfiConverterString.lower(destDir),$0
+    )
+})
+}
+    
+    /**
+     * For each item: is it already in this phone's import folder (same name
+     * and size)? All false when no folder is known (PH9).
+     */
+open func importedFlags(serial: String, items: [PhotoItem]) -> [Bool]  {
+    return try!  FfiConverterSequenceBool.lift(try! rustCall() {
+    uniffi_droiddeck_core_fn_method_droiddeck_imported_flags(self.uniffiClonePointer(),
+        FfiConverterString.lower(serial),
+        FfiConverterSequenceTypePhotoItem.lower(items),$0
     )
 })
 }
@@ -7337,6 +7378,31 @@ fileprivate struct FfiConverterSequenceUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceBool: FfiConverterRustBuffer {
+    typealias SwiftType = [Bool]
+
+    public static func write(_ value: [Bool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterBool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Bool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Bool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterBool.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -7911,7 +7977,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_droiddeck_core_checksum_method_droiddeck_get_setting() != 5406) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_droiddeck_core_checksum_method_droiddeck_import_photos() != 13097) {
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_import_folder() != 60891) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_import_photos() != 44322) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_droiddeck_core_checksum_method_droiddeck_imported_flags() != 27721) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_droiddeck_core_checksum_method_droiddeck_install_apk() != 39545) {

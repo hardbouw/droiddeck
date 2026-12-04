@@ -21,7 +21,7 @@ use crate::sync::{self, SyncAction, SyncDirection};
 use crate::tracker::{DeviceInfo, DeviceTracker};
 use crate::transfers::{ConflictPolicy, TransferInfo, TransferManager, TransferState};
 use crate::webdav::{self, FsProvider, WebDavServer};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -228,10 +228,20 @@ pub(crate) struct Inner {
     known_devices: Mutex<HashMap<String, DeviceState>>,
     /// hidden route serial → preferred serial of the same phone
     best_route: Mutex<HashMap<String, String>>,
+    /// Sync pairs being planned or applied right now (SY1).
+    sync_busy: Mutex<HashSet<i64>>,
     started: AtomicBool,
     stopping: Arc<AtomicBool>,
     identity: tls::Identity,
     desktop_id: String,
+}
+
+struct SyncGuard<'a>(&'a Inner, i64);
+
+impl Drop for SyncGuard<'_> {
+    fn drop(&mut self) {
+        self.0.sync_busy.lock().unwrap().remove(&self.1);
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -296,6 +306,14 @@ impl Inner {
             }
         }
         Err(CoreError::device(format!("{serial} is not connected")))
+    }
+
+    /// A stable key for per-phone settings: the phone id, else its name.
+    fn phone_key(&self, serial: &str) -> String {
+        self.tracker()
+            .and_then(|t| t.get(serial))
+            .map(|d| if d.phone_id.is_empty() { d.name } else { d.phone_id })
+            .unwrap_or_else(|| serial.to_string())
     }
 
     /// Copy or move phone items into `dest` on the phone, with a conflict policy (FM5).
@@ -769,6 +787,11 @@ impl Inner {
         self.link_send(serial, Body::Clipboard(pb::ClipboardUpdate { text: text.to_string(), image_png: vec![], ts: db::now_ms() }))
     }
 
+    /// Marks a sync pair busy until the guard is dropped; `None` if it already is.
+    fn sync_lock(&self, id: i64) -> Option<SyncGuard<'_>> {
+        self.sync_busy.lock().unwrap().insert(id).then_some(SyncGuard(self, id))
+    }
+
     fn auto_import_loop(self: Arc<Self>) {
         let mut last = Instant::now() - Duration::from_secs(3600);
         while !self.stopping.load(Ordering::SeqCst) {
@@ -782,6 +805,7 @@ impl Inner {
                 if !auto {
                     continue;
                 }
+                let Some(_busy) = self.sync_lock(id) else { continue };
                 let Ok(fs) = self.fs(&device) else { continue };
                 let snap = sync::snapshot_path(&self.data_dir, id);
                 let dir = SyncDirection::parse(&dir);
@@ -871,6 +895,7 @@ impl DroidDeck {
             manual_pull: Mutex::new(None),
             known_devices: Mutex::new(HashMap::new()),
             best_route: Mutex::new(HashMap::new()),
+            sync_busy: Mutex::new(HashSet::new()),
             started: AtomicBool::new(false),
             stopping: Arc::new(AtomicBool::new(false)),
             identity,
@@ -1591,10 +1616,31 @@ impl DroidDeck {
     }
 
     /// Copy photos into `dest_dir` (files already there with the same size are skipped). Never deletes from the phone.
+    /// Import into `dest_dir`; files already there (same name and size) are
+    /// skipped, same names with other content are kept side by side. The folder
+    /// is remembered for this phone (PH9).
     pub fn import_photos(&self, serial: String, remote_paths: Vec<String>, dest_dir: String) -> std::result::Result<Vec<u64>, CoreError> {
         let fs = self.inner.fs(&serial)?;
         std::fs::create_dir_all(&dest_dir)?;
-        Ok(remote_paths.iter().map(|p| self.inner.transfers.pull(Arc::clone(&fs), p, &dest_dir, true)).collect())
+        let _ = self.inner.db.set_setting(&format!("import_folder.{}", self.inner.phone_key(&serial)), &dest_dir);
+        let resolve = self.inner.resolver(&serial);
+        Ok(remote_paths
+            .iter()
+            .map(|p| self.inner.transfers.pull_with(Arc::clone(&fs), Some(resolve.clone()), p, &dest_dir, ConflictPolicy::SkipIdentical))
+            .collect())
+    }
+
+    /// The folder photos from this phone were last imported into (PH9).
+    pub fn import_folder(&self, serial: String) -> Option<String> {
+        self.inner.db.get_setting(&format!("import_folder.{}", self.inner.phone_key(&serial))).filter(|d| !d.is_empty() && Path::new(d).is_dir())
+    }
+
+    /// For each item: is it already in this phone's import folder (same name
+    /// and size)? All false when no folder is known (PH9).
+    pub fn imported_flags(&self, serial: String, items: Vec<PhotoItem>) -> Vec<bool> {
+        let Some(dir) = self.import_folder(serial) else { return vec![false; items.len()] };
+        let dir = PathBuf::from(dir);
+        items.iter().map(|i| std::fs::metadata(dir.join(&i.name)).map(|m| m.len() == i.size).unwrap_or(false)).collect()
     }
 
     // ---------- apps ----------
@@ -2050,6 +2096,7 @@ impl DroidDeck {
     /// Preview what a sync would do. Deletes/conflicts come back with `needs_review`.
     pub fn plan_sync(&self, id: i64) -> std::result::Result<Vec<SyncAction>, CoreError> {
         let p = self.sync_pairs().into_iter().find(|p| p.id == id).ok_or_else(|| CoreError::device("sync pair not found"))?;
+        let _busy = self.inner.sync_lock(id).ok_or_else(|| CoreError::device("This sync is already running"))?;
         let fs = self.inner.fs(&p.device)?;
         sync::plan(&*fs, Path::new(&p.local_dir), &p.remote_dir, p.direction, &sync::snapshot_path(&self.inner.data_dir, id))
     }
@@ -2057,6 +2104,7 @@ impl DroidDeck {
     /// Apply the actions the user approved. Returns per-file errors.
     pub fn apply_sync(&self, id: i64, actions: Vec<SyncAction>) -> std::result::Result<Vec<String>, CoreError> {
         let p = self.sync_pairs().into_iter().find(|p| p.id == id).ok_or_else(|| CoreError::device("sync pair not found"))?;
+        let _busy = self.inner.sync_lock(id).ok_or_else(|| CoreError::device("This sync is already running"))?;
         let fs = self.inner.fs(&p.device)?;
         sync::apply(&*fs, Path::new(&p.local_dir), &p.remote_dir, &actions, &sync::snapshot_path(&self.inner.data_dir, id))
     }
