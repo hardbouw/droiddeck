@@ -178,7 +178,7 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.remove_desktop_title, d.name)) },
             text = { Text(stringResource(R.string.remove_desktop_body)) },
-            confirmButton = { TextButton(onClick = { app.store.removeDesktop(d.id); removing = null; changed() }) { Text(stringResource(R.string.remove)) } },
+            confirmButton = { TextButton(onClick = { app.store.removeDesktop(d.id); LinkService.dropDesktop(d.fingerprint); removing = null; changed() }) { Text(stringResource(R.string.remove)) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(android.R.string.cancel)) } },
         )
     }
@@ -186,6 +186,16 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
         if (connected.isEmpty()) stringResource(R.string.service_running) else stringResource(R.string.service_connected, connected.distinct().joinToString()),
         color = MaterialTheme.colorScheme.primary,
     )
+    // A1: the link key can't be read, or it changed since the desktops were paired.
+    if (remember(tick) { Identity.keyMissing }) {
+        WarningCard(stringResource(R.string.key_missing))
+    }
+    var keyChanged by remember(tick) { mutableStateOf(app.store.keyChanged) }
+    if (keyChanged) {
+        WarningCard(stringResource(R.string.key_changed)) {
+            TextButton(onClick = { app.store.keyChanged = false; keyChanged = false }) { Text(stringResource(R.string.dismiss)) }
+        }
+    }
     if (missing > 0) {
         Card(onClick = openPermissions, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,6 +221,16 @@ private fun HomeContent(tick: Int, missing: Int, changed: () -> Unit, openPermis
                 }
                 TextButton(onClick = { removing = d.id }) { Text(stringResource(R.string.remove)) }
             }
+        }
+    }
+}
+
+@Composable
+private fun WarningCard(text: String, action: @Composable () -> Unit = {}) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            action()
         }
     }
 }
@@ -282,8 +302,9 @@ private fun AboutContent() {
     row(stringResource(R.string.version), appVersion(ctx))
     row(stringResource(R.string.about_package), ctx.packageName)
     row(stringResource(R.string.about_device_id), app.store.deviceId)
-    row(stringResource(R.string.about_certificate), Identity.fingerprint.chunked(2).joinToString(":").uppercase())
-    row(stringResource(R.string.about_link), "TLS 1.3 · port ${LinkService.PORT} · protocol ${LinkService.PROTOCOL}")
+    val fp = remember { runCatching { Identity.fingerprint.chunked(2).joinToString(":").uppercase() }.getOrNull() }
+    row(stringResource(R.string.about_certificate), fp ?: stringResource(R.string.key_missing_short))
+    row(stringResource(R.string.about_link), stringResource(R.string.about_link_value, LinkService.PORT, LinkService.PROTOCOL))
     Text(stringResource(R.string.about_licences), style = MaterialTheme.typography.bodySmall)
 }
 
@@ -291,43 +312,101 @@ private fun granted(ctx: android.content.Context, p: String) = ContextCompat.che
 
 // ---------------------------------------------------------------- Pairing
 
-/** Handles droiddeck://pair?v=1&h=hosts&p=port&fp=sha256&t=token&n=name&id=desktop */
+/**
+ * Only addresses a desktop on this network (or Tailscale, or a USB tunnel)
+ * can have: loopback, private ranges, 100.64.0.0/10, link-local and IPv6 ULA.
+ * A pairing code pointing anywhere else is refused (A2). Never does a DNS lookup.
+ */
+internal fun isLocalHost(h: String): Boolean {
+    if (!android.net.InetAddresses.isNumericAddress(h)) return false
+    val a = runCatching { android.net.InetAddresses.parseNumericAddress(h) }.getOrNull() ?: return false
+    if (a.isLoopbackAddress || a.isLinkLocalAddress || a.isSiteLocalAddress) return true
+    val b = a.address.map { it.toInt() and 0xff }
+    return when (a) {
+        is java.net.Inet4Address -> b[0] == 100 && b[1] in 64..127
+        is java.net.Inet6Address -> (b[0] and 0xfe) == 0xfc
+        else -> false
+    }
+}
+
+/**
+ * Handles droiddeck://pair?v=1&h=hosts&p=port&fp=sha256&t=token&n=name&id=desktop,
+ * from the in-app QR scanner or started by the desktop over adb with an explicit
+ * component. No browsable intent filter: a web page or another app's link can't
+ * open it (A2).
+ */
 class PairActivity : Activity() {
+    private var dialog: AlertDialog? = null
+    /** Bumped for each code, so an older attempt can't close the screen of a newer one (A15). */
+    @Volatile private var generation = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        show(intent)
+    }
+
+    /** singleTask: a second code (a new USB pairing, say) arrives here, not in onCreate (A15). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        show(intent)
+    }
+
+    override fun onDestroy() {
+        dialog?.dismiss()
+        super.onDestroy()
+    }
+
+    private fun done(gen: Int) {
+        if (gen == generation && !isFinishing) finish()
+    }
+
+    private fun show(intent: Intent?) {
+        val gen = ++generation
+        dialog?.dismiss()
+        dialog = null
         val uri = intent?.data
         if (uri == null || uri.scheme != "droiddeck" || uri.host != "pair") {
-            finish()
+            done(gen)
             return
         }
-        val hosts = (uri.getQueryParameter("h") ?: "").split(",").filter { it.isNotBlank() }
+        val allHosts = (uri.getQueryParameter("h") ?: "").split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val hosts = allHosts.filter(::isLocalHost)
         val port = uri.getQueryParameter("p")?.toIntOrNull() ?: 0
         val fp = (uri.getQueryParameter("fp") ?: "").lowercase()
         val token = uri.getQueryParameter("t") ?: ""
-        val name = uri.getQueryParameter("n") ?: "Desktop"
+        val name = uri.getQueryParameter("n")?.takeIf { it.isNotBlank() } ?: getString(R.string.pair_default_name)
         val desktopId = uri.getQueryParameter("id") ?: ""
-        if (hosts.isEmpty() || port == 0 || fp.length != 64 || token.isEmpty()) {
-            Toast.makeText(this, getString(R.string.pair_failed, "invalid code"), Toast.LENGTH_LONG).show()
-            finish()
+        if (allHosts.isEmpty() || port !in 1..65535 || fp.length != 64 || token.isEmpty()) {
+            Toast.makeText(this, getString(R.string.pair_failed, getString(R.string.pair_invalid_code)), Toast.LENGTH_LONG).show()
+            done(gen)
             return
         }
-        AlertDialog.Builder(this)
+        if (hosts.isEmpty()) {
+            Toast.makeText(this, getString(R.string.pair_failed, getString(R.string.pair_not_local, allHosts.joinToString())), Toast.LENGTH_LONG).show()
+            done(gen)
+            return
+        }
+        val message = getString(R.string.pair_fingerprint, Identity.shortFingerprint(fp)) + "\n\n" +
+            getString(R.string.pair_hosts, hosts.joinToString())
+        dialog = AlertDialog.Builder(this)
             .setTitle(getString(R.string.pair_confirm, name))
-            .setMessage(getString(R.string.pair_fingerprint, Identity.shortFingerprint(fp)))
-            .setPositiveButton(R.string.pair) { _, _ -> pair(hosts, port, fp, token, name, desktopId) }
-            .setNegativeButton(R.string.cancel) { _, _ -> finish() }
-            .setOnCancelListener { finish() }
+            .setMessage(message)
+            .setPositiveButton(R.string.pair) { _, _ -> pair(gen, hosts, port, fp, token, name, desktopId) }
+            .setNegativeButton(R.string.cancel) { _, _ -> done(gen) }
+            .setOnCancelListener { done(gen) }
             .show()
     }
 
-    private fun pair(hosts: List<String>, port: Int, fp: String, token: String, name: String, desktopId: String) {
+    private fun pair(gen: Int, hosts: List<String>, port: Int, fp: String, token: String, name: String, desktopId: String) {
         val app = application as DroidDeckApp
         Thread {
-            var error = "unreachable"
+            var error = getString(R.string.pair_unreachable)
             for (h in hosts) {
+                var sock: SSLSocket? = null
                 try {
                     val ctx = Identity.context { it.equals(fp, ignoreCase = true) }
-                    val sock = ctx.socketFactory.createSocket() as SSLSocket
+                    sock = ctx.socketFactory.createSocket() as SSLSocket
                     sock.enabledProtocols = Identity.protocols
                     sock.connect(InetSocketAddress(h, port), 5000)
                     sock.soTimeout = 15000
@@ -343,24 +422,26 @@ class PairActivity : Activity() {
                         ).build()
                     )
                     val reply = Frames.read(input)
-                    sock.close()
                     if (reply.bodyCase == Envelope.BodyCase.PAIR_ACCEPT) {
                         val dn = reply.pairAccept.desktopName.ifEmpty { name }
                         app.store.addDesktop(Desktop(reply.pairAccept.desktopId.ifEmpty { desktopId }, dn, fp, System.currentTimeMillis()))
                         runOnUiThread {
                             Toast.makeText(this, getString(R.string.paired_ok, dn), Toast.LENGTH_LONG).show()
-                            finish()
+                            done(gen)
                         }
                         return@Thread
                     }
-                    error = if (reply.bodyCase == Envelope.BodyCase.ERROR) reply.error.message else "unexpected reply"
+                    error = if (reply.bodyCase == Envelope.BodyCase.ERROR) reply.error.message else getString(R.string.pair_unexpected_reply)
                 } catch (e: Exception) {
                     error = e.message ?: e.toString()
+                } finally {
+                    // Closed on every path, errors included (A15).
+                    runCatching { sock?.close() }
                 }
             }
             runOnUiThread {
                 Toast.makeText(this, getString(R.string.pair_failed, error), Toast.LENGTH_LONG).show()
-                finish()
+                done(gen)
             }
         }.start()
     }
@@ -419,9 +500,27 @@ class ScanActivity : ComponentActivity() {
 
 /** Invisible activity: reads the clipboard once it has focus and sends it to the desktop. */
 class ClipboardActivity : Activity() {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val giveUp = Runnable { if (!isFinishing) finish() }
+    private var handled = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // If focus never comes (another window on top, say), don't stay around
+        // as an invisible screen that blocks taps (A17).
+        main.postDelayed(giveUp, 3000)
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(giveUp)
+        super.onDestroy()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) return
+        if (!hasFocus || handled) return
+        handled = true
+        main.removeCallbacks(giveUp)
         val cm = getSystemService(ClipboardManager::class.java)
         val clip = cm.primaryClip
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)

@@ -31,6 +31,7 @@ class DroidDeckApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        Identity.store = store
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, getString(R.string.channel_service), NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_EVENTS, getString(R.string.channel_events), NotificationManager.IMPORTANCE_HIGH))
@@ -67,8 +68,14 @@ class DroidDeckApp : Application() {
 object FindPhone {
     private var ringtone: Ringtone? = null
     private var savedVolume = -1
+    private val main = Handler(Looper.getMainLooper())
+    private var stopLater: Runnable? = null
 
     fun start(ctx: Context) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { start(ctx) }
+            return
+        }
         stop(ctx)
         val am = ctx.getSystemService(AudioManager::class.java)
         savedVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
@@ -85,10 +92,19 @@ object FindPhone {
             .addAction(Notification.Action.Builder(null, ctx.getString(R.string.stop), stopPi).build())
             .setDeleteIntent(stopPi).build()
         ctx.getSystemService(NotificationManager::class.java).notify(42, n)
-        Handler(Looper.getMainLooper()).postDelayed({ stop(ctx) }, 60_000)
+        // One timer per ring: an earlier ring's timer must not cut this one short (A17).
+        val r = Runnable { stop(ctx) }
+        stopLater = r
+        main.postDelayed(r, 60_000)
     }
 
     fun stop(ctx: Context) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { stop(ctx) }
+            return
+        }
+        stopLater?.let { main.removeCallbacks(it) }
+        stopLater = null
         ringtone?.stop()
         ringtone = null
         if (savedVolume >= 0) {
@@ -111,6 +127,9 @@ class ActionReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        LinkService.start(context)
+        // Exported for the system broadcasts only; ignore anything else sent to it (A9).
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            LinkService.start(context)
+        }
     }
 }

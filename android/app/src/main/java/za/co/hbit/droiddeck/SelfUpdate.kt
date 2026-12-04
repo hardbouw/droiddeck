@@ -59,7 +59,7 @@ object SelfUpdate {
             FileOutputStream(part).use { fo ->
                 while (done < total) {
                     val n = input.read(buf, 0, minOf(buf.size.toLong(), total - done).toInt())
-                    if (n < 0) throw java.io.IOException("connection lost after ${done / 1024} KB")
+                    if (n < 0) throw java.io.IOException(svc.getString(R.string.update_connection_lost, done / 1024))
                     fo.write(buf, 0, n)
                     done += n
                     val pct = if (total > 0) (done * 100 / total).toInt() else 0
@@ -72,7 +72,8 @@ object SelfUpdate {
             nm.cancel(NOTIF_PROGRESS)
             val info = verify(svc, part)
             if (target.exists()) target.delete()
-            part.renameTo(target)
+            // Only say "ready" when the checked APK really is in place (A16).
+            if (!part.renameTo(target)) throw java.io.IOException(svc.getString(R.string.update_save_failed))
             Frames.write(out, Envelope.newBuilder().setFileReply(FileReply.newBuilder().setOk(true)).build())
             notifyReady(svc, info.versionName ?: "")
         } catch (e: Exception) {
@@ -92,15 +93,15 @@ object SelfUpdate {
     private fun verify(ctx: Context, apk: File): PackageInfo {
         val pm = ctx.packageManager
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
-        val info = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: throw IllegalStateException("not a valid APK")
-        if (info.packageName != ctx.packageName) throw IllegalStateException("APK is ${info.packageName}, not DroidDeck")
+        val info = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: throw IllegalStateException(ctx.getString(R.string.update_not_apk))
+        if (info.packageName != ctx.packageName) throw IllegalStateException(ctx.getString(R.string.update_wrong_package, info.packageName))
         val mine = pm.getPackageInfo(ctx.packageName, flags)
         fun certs(p: PackageInfo): Set<String> = p.signingInfo?.apkContentsSigners?.map { sha(it.toByteArray()) }?.toSet() ?: emptySet()
         if (certs(info).isEmpty() || certs(info) != certs(mine)) {
-            throw IllegalStateException("APK is signed with a different key (debug vs release?). Send a build signed with the same key; don't uninstall DroidDeck, that removes every pairing.")
+            throw IllegalStateException(ctx.getString(R.string.update_wrong_key))
         }
         if (info.longVersionCode < mine.longVersionCode) {
-            throw IllegalStateException("APK is older (version code ${info.longVersionCode}) than the installed app (${mine.longVersionCode})")
+            throw IllegalStateException(ctx.getString(R.string.update_older, info.longVersionCode, mine.longVersionCode))
         }
         return info
     }
@@ -204,7 +205,7 @@ class InstallStatusReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> SelfUpdate.updateFile(context).delete()
             else -> {
-                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "install failed"
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: context.getString(R.string.update_install_failed)
                 (context.applicationContext as DroidDeckApp).notifyText(context.getString(R.string.update_failed), msg)
             }
         }

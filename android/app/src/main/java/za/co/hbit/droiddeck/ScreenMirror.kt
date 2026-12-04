@@ -50,14 +50,13 @@ object ScreenMirror {
         }
         consent.clear()
         askConsent(svc)
-        val (code, data) = consent.poll(90, TimeUnit.SECONDS) ?: return fail("No answer on the phone to the screen-capture prompt")
-        if (code != Activity.RESULT_OK || data == null) return fail("Screen capture was declined on the phone")
+        val (code, data) = consent.poll(90, TimeUnit.SECONDS) ?: return fail(svc.getString(R.string.mirror_no_answer))
+        if (code != Activity.RESULT_OK || data == null) return fail(svc.getString(R.string.mirror_declined))
 
-        // Android 14+: the foreground service must hold the mediaProjection type before use.
-        svc.startForeground(1, svc.currentNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        val mpm = svc.getSystemService(MediaProjectionManager::class.java)
-        val projection: MediaProjection = mpm.getMediaProjection(code, data) ?: return fail("Screen capture unavailable")
-
+        var projection: MediaProjection? = null
+        var codec: MediaCodec? = null
+        var display: VirtualDisplay? = null
+        var started = false
         val dm = svc.getSystemService(DisplayManager::class.java)
         val screen = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
         val maxSize = if (open.size > 0) open.size.toInt() else 1600
@@ -72,16 +71,10 @@ object ScreenMirror {
             val scale = minOf(1.0, maxSize.toDouble() / maxOf(bw, bh))
             return ((bw * scale).toInt() / 8) * 8 to ((bh * scale).toInt() / 8) * 8
         }
-
-        var display: VirtualDisplay? = null
-        var codec: MediaCodec? = null
         val handler = Handler(Looper.getMainLooper())
-        projection.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { runCatching { sock.close() } }
-        }, handler)
         // MI1: when the phone turns, the encoder is rebuilt at the new size and a new
-        // session header tells the desktop (Android allows one virtual display per
-        // projection, so that display is resized rather than recreated).
+        // session header tells the desktop (one virtual display per projection on
+        // Android 14+, so it is resized rather than recreated).
         val rotated = java.util.concurrent.atomic.AtomicBoolean(false)
         var current = size()
         val listener = object : DisplayManager.DisplayListener {
@@ -91,10 +84,18 @@ object ScreenMirror {
                 if (id == android.view.Display.DEFAULT_DISPLAY && size() != current) rotated.set(true)
             }
         }
-        dm.registerDisplayListener(listener, handler)
+        // One try from the first step that holds anything, so a failure anywhere stops
+        // the projection and drops the mediaProjection service type again (A16).
         try {
-            Frames.write(out, Envelope.newBuilder().setFileReply(FileReply.newBuilder().setOk(true)).build())
-            out.writeInt(CODEC_H264)
+            // Android 14+: the foreground service must hold the mediaProjection type before use.
+            svc.startForeground(1, svc.currentNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val mpm = svc.getSystemService(MediaProjectionManager::class.java)
+            val mp = mpm.getMediaProjection(code, data) ?: throw IllegalStateException(svc.getString(R.string.mirror_unavailable))
+            projection = mp
+            mp.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { runCatching { sock.close() } }
+            }, handler)
+            dm.registerDisplayListener(listener, handler)
             val info = MediaCodec.BufferInfo()
             val buf = ByteArray(512 * 1024)
             while (!sock.isClosed) {
@@ -114,13 +115,18 @@ object ScreenMirror {
                 val surface = enc.createInputSurface()
                 val d = display
                 if (d == null) {
-                    display = projection.createVirtualDisplay("DroidDeck", w, h, svc.resources.displayMetrics.densityDpi,
+                    display = mp.createVirtualDisplay("DroidDeck", w, h, svc.resources.displayMetrics.densityDpi,
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
                 } else {
                     d.resize(w, h, svc.resources.displayMetrics.densityDpi)
                     d.surface = surface
                 }
                 enc.start()
+                if (!started) {
+                    started = true
+                    Frames.write(out, Envelope.newBuilder().setFileReply(FileReply.newBuilder().setOk(true)).build())
+                    out.writeInt(CODEC_H264)
+                }
                 out.writeInt((FLAG_SESSION ushr 32).toInt())
                 out.writeInt(w)
                 out.writeInt(h)
@@ -151,14 +157,16 @@ object ScreenMirror {
             }
         } catch (e: Exception) {
             Log.i(LinkService.TAG, "mirroring ended: $e")
+            // Before the stream started the desktop is still waiting for a reply.
+            if (!started) fail(e.message ?: e.toString())
         } finally {
             runCatching { dm.unregisterDisplayListener(listener) }
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { display?.release() }
-            runCatching { projection.stop() }
+            runCatching { projection?.stop() }
             runCatching { sock.close() }
-            svc.startForeground(1, svc.currentNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            runCatching { svc.startForeground(1, svc.currentNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
         }
     }
 
