@@ -51,6 +51,19 @@ The same builds are also committed in `releases/`. See Deployment notes for inst
 **General**
 - English and Afrikaans, on the desktop apps and the phone app.
 
+## Screenshots
+**Mac**
+
+![Devices, with a phone connected](docs/screenshots/mac-devices.png)
+
+![Browsing the phone's files](docs/screenshots/mac-files.png)
+
+**Android companion app**
+
+<img src="docs/screenshots/android-companion.png" alt="Android companion app" width="270">
+
+Captured with the Android emulator as the phone.
+
 ## Project structure
 
 ```
