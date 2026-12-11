@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,8 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 import javax.net.ssl.SSLSocket
+import za.co.hbit.about.AboutScreen
+import za.co.hbit.about.AppPage
 import za.co.hbit.droiddeck.link.Desktop
 import za.co.hbit.droiddeck.link.Frames
 import za.co.hbit.droiddeck.link.Identity
@@ -77,7 +80,7 @@ class MainActivity : ComponentActivity() {
 /** [required] permissions count towards the red "needs attention" card; the others are optional features. */
 private data class Perm(val title: Int, val desc: Int, val granted: Boolean, val required: Boolean = true, val action: (() -> Unit)?)
 
-private enum class Screen { HOME, SETTINGS, PERMISSIONS, ABOUT }
+private enum class Screen { HOME, SETTINGS, PERMISSIONS, DETAILS, ABOUT }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +106,7 @@ private fun MainScreen() {
         Screen.HOME -> stringResource(R.string.app_name)
         Screen.SETTINGS -> stringResource(R.string.settings)
         Screen.PERMISSIONS -> stringResource(R.string.permissions)
+        Screen.DETAILS -> stringResource(R.string.phone_details)
         Screen.ABOUT -> stringResource(R.string.about)
     }
     Scaffold(
@@ -126,6 +130,13 @@ private fun MainScreen() {
             )
         },
     ) { padding ->
+        // The shared About page (AboutKit) scrolls itself and pins its own bottom bar.
+        if (screen == Screen.ABOUT) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                AboutScreen(AppPage.about, onMessage = { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() })
+            }
+            return@Scaffold
+        }
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -134,7 +145,8 @@ private fun MainScreen() {
                 Screen.HOME -> HomeContent(tick, perms.count { it.required && !it.granted }, { tick++ }) { screen = Screen.PERMISSIONS }
                 Screen.SETTINGS -> SettingsContent(perms.count { it.required && !it.granted }) { screen = it }
                 Screen.PERMISSIONS -> PermissionsContent(perms)
-                Screen.ABOUT -> AboutContent()
+                Screen.DETAILS -> DetailsContent()
+                Screen.ABOUT -> Unit
             }
         }
     }
@@ -242,6 +254,7 @@ private fun WarningCard(text: String, action: @Composable () -> Unit = {}) {
 private fun SettingsContent(missing: Int, open: (Screen) -> Unit) {
     SettingsRow(Icons.Filled.Lock, stringResource(R.string.permissions),
         if (missing == 0) stringResource(R.string.perms_all_granted) else pluralStringResource(R.plurals.perms_missing, missing, missing)) { open(Screen.PERMISSIONS) }
+    SettingsRow(Icons.Filled.Phone, stringResource(R.string.phone_details), stringResource(R.string.phone_details_summary)) { open(Screen.DETAILS) }
     SettingsRow(Icons.Filled.Info, stringResource(R.string.about), stringResource(R.string.about_summary, appVersion(LocalContext.current))) { open(Screen.ABOUT) }
 }
 
@@ -282,8 +295,9 @@ private fun appVersion(ctx: android.content.Context): String {
     return "${info.versionName} (${info.longVersionCode})"
 }
 
+/** What the old About screen showed about this phone's link; the app's story, changelog and licences are on About. */
 @Composable
-private fun AboutContent() {
+private fun DetailsContent() {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as DroidDeckApp
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -308,7 +322,6 @@ private fun AboutContent() {
     val fp = remember { runCatching { Identity.fingerprint.chunked(2).joinToString(":").uppercase() }.getOrNull() }
     row(stringResource(R.string.about_certificate), fp ?: stringResource(R.string.key_missing_short))
     row(stringResource(R.string.about_link), stringResource(R.string.about_link_value, LinkService.PORT, LinkService.PROTOCOL))
-    Text(stringResource(R.string.about_licences), style = MaterialTheme.typography.bodySmall)
 }
 
 private fun granted(ctx: android.content.Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED

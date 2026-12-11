@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00BB72CF87E4217AC56E148E /* AboutParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14DC150C1EB71B4B10D4864 /* AboutParts.swift */; };
 		0512FAAE77CBBD8C02935EC4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 08AC20722BCB910CA03C71A3 /* Assets.xcassets */; };
 		2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */; };
 		3240E17BF0555D969106F54B /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3661F59AF8F4234D31757C11 /* FilesView.swift */; };
@@ -15,7 +16,10 @@
 		68B87B4158E1F195529900FB /* MirrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F3647B0DA070AC94162F7F3 /* MirrorView.swift */; };
 		834505A15AA5E06D59500B3A /* Notifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BFA8B1A24238E410D6241B /* Notifier.swift */; };
 		894586217E94E390D60C3653 /* PhotosView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7172F88E617B747F5120AD27 /* PhotosView.swift */; };
+		8B7663AD5F8ED39ADC4E43FF /* AboutColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0EA62CBD4A843E7FC08CBE3 /* AboutColors.swift */; };
+		8E7AB7AE1C390BB61635FC11 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C6C2F1A5BB626EF0381B21 /* AboutView.swift */; };
 		C2131F656949EF8FCFCF22C1 /* ManageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35698B6B223866C77A9385DC /* ManageViews.swift */; };
+		CFEF18D7892A60E2097677C7 /* AboutBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D17802866187E401986BB77 /* AboutBundle.swift */; };
 		D6F411BDBBD8E80E04603AB6 /* droiddeck_core.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3C564E6B2AC3B025F81EA03 /* droiddeck_core.swift */; };
 		DDBD7B5F2015F9BCDD1937C3 /* HotKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */; };
 		E13A01F1DD63368571E9C47F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7A6DC9373ABA7D18AF66E47 /* ContentView.swift */; };
@@ -23,11 +27,14 @@
 		E365D5435199B95B4A1DB8F0 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9595D5EEC01F3E05BCFF150 /* AppModel.swift */; };
 		EA71C672CAFA9EBCF2C21FBD /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45E75FBB150566D773C5CB9 /* SettingsView.swift */; };
 		F8CC1CFFB98C0BA84D552C4B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 382F4155BA6C9B08FC677FDF /* Localizable.strings */; };
+		F8D8C4F47676CBC2BA6C2EA8 /* AboutBundleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE18F047BA63E7A250DE750 /* AboutBundleData.swift */; };
+		FC1F04F75F87475DACF89931 /* AboutRandNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4537FA3F3BE1016949B90E40 /* AboutRandNotes.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		08AC20722BCB910CA03C71A3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		182FC33FE31AD6060859771E /* af */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = af; path = af.lproj/Localizable.strings; sourceTree = "<group>"; };
+		1D17802866187E401986BB77 /* AboutBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutBundle.swift; sourceTree = "<group>"; };
 		1F3647B0DA070AC94162F7F3 /* MirrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorView.swift; sourceTree = "<group>"; };
 		234EF5C7B30E20995AA42D1B /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeys.swift; sourceTree = "<group>"; };
@@ -36,11 +43,16 @@
 		388DFB90170676CC42AAD7EE /* DroidDeck.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DroidDeck.entitlements; sourceTree = "<group>"; };
 		3EA4003681CFD61747001164 /* DevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesView.swift; sourceTree = "<group>"; };
 		42BFA8B1A24238E410D6241B /* Notifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifier.swift; sourceTree = "<group>"; };
+		4537FA3F3BE1016949B90E40 /* AboutRandNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutRandNotes.swift; sourceTree = "<group>"; };
+		50C6C2F1A5BB626EF0381B21 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		5CE18F047BA63E7A250DE750 /* AboutBundleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutBundleData.swift; sourceTree = "<group>"; };
 		6B5D103ACE560DC45B4E1494 /* DroidDeckApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DroidDeckApp.swift; sourceTree = "<group>"; };
 		7172F88E617B747F5120AD27 /* PhotosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosView.swift; sourceTree = "<group>"; };
 		A6A0F1AEEF7A1FC5C9B14430 /* SpeedTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedTestView.swift; sourceTree = "<group>"; };
 		ABA0BA277C35E96C82B21681 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B14DC150C1EB71B4B10D4864 /* AboutParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutParts.swift; sourceTree = "<group>"; };
 		BE1DDB44A9C2AB88E1D9E589 /* DroidDeck.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DroidDeck.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0EA62CBD4A843E7FC08CBE3 /* AboutColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutColors.swift; sourceTree = "<group>"; };
 		C1C3CF21401D1FC2C0460829 /* ClipboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardView.swift; sourceTree = "<group>"; };
 		C3C564E6B2AC3B025F81EA03 /* droiddeck_core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = droiddeck_core.swift; sourceTree = "<group>"; };
 		C9595D5EEC01F3E05BCFF150 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -65,6 +77,19 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		76B6DED9A8B09CBBD213FBF9 /* About */ = {
+			isa = PBXGroup;
+			children = (
+				1D17802866187E401986BB77 /* AboutBundle.swift */,
+				5CE18F047BA63E7A250DE750 /* AboutBundleData.swift */,
+				C0EA62CBD4A843E7FC08CBE3 /* AboutColors.swift */,
+				B14DC150C1EB71B4B10D4864 /* AboutParts.swift */,
+				4537FA3F3BE1016949B90E40 /* AboutRandNotes.swift */,
+				50C6C2F1A5BB626EF0381B21 /* AboutView.swift */,
+			);
+			path = About;
+			sourceTree = "<group>";
+		};
 		AD8B31AE72F20491E639D389 /* Generated */ = {
 			isa = PBXGroup;
 			children = (
@@ -83,6 +108,7 @@
 				34E110D0CEFE3B51CFC3F063 /* HotKeys.swift */,
 				ABA0BA277C35E96C82B21681 /* Info.plist */,
 				42BFA8B1A24238E410D6241B /* Notifier.swift */,
+				76B6DED9A8B09CBBD213FBF9 /* About */,
 				382F4155BA6C9B08FC677FDF /* Localizable.strings */,
 				4BA0CF42949DA8C123D687A6 /* Views */,
 			);
@@ -223,6 +249,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CFEF18D7892A60E2097677C7 /* AboutBundle.swift in Sources */,
+				F8D8C4F47676CBC2BA6C2EA8 /* AboutBundleData.swift in Sources */,
+				8B7663AD5F8ED39ADC4E43FF /* AboutColors.swift in Sources */,
+				00BB72CF87E4217AC56E148E /* AboutParts.swift in Sources */,
+				FC1F04F75F87475DACF89931 /* AboutRandNotes.swift in Sources */,
+				8E7AB7AE1C390BB61635FC11 /* AboutView.swift in Sources */,
 				E365D5435199B95B4A1DB8F0 /* AppModel.swift in Sources */,
 				2FD256E31211C96878E6EC50 /* ClipboardView.swift in Sources */,
 				E13A01F1DD63368571E9C47F /* ContentView.swift in Sources */,

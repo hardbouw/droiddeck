@@ -29,6 +29,30 @@ If the script fails, fix the cause; don't commit an RPM by hand. If Docker or bu
 missing, say so instead of skipping silently. Changes that only touch the Mac app (`mac/`), the
 phone app (`android/`) or docs need no RPM.
 
+## About page (AboutKit)
+
+The About page on all three apps is the shared one from `../AboutKit` (Hardus's other apps have
+the same page). Android: app › Settings › About (Settings › Phone details keeps the device ID,
+certificate and link). Mac: DroidDeck menu › About DroidDeck, and Settings › About. Fedora: the
+main menu › About DroidDeck, and Settings › About.
+
+- `about-page.json` (repo root) is the ONE place for DroidDeck's **changelog and licences** on
+  every platform: add a changelog entry for each release, and keep the licence groups in step
+  with the real dependencies (Gradle, `Cargo.lock`, bundled adb/scrcpy-server). Licence texts
+  that aren't Apache 2.0 live in `licenses/` and are linked with `"file"`.
+- `about-app.json` + `about-icon.png` (repo root) are DroidDeck's tile in every app's apps list.
+- Android picks AboutKit up at build time (`:about` module, `../../AboutKit/about`), so
+  `../AboutKit` must be checked out next to this repo.
+- Mac and Fedora use copies: after changing `about-page.json`, and **before each release**, run
+
+  ```bash
+  python3 -I ../AboutKit/tools/aboutkit.py sync
+  ```
+
+  It rewrites `mac/DroidDeck/About/`, `mac/AboutBundle/` and `linux/aboutkit/` (commit them;
+  never edit them by hand). A change to `linux/aboutkit/` reaches the Fedora app, so the RPM rule
+  above applies.
+
 ## Other rules
 
 - One branch, `main`. No GitHub Actions; everything builds locally.

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage("downloadFolder") private var downloadFolder = ""
     @EnvironmentObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
     @State private var language = "system"
     @State private var pairings: [LinkStatus] = []
     @State private var wifiHost = ""
@@ -153,22 +154,22 @@ struct SettingsView: View {
                 }
             }
 
+            // The About page itself (changelog, licences, contact) is the shared AboutKit window;
+            // the technical details stay here.
             Section("label.about") {
                 HStack(spacing: 16) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: "DroidDeck").font(.title2.bold())
-                        Text(L("label.version_x", appVersion)).font(.headline)
-                        Text("settings.about_blurb")
-                            .font(.callout).foregroundStyle(.secondary)
+                        Text(verbatim: "DroidDeck").font(.title3.bold())
+                        Text(L("label.version_x", appVersion)).font(.callout).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Button(L("label.about_app") + "…") { openWindow(id: "about") }
                 }
                 LabeledContent(L("label.app_version"), value: appVersion)
                 LabeledContent(L("label.core_version"), value: model.core?.version() ?? "?")
                 LabeledContent(L("label.phone_link"), value: "TLS 1.3")
                 LabeledContent("adb") { Text(model.core?.adbPath() ?? "?").font(.caption.monospaced()).textSelection(.enabled) }
-                Text("settings.licenses")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -193,12 +194,7 @@ struct SettingsView: View {
         }
     }
 
-    var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
-    }
+    var appVersion: String { AboutMenuItem.appVersion }
 
     func reload() {
         let core = model.core

@@ -142,7 +142,8 @@ install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scr
 ## 4. Companion app (Android)
 
 Requirements:
-- Android SDK (platform 35, build-tools)
+- Android SDK (platform 37, build-tools); AGP 9.5.1, Gradle 9.9.0, Kotlin 2.4.21 (AGP's built-in Kotlin)
+- the AboutKit repo checked out next to this one (`../AboutKit`): Gradle includes its `about/` folder as the `:about` module (the shared About page)
 - a JDK 17 or 21 that includes `jlink`: `brew install openjdk@21` on the Mac, `sudo dnf install java-21-openjdk-devel` on Fedora. The JetBrains Runtime that comes with some IDEs has no `jlink`, so AGP can't build with it.
 
 Debug build (signed with the debug key):

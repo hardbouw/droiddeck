@@ -54,7 +54,8 @@
     <string name="about_certificate">Foonsertifikaat (SHA-256)</string>
     <string name="about_link">Skakel</string>
     <string name="about_text">DroidDeck koppel hierdie foon aan jou Mac en Fedora-rekenaar: lêers, knipbord, foto\'s, toepassings, spieëling en webkamera. Alles bly op jou netwerk; daar is geen rekeninge, wolkdienste of opdateringsbedieners nie. Die opsionele agent stuur die skerm na Anthropic se Claude API terwyl dit werk.</string>
-    <string name="about_licences">Persoonlike gebruik. Gebruik AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) en ML Kit-strepieskodeskandering (ML Kit-bepalings).</string>
+    <string name="phone_details">Foonbesonderhede</string>
+    <string name="phone_details_summary">Toestel-ID, sertifikaat en skakel</string>
     <string name="perm_installs">Installeer opdaterings</string>
     <string name="perm_installs_desc">Laat DroidDeck opdaterings installeer wat van die rekenaar gestuur word.</string>
     <string name="remove_desktop_title">Verwyder %1$s?</string>

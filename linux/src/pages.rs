@@ -3231,23 +3231,9 @@ fn settings_page(app: &Rc<App>) -> (gtk::Widget, Rc<dyn Fn()>) {
     let version = droiddeck_core::ffi::build_version();
     about.add(&adw::ActionRow::builder().title(tr("label.version")).subtitle(&version).subtitle_selectable(true).build());
     about.add(&adw::ActionRow::builder().title("adb").subtitle(glib::markup_escape_text(&app.core.adb_path()).as_str()).subtitle_selectable(true).build());
-    let more = adw::ButtonRow::builder().title(format!("{}…", tr("label.about_app"))).build();
-    let me = app.clone();
-    more.connect_activated(move |_| {
-        // The report asks adb for its version and features: off the GTK thread (F10).
-        me.run(&tr("label.about_app"), |c| Ok(c.diagnostics_report()), |me, report| {
-            let d = adw::AboutDialog::builder()
-                .application_name("DroidDeck")
-                .application_icon("za.co.hbit.droiddeck")
-                .version(droiddeck_core::ffi::build_version())
-                .developer_name("Hardus")
-                .comments(tr("about.comments"))
-                .license(tr("about.license"))
-                .debug_info(report)
-                .build();
-            d.present(me.window.borrow().as_ref());
-        });
-    });
+    // The shared About page (AboutKit): changelog, licences, contact. The diagnostics report the
+    // old AdwAboutDialog showed is the "Export diagnostics" button above.
+    let more = adw::ButtonRow::builder().title(format!("{}…", tr("label.about_app"))).action_name("app.about").build();
     about.add(&more);
     page.add(&about);
     let f = refresh.borrow().clone().unwrap();

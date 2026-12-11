@@ -55,7 +55,8 @@
     <string name="about_certificate">Phone certificate (SHA-256)</string>
     <string name="about_link">Link</string>
     <string name="about_text">DroidDeck connects this phone to your Mac and Fedora desktop: files, clipboard, photos, apps, mirroring and webcam. Everything stays on your network; there are no accounts, cloud services or update servers. The optional agent sends the screen to Anthropic\'s Claude API while it works.</string>
-    <string name="about_licences">Personal use. Uses AndroidX, Jetpack Compose, CameraX, protobuf-javalite (Apache 2.0) and ML Kit barcode scanning (ML Kit Terms).</string>
+    <string name="phone_details">Phone details</string>
+    <string name="phone_details_summary">Device ID, certificate and link</string>
     <string name="perm_installs">Install updates</string>
     <string name="perm_installs_desc">Lets DroidDeck install updates sent from the desktop.</string>
     <string name="remove_desktop_title">Remove %1$s?</string>

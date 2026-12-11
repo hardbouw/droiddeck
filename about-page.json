@@ -1,0 +1,110 @@
+{
+  "_comment": "DroidDeck's own part of the shared About page (AboutKit, ../AboutKit). The ONE place for the changelog and licences on Android, Mac and Linux. Android reads it at build time; for Mac and Linux run `python3 -I ../AboutKit/tools/aboutkit.py sync` after a change and before each release.",
+  "name": "DroidDeck",
+  "glyph": "⇄",
+  "supportLine": "If DroidDeck saved you some time, a small gift keeps these apps free.",
+  "business": false,
+  "priceLabel": "free",
+  "copyrightYear": "2026",
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "date": "December 2026",
+      "credit": "Hardus Bouwer",
+      "items": [
+        "The phone's files in Finder or Nautilus, with safe, resumable copying both ways",
+        "Clipboard sync, photos, contacts, the app manager and a speed test for cables and Wi-Fi",
+        "Screen mirroring (view only) and the phone as a webcam",
+        "USB or Wi-Fi, switched automatically, over your own network with no accounts or cloud",
+        "An optional on-phone agent that works through the Claude API",
+        "English and Afrikaans, on Android, Mac and Fedora"
+      ]
+    }
+  ],
+  "licences": {
+    "summary": "Open-source software in DroidDeck",
+    "groups": [
+      {
+        "intro": "On Android it's built on these open-source libraries, under the Apache License 2.0:",
+        "libraries": [
+          {"name": "Jetpack Compose UI and Foundation", "by": "Google (AndroidX)", "version": "1.12.1"},
+          {"name": "Compose Material 3", "by": "Google (AndroidX)", "version": "1.4.0"},
+          {"name": "AndroidX Core", "by": "Google (AndroidX)", "version": "1.16.0"},
+          {"name": "AndroidX Activity", "by": "Google (AndroidX)", "version": "1.9.3"},
+          {"name": "AndroidX Lifecycle", "by": "Google (AndroidX)", "version": "2.9.4"},
+          {"name": "CameraX", "by": "Google (AndroidX)", "version": "1.4.1"},
+          {"name": "Kotlin standard library and coroutines", "by": "JetBrains", "version": "2.4.21"},
+          {"name": "Anthropic Java SDK (with OkHttp and Jackson)", "by": "Anthropic", "version": "3.17.0"}
+        ],
+        "links": [
+          {"label": "Read the Apache License 2.0", "shared": "apache-2.0", "title": "Apache License 2.0"}
+        ]
+      },
+      {
+        "intro": "The phone app also uses Protocol Buffers (BSD 3-Clause licence) and Google's ML Kit barcode scanning for the pairing QR code (ML Kit Terms):",
+        "libraries": [
+          {"name": "Protocol Buffers (javalite)", "by": "Google", "version": "3.25.5"},
+          {"name": "ML Kit barcode scanning", "by": "Google", "version": "17.3.0"}
+        ],
+        "links": [
+          {"label": "Protocol Buffers licence", "file": "licenses/PROTOBUF-BSD-3-CLAUSE.txt", "title": "Protocol Buffers (BSD 3-Clause)"},
+          {"label": "ML Kit Terms", "url": "https://developers.google.com/ml-kit/terms"},
+          {"label": "Android SDK License", "url": "https://developer.android.com/studio/terms"}
+        ]
+      },
+      {
+        "intro": "The Mac and Linux versions share a core written in Rust, built with these open-source crates (MIT, Apache 2.0, ISC and MPL 2.0; SQLite is in the public domain):",
+        "libraries": [
+          {"name": "rustls and ring (TLS)", "by": "the rustls and ring developers", "version": "0.23.46"},
+          {"name": "rusqlite, with SQLite", "by": "the rusqlite developers", "version": "0.32.1"},
+          {"name": "prost (Protocol Buffers)", "by": "the Tokio project", "version": "0.13.5"},
+          {"name": "image", "by": "the image-rs developers", "version": "0.25.10"},
+          {"name": "mdns-sd", "by": "keepsimple1", "version": "0.13.11"},
+          {"name": "tiny_http", "by": "the tiny-http developers", "version": "0.12.0"},
+          {"name": "qrcode", "by": "kennytm", "version": "0.14.1"},
+          {"name": "rcgen", "by": "the rustls developers", "version": "0.13.2"},
+          {"name": "serde and serde_json", "by": "David Tolnay and others", "version": "1.0"},
+          {"name": "libloading", "by": "Simonas Kazlauskas", "version": "0.8.9"},
+          {"name": "UniFFI (Mac bindings)", "by": "Mozilla", "version": "0.29.5"}
+        ],
+        "links": [
+          {"label": "Read the Apache License 2.0", "shared": "apache-2.0", "title": "Apache License 2.0"},
+          {"label": "MIT License", "file": "licenses/MIT.txt", "title": "MIT License"},
+          {"label": "ISC License", "file": "licenses/ISC.txt", "title": "ISC License"},
+          {"label": "Mozilla Public License 2.0", "file": "licenses/MPL-2.0.txt", "title": "Mozilla Public License 2.0"}
+        ]
+      },
+      {
+        "intro": "The Linux version uses gtk-rs and GStreamer's Rust bindings (MIT, Apache 2.0) over the system's GTK 4, libadwaita and GStreamer (LGPL), and fuser for the phone's folder:",
+        "libraries": [
+          {"name": "gtk4-rs", "by": "the gtk-rs developers", "version": "0.9.7"},
+          {"name": "libadwaita-rs", "by": "the gtk-rs developers", "version": "0.7.2"},
+          {"name": "glib and gio", "by": "the gtk-rs developers", "version": "0.20.12"},
+          {"name": "gstreamer-rs", "by": "the GStreamer developers", "version": "0.23.7"},
+          {"name": "fuser", "by": "the fuser developers", "version": "0.15.1"},
+          {"name": "async-channel", "by": "Stjepan Glavina", "version": "2.5.0"}
+        ],
+        "links": [
+          {"label": "MIT License", "file": "licenses/MIT.txt", "title": "MIT License"},
+          {"label": "GNU LGPL 2.1 (GTK, libadwaita, GStreamer, libmtp)", "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"}
+        ]
+      },
+      {
+        "intro": "On Mac and Linux, DroidDeck includes Google's adb (Android SDK Platform-Tools) and scrcpy-server by Genymobile and Romain Vimont, under the Apache License 2.0. MTP uses libmtp (LGPL 2.1) when it's installed:",
+        "libraries": [
+          {"name": "Android SDK Platform-Tools (adb)", "by": "Google", "version": "37.0.1"},
+          {"name": "scrcpy-server", "by": "Genymobile", "version": "5.0.1"},
+          {"name": "libmtp (not included, loaded if installed)", "by": "the libmtp developers", "version": ""}
+        ],
+        "links": [
+          {"label": "Read the Apache License 2.0", "shared": "apache-2.0", "title": "Apache License 2.0"},
+          {"label": "Android SDK Platform-Tools terms", "url": "https://developer.android.com/studio/releases/platform-tools"}
+        ]
+      }
+    ]
+  },
+  "targets": [
+    {"platform": "swift", "dir": "mac/DroidDeck/About", "bundle": "mac/AboutBundle"},
+    {"platform": "gtk", "dir": "linux/aboutkit"}
+  ]
+}

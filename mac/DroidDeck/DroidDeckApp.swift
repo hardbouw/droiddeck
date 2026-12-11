@@ -17,6 +17,8 @@ struct DroidDeckApp: App {
         }
         .defaultSize(width: 1180, height: 800)
         .commands {
+            // DroidDeck › About DroidDeck opens the shared About page (AboutKit, in About/).
+            CommandGroup(replacing: .appInfo) { AboutMenuItem() }
             CommandGroup(after: .newItem) {
                 Button(LocalizedStringKey("action.send_file")) { model.sendFilesToPhone() }
                     .keyboardShortcut("s", modifiers: [.command, .shift])
@@ -34,10 +36,38 @@ struct DroidDeckApp: App {
             }
         }
 
+        // The shared About page (AboutKit): app menu › About DroidDeck, and Settings › About.
+        Window(LocalizedStringKey("label.about_app"), id: "about") {
+            AboutView(version: AboutMenuItem.appVersion)
+                .frame(minWidth: 420, idealWidth: 460, minHeight: 560, idealHeight: 820)
+        }
+        .defaultSize(width: 460, height: 820)
+        .windowResizability(.contentMinSize)
+
         MenuBarExtra {
             MenuBarContent().environmentObject(model)
         } label: {
             MenuBarLabel().environmentObject(model)
+        }
+    }
+}
+
+/// "About DroidDeck" in the app menu: opens the About window.
+struct AboutMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    /// "0.1.0 (78)": the marketing version and the build number (git commit count).
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        Button(LocalizedStringKey("label.about_app")) {
+            openWindow(id: "about")
+            NSApp.activate()
         }
     }
 }

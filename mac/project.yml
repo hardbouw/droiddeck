@@ -18,6 +18,10 @@ targets:
     platform: macOS
     sources:
       - path: DroidDeck
+        # DroidDeck/About is the shared About page, copied in by `aboutkit.py sync` (see CLAUDE.md).
+        excludes:
+          - "About/embed.py"
+          - "About/SYNCED_FROM_ABOUTKIT"
       - path: Generated/droiddeck_core.swift
     settings:
       base:

@@ -487,6 +487,16 @@ fn install_actions(app: &Rc<App>) {
     simple("pull-clipboard", Box::new(|a, _| a.pull_clipboard()), false);
     simple("send-file", Box::new(|a, _| a.pick_and_send()), false);
     simple("open-files", Box::new(|a, _| a.open_in_files()), false);
+    // The shared About page (AboutKit, synced into linux/aboutkit): menu › About DroidDeck and
+    // Settings › About DroidDeck.
+    simple(
+        "about",
+        Box::new(|a, _| {
+            let parent = a.window.borrow().clone();
+            aboutkit::show_window(parent.as_ref(), &droiddeck_core::ffi::build_version());
+        }),
+        false,
+    );
     let quit = gio::SimpleAction::new("quit", None);
     let me = app.clone();
     quit.connect_activate(move |_, _| {
@@ -527,6 +537,7 @@ fn build_window(app: &Rc<App>) {
     menu.append(Some(&tr("action.clip_push")), Some("app.push-clipboard"));
     menu.append(Some(&tr("action.clip_pull")), Some("app.pull-clipboard"));
     menu.append(Some(&tr("action.open_files")), Some("app.open-files"));
+    menu.append(Some(&tr("label.about_app")), Some("app.about"));
     menu.append(Some(&tr("action.quit")), Some("app.quit"));
     let menu_btn = gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).build();
     header.pack_end(&menu_btn);

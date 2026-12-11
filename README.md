@@ -30,7 +30,9 @@ See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
 | `android/` | Kotlin companion app + the shell-user clipboard helper; `agent/` is the on-phone agent (D6) |
 | `proto/` | Link protocol (`droiddeck.proto`), shared by Rust and Kotlin |
 | `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK, Fedora RPM (`release-linux.sh`) |
-| `licenses/` | Licence texts for bundled components |
+| `licenses/` | Licence texts for bundled components (also shown on the About page) |
+| `about-page.json`, `about-app.json`, `about-icon.png` | The shared About page (from `../AboutKit`): this app's changelog and licences, and its entry in every app's apps list. See CLAUDE.md |
+| `mac/DroidDeck/About/`, `mac/AboutBundle/`, `linux/aboutkit/` | AboutKit's SwiftUI and GTK code and data, copied in by `aboutkit.py sync`; don't edit here |
 | `docs/` | Plan, briefs, build and install notes, spike results |
 
 ## Rules
