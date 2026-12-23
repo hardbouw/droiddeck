@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    AboutKit for WPF. Import this in the app's .csproj (one line, inside <Project>):
+
+      <Import Project="AboutKit\AboutKit.props" />
+
+    The *.cs files next to this file are compiled by the SDK's default globs (they are inside the
+    project folder). This embeds the data bundle (about.json, icons/, images/, licences/) in the
+    app as resources named "AboutKit/<path>", so nothing is installed at run time.
+    Set AboutKitBundleDir before the import to use a bundle elsewhere.
+  -->
+  <PropertyGroup>
+    <AboutKitBundleDir Condition="'$(AboutKitBundleDir)' == ''">$(MSBuildThisFileDirectory)bundle\</AboutKitBundleDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(AboutKitBundleDir)**\*.json;$(AboutKitBundleDir)**\*.png;$(AboutKitBundleDir)**\*.txt"
+                      LogicalName="AboutKit/%(RecursiveDir)%(Filename)%(Extension)"
+                      WithCulture="false"
+                      Visible="false" />
+  </ItemGroup>
+</Project>

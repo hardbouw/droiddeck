@@ -116,6 +116,46 @@ pub fn basename(path: &str) -> String {
     normalize(path).rsplit('/').next().unwrap_or("").to_string()
 }
 
+/// The name a phone file gets on this computer. Windows can't store some names
+/// Android allows, and there `:` and `\\` would even write somewhere else, so those
+/// characters become their full-width look-alikes. Other systems keep the name.
+pub fn local_name(name: &str) -> String {
+    if cfg!(windows) {
+        windows_name(name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// `local_name` for a `/`-separated path below a folder.
+pub fn local_rel(rel: &str) -> std::path::PathBuf {
+    rel.split('/').filter(|s| !s.is_empty()).map(local_name).collect()
+}
+
+/// A name Windows can store: the same for ordinary names, different for different names.
+pub fn windows_name(name: &str) -> String {
+    let mut s: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => char::from_u32(c as u32 + 0xFEE0).unwrap_or('_'),
+            c if (c as u32) < 0x20 => char::from_u32(c as u32 + 0x2400).unwrap_or('_'),
+            c => c,
+        })
+        .collect();
+    // Windows drops dots and spaces at the end of a name ("..", "a." and "a " included).
+    if let Some(last) = s.chars().last().filter(|c| matches!(c, '.' | ' ')) {
+        s.pop();
+        s.push(if last == '.' { '\u{FF0E}' } else { '\u{2420}' });
+    }
+    // Device names, with any extension: "con.txt" opens the console.
+    let stem = s.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let numbered = |p: &str| stem.strip_prefix(p).map(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit()).unwrap_or(false);
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+        s.insert(0, '_');
+    }
+    s
+}
+
 /// Volume roots and the folders above them: never deleted, replaced or moved (C1).
 pub fn is_protected_root(path: &str) -> bool {
     let n = normalize(path).to_lowercase();
@@ -925,6 +965,20 @@ mod tests {
         assert_eq!(parent("/sdcard/DCIM"), "/sdcard");
         assert_eq!(parent("/sdcard"), "/");
         assert_eq!(basename("/sdcard/DCIM/a.jpg"), "a.jpg");
+        // Names Windows can't store.
+        assert_eq!(windows_name("IMG 1 (copy).tar.gz"), "IMG 1 (copy).tar.gz");
+        assert_eq!(windows_name(".nomedia"), ".nomedia");
+        assert_eq!(windows_name("a:b?.txt"), "a\u{FF1A}b\u{FF1F}.txt");
+        assert_eq!(windows_name("..\\..\\x.exe"), "..\u{FF3C}..\u{FF3C}x.exe");
+        assert_eq!(windows_name(".."), ".\u{FF0E}");
+        assert_eq!(windows_name("end. "), "end.\u{2420}");
+        assert_eq!(windows_name("con.txt"), "_con.txt");
+        assert_eq!(windows_name("COM7"), "_COM7");
+        assert_eq!(windows_name("company.txt"), "company.txt");
+        #[cfg(not(windows))]
+        assert_eq!(local_rel("a:b/c?"), std::path::PathBuf::from("a:b/c?"));
+        #[cfg(windows)]
+        assert_eq!(local_rel("a:b/c?"), std::path::PathBuf::from("a\u{FF1A}b\\c\u{FF1F}"));
         assert_eq!(join("/a/", "b"), "/a/b");
         assert_eq!(join("/a", "b"), "/a/b");
     }

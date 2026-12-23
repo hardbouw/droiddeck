@@ -26,6 +26,16 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    /// Not listening yet: with nothing paired there is nobody to find, and on Windows
+    /// listening makes the firewall ask its question the moment DroidDeck starts.
+    pub fn idle() -> Self {
+        Self { found: Arc::default(), stop: Arc::default(), daemon: None }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.daemon.is_none() && !self.stop.load(Ordering::SeqCst)
+    }
+
     pub fn start() -> Self {
         let found: Arc<Mutex<HashMap<String, Found>>> = Arc::new(Mutex::new(HashMap::new()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -33,6 +43,7 @@ impl Discovery {
             Ok(d) => d,
             Err(e) => {
                 log::warn!("mDNS unavailable: {e}");
+                stop.store(true, Ordering::SeqCst); // not tried again
                 return Self { found, stop, daemon: None };
             }
         };

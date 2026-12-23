@@ -112,7 +112,13 @@ fn interface_ipv4s() -> Vec<std::net::Ipv4Addr> {
 
 #[cfg(not(unix))]
 fn interface_ipv4s() -> Vec<std::net::Ipv4Addr> {
-    Vec::new()
+    let all = if_addrs::get_if_addrs().unwrap_or_default();
+    all.into_iter()
+        .filter_map(|i| match i.ip() {
+            std::net::IpAddr::V4(ip) => Some(ip),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn qr_png(data: &str, path: &std::path::Path) -> Result<()> {

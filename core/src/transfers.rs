@@ -3,7 +3,7 @@
 
 use crate::db::{now, Db, TransferLogEntry};
 use crate::error::{CoreError, Result};
-use crate::files::{basename, copy_name, join, parent, FileEntry, PhoneFs};
+use crate::files::{basename, copy_name, join, local_name, local_rel, parent, FileEntry, PhoneFs};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -188,7 +188,7 @@ impl TransferManager {
     }
 
     pub fn pull_with(&self, fs: Arc<dyn PhoneFs>, resolve: Option<FsResolver>, remote: &str, local_dir: &str, policy: ConflictPolicy) -> u64 {
-        let local = Path::new(local_dir).join(basename(remote));
+        let local = Path::new(local_dir).join(local_name(&basename(remote)));
         self.enqueue(fs, resolve, TransferDirection::Pull, &local.to_string_lossy(), remote, policy)
     }
 
@@ -618,7 +618,7 @@ impl Run<'_> {
                 }
                 ConflictPolicy::KeepBoth => {
                     let dir = local.parent().map(Path::to_path_buf).unwrap_or_default();
-                    let name = copy_name(&basename(&remote), &|n| dir.join(n).exists());
+                    let name = copy_name(&local_name(&basename(&remote)), &|n| dir.join(n).exists());
                     local = dir.join(name);
                     self.info.local_path = local.to_string_lossy().into_owned();
                     self.remember_target(&remote);
@@ -633,7 +633,7 @@ impl Run<'_> {
             dirs.push((local.clone(), st.mtime));
             let entries = self.with_route(|r| r.fs.walk(&remote))?;
             for (rel, e) in entries {
-                let lp = local.join(&rel);
+                let lp = local.join(local_rel(&rel));
                 if e.is_dir {
                     std::fs::create_dir_all(&lp)?;
                     dirs.push((lp, e.mtime));
@@ -670,7 +670,7 @@ impl Run<'_> {
                     }
                     ConflictPolicy::KeepBoth | ConflictPolicy::SkipIdentical => {
                         let dir = lp.parent().map(Path::to_path_buf).unwrap_or_default();
-                        target = dir.join(copy_name(&basename(&rp), &|n| dir.join(n).exists()));
+                        target = dir.join(copy_name(&local_name(&basename(&rp)), &|n| dir.join(n).exists()));
                     }
                     ConflictPolicy::Replace => {}
                 }
@@ -721,7 +721,17 @@ pub fn set_mtime(p: &Path, secs: i64) {
         return;
     }
     let t = std::time::UNIX_EPOCH + Duration::from_secs(secs as u64);
-    if let Ok(f) = std::fs::File::open(p) {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    // Windows needs the right to change attributes, and a flag to open a folder.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        o.access_mode(FILE_WRITE_ATTRIBUTES).custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    if let Ok(f) = o.open(p) {
         let _ = f.set_times(std::fs::FileTimes::new().set_modified(t).set_accessed(t));
     }
 }

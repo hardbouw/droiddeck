@@ -64,7 +64,7 @@ impl LinkManager {
             desktop_name,
             db,
             adb,
-            discovery: Mutex::new(Discovery::start()),
+            discovery: Mutex::new(Discovery::idle()),
             slots: Mutex::new(HashMap::new()),
             on_event,
             adb_devices,
@@ -210,6 +210,12 @@ impl LinkManager {
             Ok(p) => p,
             Err(_) => return,
         };
+        if !pairings.is_empty() {
+            let mut d = self.discovery.lock().unwrap();
+            if d.is_idle() {
+                *d = Discovery::start();
+            }
+        }
         let adb_devices = (self.adb_devices)();
         self.refresh_serial_map(&adb_devices);
         // Drop slots for removed pairings.

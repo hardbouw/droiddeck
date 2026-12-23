@@ -42,3 +42,9 @@ docs/spikes/**/*.xcodeproj/
 
 # Published builds (releases/)
 !releases/android/*.apk
+
+# Windows app: build output, and the core, adb and scrcpy-server that windows/build.sh puts in it
+windows/build/
+windows/App/Tools/
+windows/**/bin/
+windows/**/obj/

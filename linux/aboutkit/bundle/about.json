@@ -38,12 +38,12 @@
     "date": "December 2026",
     "credit": "Hardus Bouwer",
     "items": [
-     "The phone's files in Finder or Nautilus, with safe, resumable copying both ways",
+     "The phone's files in Finder, File Explorer or Nautilus, with safe, resumable copying both ways",
      "Clipboard sync, photos, contacts, the app manager and a speed test for cables and Wi-Fi",
-     "Screen mirroring (view only) and the phone as a webcam",
+     "Screen mirroring (view only), and the phone as a webcam (not on Windows)",
      "USB or Wi-Fi, switched automatically, over your own network with no accounts or cloud",
      "An optional on-phone agent that works through the Claude API",
-     "English and Afrikaans, on Android, Mac and Fedora"
+     "English and Afrikaans, on Android, Mac, Windows and Fedora"
     ]
    }
   ],
@@ -135,7 +135,7 @@
      ]
     },
     {
-     "intro": "The Mac and Linux versions share a core written in Rust, built with these open-source crates (MIT, Apache 2.0, ISC and MPL 2.0; SQLite is in the public domain):",
+     "intro": "The Mac, Windows and Linux versions share a core written in Rust, built with these open-source crates (MIT, Apache 2.0, ISC and MPL 2.0; SQLite is in the public domain):",
      "libraries": [
       {
        "name": "rustls and ring (TLS)",
@@ -188,9 +188,19 @@
        "version": "0.8.9"
       },
       {
-       "name": "UniFFI (Mac bindings)",
+       "name": "UniFFI (Mac and Windows bindings)",
        "by": "Mozilla",
        "version": "0.29.5"
+      },
+      {
+       "name": "uniffi-bindgen-cs (Windows bindings)",
+       "by": "NordSecurity",
+       "version": "0.10.0"
+      },
+      {
+       "name": "if-addrs (Windows)",
+       "by": "MaidSafe and messense",
+       "version": "0.13.4"
       }
      ],
      "links": [
@@ -213,6 +223,23 @@
        "label": "Mozilla Public License 2.0",
        "title": "Mozilla Public License 2.0",
        "text": "licences/MPL-2.0.txt"
+      }
+     ]
+    },
+    {
+     "intro": "The Windows version includes Microsoft's .NET and WPF, under the MIT License:",
+     "libraries": [
+      {
+       "name": ".NET runtime and Windows Presentation Foundation",
+       "by": "Microsoft and the .NET Foundation",
+       "version": "10.0"
+      }
+     ],
+     "links": [
+      {
+       "label": "MIT License",
+       "title": "MIT License",
+       "text": "licences/MIT.txt"
       }
      ]
     },
@@ -264,7 +291,7 @@
      ]
     },
     {
-     "intro": "On Mac and Linux, DroidDeck includes Google's adb (Android SDK Platform-Tools) and scrcpy-server by Genymobile and Romain Vimont, under the Apache License 2.0. MTP uses libmtp (LGPL 2.1) when it's installed:",
+     "intro": "On Mac, Windows and Linux, DroidDeck includes Google's adb (Android SDK Platform-Tools) and scrcpy-server by Genymobile and Romain Vimont, under the Apache License 2.0. On Mac and Linux, MTP uses libmtp (LGPL 2.1) when it's installed:",
      "libraries": [
       {
        "name": "Android SDK Platform-Tools (adb)",
@@ -303,7 +330,7 @@
    "slug": "diskscout",
    "name": "Disk Scout",
    "line": "Find what fills your storage",
-   "platforms": "Android, Mac, Linux",
+   "platforms": "Android, Mac, Windows, Linux",
    "about": "Shows which folders, files and apps use your storage, finds large files and duplicates so you can clean up, and copies and moves files in a dual-pane file manager. Everything stays on your device.",
    "paid": false,
    "order": 10,
@@ -329,8 +356,8 @@
    "slug": "droiddeck",
    "name": "DroidDeck",
    "line": "Phone ↔ computer link",
-   "platforms": "Android, Mac, Linux",
-   "about": "Links your Android phone to your computer: browse the phone's files in Finder or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
+   "platforms": "Android, Mac, Windows, Linux",
+   "about": "Links your Android phone to your computer: browse the phone's files in Finder, File Explorer or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
    "paid": false,
    "order": 20,
    "url": "https://github.com/hardbouw/droiddeck",
@@ -394,7 +421,7 @@
    "slug": "photomark",
    "name": "PhotoMark",
    "line": "Edit and annotate photos",
-   "platforms": "Mac, Linux, Android",
+   "platforms": "Mac, Windows, Linux, Android",
    "about": "Paste, drop or open a photo or screenshot, then crop, rotate and resize it, draw and add notes, remove the background, blur or hide private details, and export or copy the result. Laid out like Paint.",
    "paid": false,
    "order": 40,
@@ -433,7 +460,7 @@
    "slug": "watchdesk",
    "name": "WatchDesk",
    "line": "TV & movie tracker",
-   "platforms": "Mac, Android",
+   "platforms": "Mac, Windows, Android",
    "about": "Keeps track of the series and movies you watch: your library, watch history, episode progress, reminders and lists, with artwork and details from TVmaze, TMDB and others, kept in your own database.",
    "paid": false,
    "order": 80,
@@ -484,9 +511,9 @@
   {
    "slug": "youtubedeck",
    "name": "YoutubeDeck",
-   "line": "YouTube with offline videos",
+   "line": "YouTube in its own app",
    "platforms": "Mac, Windows, Android",
-   "about": "YouTube in an app of its own, with downloads and an offline library for trips: it remembers where you stopped, and shows subtitles and chapters.",
+   "about": "YouTube in an app of its own: it remembers where you stopped, and shows subtitles and chapters.",
    "paid": false,
    "order": 120,
    "url": "",
@@ -498,8 +525,8 @@
    "slug": "keyboardcleaner",
    "name": "Keyboard Cleaner",
    "line": "Lock the keyboard to clean it",
-   "platforms": "Mac",
-   "about": "Locks the keyboard, and the trackpad and mouse if you like, behind a black screen while you clean your Mac. Unlock by holding ⌘Q for 2 seconds, or let the timer do it. Nothing you type is stored, and it has no network code.",
+   "platforms": "Mac, Windows",
+   "about": "Locks the keyboard, and the trackpad and mouse if you like, behind a black screen while you clean your computer. Unlock by holding ⌘Q (Ctrl+Q on Windows) for 2 seconds, or let the timer do it. Nothing you type is stored, and it has no network code.",
    "paid": false,
    "order": 130,
    "url": "https://github.com/hardbouw/keyboard-cleaner",

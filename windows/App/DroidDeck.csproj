@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>DroidDeckApp</RootNamespace>
+    <AssemblyName>DroidDeck</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>DroidDeck</Product>
+    <ApplicationIcon>DroidDeck.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <!-- WPF's ThemeMode (Windows 11 look, light and dark) is marked experimental. -->
+    <NoWarn>$(NoWarn);WPF0001;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="DroidDeck.ico" />
+    <!-- The core, adb and scrcpy-server (windows/build.sh puts them here); Tools.cs unpacks them. -->
+    <EmbeddedResource Include="Tools\*" LogicalName="Tools/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="AboutKit\AboutKit.props" />
+</Project>

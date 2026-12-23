@@ -1,8 +1,8 @@
 {
   "name": "DroidDeck",
   "line": "Phone ↔ computer link",
-  "platforms": "Android, Mac, Linux",
-  "about": "Links your Android phone to your computer: browse the phone's files in Finder or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
+  "platforms": "Android, Mac, Windows, Linux",
+  "about": "Links your Android phone to your computer: browse the phone's files in Finder, File Explorer or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
   "paid": false,
   "order": 20,
   "url": "https://github.com/hardbouw/droiddeck"

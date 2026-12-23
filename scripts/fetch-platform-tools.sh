@@ -4,19 +4,25 @@
 #
 # Usage: scripts/fetch-platform-tools.sh [--force]
 # PLATFORM_TOOLS_DEST=<dir> puts them elsewhere (scripts/build-rpm.sh keeps the Linux copy apart
-# from a Mac checkout's own vendor/platform-tools).
+# from a Mac checkout's own vendor/platform-tools). PLATFORM_TOOLS_OS=win fetches the Windows
+# ones (windows/build.sh).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="${PLATFORM_TOOLS_DEST:-$ROOT/vendor/platform-tools}"
 
-case "$(uname -s)" in
+case "${PLATFORM_TOOLS_OS:-$(uname -s)}" in
   Darwin) OS=darwin ;;
   Linux)  OS=linux ;;
+  win)    OS=win ;;
   *) echo "Unsupported OS: $(uname -s)" >&2; exit 1 ;;
 esac
 
 VERSION=37.0.1
+if [[ "$OS" == win && -f "$DEST/adb.exe" && "${1:-}" != "--force" ]] && grep -q "Pkg.Revision=${VERSION}" "$DEST/source.properties" 2>/dev/null; then
+  echo "platform-tools for Windows already present"
+  exit 0
+fi
 if [[ -x "$DEST/adb" && "${1:-}" != "--force" ]] && grep -q "Pkg.Revision=${VERSION}" "$DEST/source.properties" 2>/dev/null; then
   echo "platform-tools already present: $("$DEST/adb" version | head -1)"
   echo "(use --force to re-download)"
@@ -24,7 +30,7 @@ if [[ -x "$DEST/adb" && "${1:-}" != "--force" ]] && grep -q "Pkg.Revision=${VERS
 fi
 
 # B1: a pinned release with its SHA-256, not "latest". To update: change VERSION,
-# download both zips, put their `shasum -a 256` here.
+# download the zips, put their `shasum -a 256` here.
 case "$OS" in
   darwin) SHA256=ee39ad5967e95c2a07f04dbcbde96b1a0c916ba376096db5d2f498b7727a5d1d ;;
   linux)  SHA256=d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1 ;;
@@ -48,5 +54,6 @@ mv "$TMP/platform-tools" "$DEST"
 if [[ "$OS" == darwin ]]; then
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 fi
+[[ "$OS" == win ]] && { echo "Installed platform-tools $VERSION for Windows"; exit 0; }
 echo "Installed: $("$DEST/adb" version | head -1)"
 echo "Licence: $DEST/NOTICE.txt (Android SDK Platform-Tools terms; see NOTICE.txt)"

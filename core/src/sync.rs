@@ -159,7 +159,7 @@ pub fn plan_actions(dir: SyncDirection, local: &Snapshot, remote: &Snapshot, las
 }
 
 fn skip_name(name: &str) -> bool {
-    name == ".DS_Store" || name.starts_with("._") || name.ends_with(".droiddeck-part") || name == ".thumbnails" || name.starts_with(".pending-") || name.starts_with(".trashed-") || name == ".droiddeck-trash"
+    crate::transfers::is_junk(name) || name.ends_with(".droiddeck-part") || name == ".thumbnails" || name.starts_with(".pending-") || name.starts_with(".trashed-") || name == ".droiddeck-trash"
 }
 
 pub fn scan_local(root: &Path) -> Result<Snapshot> {
@@ -195,6 +195,12 @@ pub fn scan_remote(fs: &dyn PhoneFs, root: &str) -> Result<Snapshot> {
     }
     for (rel, e) in fs.walk(root)? {
         if e.is_dir || rel.split('/').any(skip_name) {
+            continue;
+        }
+        // A name this computer can't store would come back under another name and
+        // look like a new file on the next run, so such files stay on the phone.
+        if rel.split('/').any(|s| crate::files::local_name(s) != s) {
+            log::warn!("sync: {rel} has a name this computer can't store; skipped");
             continue;
         }
         snap.insert(rel, FileState::new(e.size, e.mtime));

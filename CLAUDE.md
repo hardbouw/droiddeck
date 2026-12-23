@@ -1,6 +1,6 @@
 # DroidDeck agent instructions
 
-DroidDeck is Hardus's personal Android ↔ Mac/Fedora app (README.md, docs/PLAN.md, docs/BUILD.md).
+DroidDeck is Hardus's personal Android ↔ Mac/Windows/Fedora app (README.md, docs/PLAN.md, docs/BUILD.md).
 These rules apply to every coding agent (Claude, Codex or any other); AGENTS.md points here.
 
 ## Fedora RPM after every change (Hardus, 2026-11-18)
@@ -49,7 +49,7 @@ main menu › About DroidDeck, and Settings › About.
   python3 -I ../AboutKit/tools/aboutkit.py sync
   ```
 
-  It rewrites `mac/DroidDeck/About/`, `mac/AboutBundle/` and `linux/aboutkit/` (commit them;
+  It rewrites `mac/DroidDeck/About/`, `mac/AboutBundle/`, `linux/aboutkit/` and `windows/App/AboutKit/` (commit them;
   never edit them by hand). A change to `linux/aboutkit/` reaches the Fedora app, so the RPM rule
   above applies.
 
@@ -57,7 +57,9 @@ main menu › About DroidDeck, and Settings › About.
 
 - One branch, `main`. No GitHub Actions; everything builds locally.
 - `releases/mac` (zipped .app) and `releases/android` (APK) hold the newest builds, published on
-  request; `releases/windows` is on hold until Hardus starts a Windows app. There is no update
+  request. `releases/windows` holds the .exe that `windows/build.sh` makes (WPF, C#, in `windows/App`;
+  no webcam there). Its `Generated/` files come from the core and from
+  `scripts/gen-windows-strings.py` (the Mac's texts): never edit them by hand. There is no update
   server or in-app updater (docs/PLAN.md).
 - Don't commit keys, keystores or `local.properties`; `vendor/` downloads stay git-ignored.
 

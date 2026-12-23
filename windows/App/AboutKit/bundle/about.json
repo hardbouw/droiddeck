@@ -1,0 +1,545 @@
+{
+ "_comment": "Made by AboutKit/tools/aboutkit.py; don't edit, run sync again instead.",
+ "shared": {
+  "name": "Hardus Bouwer",
+  "firstName": "Hardus",
+  "website": "https://hbit.co.za",
+  "email": "apps@hbit.co.za",
+  "whatsapp": "",
+  "payshapId": "0723755590@fnb",
+  "sponsorUrl": "",
+  "customAppUrl": "",
+  "openSourceUrl": "",
+  "text": {
+   "welcome": "Hi, I'm Hardus. I make these apps for free and hope they make your day a little easier. I'd love to hear what you think, and where else I can help.",
+   "welcomeBusiness": "I build and support this app for your business. I'd love to hear what you think, and where else I can help.",
+   "madeWithAi": "I build my apps with Claude, Anthropic's AI, as my coding partner. Nothing is churned out automatically: I decide what each app does, and I review and test every change before it's released. There's always a real person behind these apps.",
+   "openSource": "My free apps will be open source, so anyone can see exactly what they do and check that they're safe.",
+   "openSourceBusiness": "",
+   "bugLine": "Tell me and I'll fix it as soon as I can.",
+   "licenceFootnote": "The other apps' names and icons belong to their owners.",
+   "sponsorsEmpty": "Your business could be here: your logo and one line, seen by everyone who uses these apps.",
+   "contactLine": "Questions, ideas or a bug? Send a message: no sign-up, it goes straight to me.",
+   "paidIntro": "Paid apps, set up and supported for your company. Tap one to read more.",
+   "donateIntro": "Thank you! Pay any amount with PayShap from your banking app."
+  },
+  "sponsors": []
+ },
+ "page": {
+  "name": "DroidDeck",
+  "glyph": "⇄",
+  "supportLine": "If DroidDeck saved you some time, a small gift keeps these apps free.",
+  "business": false,
+  "priceLabel": "free",
+  "copyrightYear": "2026",
+  "changelog": [
+   {
+    "version": "0.1.0",
+    "date": "December 2026",
+    "credit": "Hardus Bouwer",
+    "items": [
+     "The phone's files in Finder, File Explorer or Nautilus, with safe, resumable copying both ways",
+     "Clipboard sync, photos, contacts, the app manager and a speed test for cables and Wi-Fi",
+     "Screen mirroring (view only), and the phone as a webcam (not on Windows)",
+     "USB or Wi-Fi, switched automatically, over your own network with no accounts or cloud",
+     "An optional on-phone agent that works through the Claude API",
+     "English and Afrikaans, on Android, Mac, Windows and Fedora"
+    ]
+   }
+  ],
+  "licences": {
+   "summary": "Open-source software in DroidDeck",
+   "groups": [
+    {
+     "intro": "On Android it's built on these open-source libraries, under the Apache License 2.0:",
+     "libraries": [
+      {
+       "name": "Jetpack Compose UI and Foundation",
+       "by": "Google (AndroidX)",
+       "version": "1.12.1"
+      },
+      {
+       "name": "Compose Material 3",
+       "by": "Google (AndroidX)",
+       "version": "1.4.0"
+      },
+      {
+       "name": "AndroidX Core",
+       "by": "Google (AndroidX)",
+       "version": "1.16.0"
+      },
+      {
+       "name": "AndroidX Activity",
+       "by": "Google (AndroidX)",
+       "version": "1.9.3"
+      },
+      {
+       "name": "AndroidX Lifecycle",
+       "by": "Google (AndroidX)",
+       "version": "2.9.4"
+      },
+      {
+       "name": "CameraX",
+       "by": "Google (AndroidX)",
+       "version": "1.4.1"
+      },
+      {
+       "name": "Kotlin standard library and coroutines",
+       "by": "JetBrains",
+       "version": "2.4.21"
+      },
+      {
+       "name": "Anthropic Java SDK (with OkHttp and Jackson)",
+       "by": "Anthropic",
+       "version": "3.17.0"
+      }
+     ],
+     "links": [
+      {
+       "label": "Read the Apache License 2.0",
+       "title": "Apache License 2.0",
+       "text": "licences/apache-2.0.txt"
+      }
+     ]
+    },
+    {
+     "intro": "The phone app also uses Protocol Buffers (BSD 3-Clause licence) and Google's ML Kit barcode scanning for the pairing QR code (ML Kit Terms):",
+     "libraries": [
+      {
+       "name": "Protocol Buffers (javalite)",
+       "by": "Google",
+       "version": "3.25.5"
+      },
+      {
+       "name": "ML Kit barcode scanning",
+       "by": "Google",
+       "version": "17.3.0"
+      }
+     ],
+     "links": [
+      {
+       "label": "Protocol Buffers licence",
+       "title": "Protocol Buffers (BSD 3-Clause)",
+       "text": "licences/PROTOBUF-BSD-3-CLAUSE.txt"
+      },
+      {
+       "label": "ML Kit Terms",
+       "url": "https://developers.google.com/ml-kit/terms",
+       "title": "ML Kit Terms"
+      },
+      {
+       "label": "Android SDK License",
+       "url": "https://developer.android.com/studio/terms",
+       "title": "Android SDK License"
+      }
+     ]
+    },
+    {
+     "intro": "The Mac, Windows and Linux versions share a core written in Rust, built with these open-source crates (MIT, Apache 2.0, ISC and MPL 2.0; SQLite is in the public domain):",
+     "libraries": [
+      {
+       "name": "rustls and ring (TLS)",
+       "by": "the rustls and ring developers",
+       "version": "0.23.46"
+      },
+      {
+       "name": "rusqlite, with SQLite",
+       "by": "the rusqlite developers",
+       "version": "0.32.1"
+      },
+      {
+       "name": "prost (Protocol Buffers)",
+       "by": "the Tokio project",
+       "version": "0.13.5"
+      },
+      {
+       "name": "image",
+       "by": "the image-rs developers",
+       "version": "0.25.10"
+      },
+      {
+       "name": "mdns-sd",
+       "by": "keepsimple1",
+       "version": "0.13.11"
+      },
+      {
+       "name": "tiny_http",
+       "by": "the tiny-http developers",
+       "version": "0.12.0"
+      },
+      {
+       "name": "qrcode",
+       "by": "kennytm",
+       "version": "0.14.1"
+      },
+      {
+       "name": "rcgen",
+       "by": "the rustls developers",
+       "version": "0.13.2"
+      },
+      {
+       "name": "serde and serde_json",
+       "by": "David Tolnay and others",
+       "version": "1.0"
+      },
+      {
+       "name": "libloading",
+       "by": "Simonas Kazlauskas",
+       "version": "0.8.9"
+      },
+      {
+       "name": "UniFFI (Mac and Windows bindings)",
+       "by": "Mozilla",
+       "version": "0.29.5"
+      },
+      {
+       "name": "uniffi-bindgen-cs (Windows bindings)",
+       "by": "NordSecurity",
+       "version": "0.10.0"
+      },
+      {
+       "name": "if-addrs (Windows)",
+       "by": "MaidSafe and messense",
+       "version": "0.13.4"
+      }
+     ],
+     "links": [
+      {
+       "label": "Read the Apache License 2.0",
+       "title": "Apache License 2.0",
+       "text": "licences/apache-2.0.txt"
+      },
+      {
+       "label": "MIT License",
+       "title": "MIT License",
+       "text": "licences/MIT.txt"
+      },
+      {
+       "label": "ISC License",
+       "title": "ISC License",
+       "text": "licences/ISC.txt"
+      },
+      {
+       "label": "Mozilla Public License 2.0",
+       "title": "Mozilla Public License 2.0",
+       "text": "licences/MPL-2.0.txt"
+      }
+     ]
+    },
+    {
+     "intro": "The Windows version includes Microsoft's .NET and WPF, under the MIT License:",
+     "libraries": [
+      {
+       "name": ".NET runtime and Windows Presentation Foundation",
+       "by": "Microsoft and the .NET Foundation",
+       "version": "10.0"
+      }
+     ],
+     "links": [
+      {
+       "label": "MIT License",
+       "title": "MIT License",
+       "text": "licences/MIT.txt"
+      }
+     ]
+    },
+    {
+     "intro": "The Linux version uses gtk-rs and GStreamer's Rust bindings (MIT, Apache 2.0) over the system's GTK 4, libadwaita and GStreamer (LGPL), and fuser for the phone's folder:",
+     "libraries": [
+      {
+       "name": "gtk4-rs",
+       "by": "the gtk-rs developers",
+       "version": "0.9.7"
+      },
+      {
+       "name": "libadwaita-rs",
+       "by": "the gtk-rs developers",
+       "version": "0.7.2"
+      },
+      {
+       "name": "glib and gio",
+       "by": "the gtk-rs developers",
+       "version": "0.20.12"
+      },
+      {
+       "name": "gstreamer-rs",
+       "by": "the GStreamer developers",
+       "version": "0.23.7"
+      },
+      {
+       "name": "fuser",
+       "by": "the fuser developers",
+       "version": "0.15.1"
+      },
+      {
+       "name": "async-channel",
+       "by": "Stjepan Glavina",
+       "version": "2.5.0"
+      }
+     ],
+     "links": [
+      {
+       "label": "MIT License",
+       "title": "MIT License",
+       "text": "licences/MIT.txt"
+      },
+      {
+       "label": "GNU LGPL 2.1 (GTK, libadwaita, GStreamer, libmtp)",
+       "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html",
+       "title": "GNU LGPL 2.1 (GTK, libadwaita, GStreamer, libmtp)"
+      }
+     ]
+    },
+    {
+     "intro": "On Mac, Windows and Linux, DroidDeck includes Google's adb (Android SDK Platform-Tools) and scrcpy-server by Genymobile and Romain Vimont, under the Apache License 2.0. On Mac and Linux, MTP uses libmtp (LGPL 2.1) when it's installed:",
+     "libraries": [
+      {
+       "name": "Android SDK Platform-Tools (adb)",
+       "by": "Google",
+       "version": "37.0.1"
+      },
+      {
+       "name": "scrcpy-server",
+       "by": "Genymobile",
+       "version": "5.0.1"
+      },
+      {
+       "name": "libmtp (not included, loaded if installed)",
+       "by": "the libmtp developers",
+       "version": ""
+      }
+     ],
+     "links": [
+      {
+       "label": "Read the Apache License 2.0",
+       "title": "Apache License 2.0",
+       "text": "licences/apache-2.0.txt"
+      },
+      {
+       "label": "Android SDK Platform-Tools terms",
+       "url": "https://developer.android.com/studio/releases/platform-tools",
+       "title": "Android SDK Platform-Tools terms"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "apps": [
+  {
+   "slug": "diskscout",
+   "name": "Disk Scout",
+   "line": "Find what fills your storage",
+   "platforms": "Android, Mac, Windows, Linux",
+   "about": "Shows which folders, files and apps use your storage, finds large files and duplicates so you can clean up, and copies and moves files in a dual-pane file manager. Everything stays on your device.",
+   "paid": false,
+   "order": 10,
+   "url": "https://github.com/hardbouw/diskscout",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/diskscout.png"
+  },
+  {
+   "slug": "servicedeck",
+   "name": "ServiceDeck",
+   "line": "Field service and billing",
+   "platforms": "Web",
+   "about": "For installation companies: jobs and field work, serialized equipment and stock, and job billing in one place. Built for wireless internet installers.",
+   "paid": true,
+   "order": 10,
+   "url": "",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/servicedeck.png"
+  },
+  {
+   "slug": "droiddeck",
+   "name": "DroidDeck",
+   "line": "Phone ↔ computer link",
+   "platforms": "Android, Mac, Windows, Linux",
+   "about": "Links your Android phone to your computer: browse the phone's files in Finder, File Explorer or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
+   "paid": false,
+   "order": 20,
+   "url": "https://github.com/hardbouw/droiddeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/droiddeck.png"
+  },
+  {
+   "slug": "toolify",
+   "name": "Toolify",
+   "line": "Construction tool management",
+   "platforms": "Web",
+   "about": "Tracks tools, consumables and rentals for construction and scaffolding: what is in the yard, on each site and out on hire, with deliveries, returns, transfers and purchases, and who did what.",
+   "paid": true,
+   "order": 20,
+   "url": "",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/toolify.png"
+  },
+  {
+   "slug": "maildeck",
+   "name": "MailDeck",
+   "line": "Mail server and apps",
+   "platforms": "Mac, Linux, Android",
+   "about": "Your own mail server with smart sorting and spam filtering, and fast mail apps for your computer and phone.",
+   "paid": true,
+   "order": 30,
+   "url": "",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/maildeck.png"
+  },
+  {
+   "slug": "photomeasure",
+   "name": "Photo Measure",
+   "line": "Measurements on photos",
+   "platforms": "Android, Web",
+   "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it to your gallery or share it on WhatsApp. Everything stays on your phone.",
+   "paid": false,
+   "order": 30,
+   "url": "https://github.com/hardbouw/photo-measure",
+   "glyph": "📏",
+   "color": "#6FA8FF",
+   "icon": ""
+  },
+  {
+   "slug": "imageprinter",
+   "name": "ImagePrinter",
+   "line": "Many photos on one page",
+   "platforms": "Web",
+   "about": "Prints many images or PDF pages on one sheet: pick a layout, arrange and straighten the pictures, whiten scanned paper, then print or save as PDF. It runs in your browser with nothing to install, and your files stay on your computer.",
+   "paid": false,
+   "order": 35,
+   "url": "https://github.com/hardbouw/ImagePrinter",
+   "glyph": "🖨",
+   "color": "#2563EB",
+   "icon": ""
+  },
+  {
+   "slug": "photomark",
+   "name": "PhotoMark",
+   "line": "Edit and annotate photos",
+   "platforms": "Mac, Windows, Linux, Android",
+   "about": "Paste, drop or open a photo or screenshot, then crop, rotate and resize it, draw and add notes, remove the background, blur or hide private details, and export or copy the result. Laid out like Paint.",
+   "paid": false,
+   "order": 40,
+   "url": "https://github.com/hardbouw/photomark",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/photomark.png"
+  },
+  {
+   "slug": "readerdeck",
+   "name": "ReaderDeck",
+   "line": "Fast PDF reader",
+   "platforms": "Android, Mac, Linux, Windows",
+   "about": "A small, fast PDF reader built on PDFium, the engine used in Chrome: fill in forms, sign, mark up and print, with no accounts or cloud. A native app on every platform.",
+   "paid": false,
+   "order": 50,
+   "url": "https://github.com/hardbouw/readerdeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/readerdeck.png"
+  },
+  {
+   "slug": "sonoffdashboard",
+   "name": "Sonoff Dashboard",
+   "line": "Smart switch energy monitor",
+   "platforms": "Mac (in the browser)",
+   "about": "One local dashboard for your Sonoff smart switches: live power, current and voltage, peaks and surges, daily kWh, and on/off. Finds them on your network by itself, with stock eWeLink firmware or Tasmota.",
+   "paid": false,
+   "order": 60,
+   "url": "https://github.com/hardbouw/sonoff-dashboard",
+   "glyph": "⚡",
+   "color": "#FFA94D",
+   "icon": ""
+  },
+  {
+   "slug": "watchdesk",
+   "name": "WatchDesk",
+   "line": "TV & movie tracker",
+   "platforms": "Mac, Windows, Android",
+   "about": "Keeps track of the series and movies you watch: your library, watch history, episode progress, reminders and lists, with artwork and details from TVmaze, TMDB and others, kept in your own database.",
+   "paid": false,
+   "order": 80,
+   "url": "",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/watchdesk.png"
+  },
+  {
+   "slug": "scandeck",
+   "name": "ScanDeck",
+   "line": "Document and receipt scanner",
+   "platforms": "Android",
+   "about": "Scans pages and receipts with the camera: finds the edges, flattens and crops the page, and cleans faded receipts to crisp black on white. Saves a PDF and pictures on your phone and shares them. No internet permission, no ads.",
+   "paid": false,
+   "order": 90,
+   "url": "https://github.com/hardbouw/scandeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/scandeck.png"
+  },
+  {
+   "slug": "codedeck",
+   "name": "CodeDeck",
+   "line": "QR and barcode scanner",
+   "platforms": "Android",
+   "about": "Scans QR codes and barcodes with the camera or from a picture, shows exactly what a code holds before anything opens, keeps a history, scans in batches to a CSV file, and makes new codes. No internet permission, no ads.",
+   "paid": false,
+   "order": 100,
+   "url": "https://github.com/hardbouw/codedeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/codedeck.png"
+  },
+  {
+   "slug": "speeddeck",
+   "name": "SpeedDeck",
+   "line": "GPS speedometer",
+   "platforms": "Android",
+   "about": "A big, clear GPS speedometer for the car: a dash layout and a windscreen HUD mode, an over-speed warning, and trip recording with distance, top speed and a route file you can open on a map. No internet permission, no ads.",
+   "paid": false,
+   "order": 110,
+   "url": "https://github.com/hardbouw/speeddeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/speeddeck.png"
+  },
+  {
+   "slug": "youtubedeck",
+   "name": "YoutubeDeck",
+   "line": "YouTube in its own app",
+   "platforms": "Mac, Windows, Android",
+   "about": "YouTube in an app of its own: it remembers where you stopped, and shows subtitles and chapters.",
+   "paid": false,
+   "order": 120,
+   "url": "",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/youtubedeck.png"
+  },
+  {
+   "slug": "keyboardcleaner",
+   "name": "Keyboard Cleaner",
+   "line": "Lock the keyboard to clean it",
+   "platforms": "Mac, Windows",
+   "about": "Locks the keyboard, and the trackpad and mouse if you like, behind a black screen while you clean your computer. Unlock by holding ⌘Q (Ctrl+Q on Windows) for 2 seconds, or let the timer do it. Nothing you type is stored, and it has no network code.",
+   "paid": false,
+   "order": 130,
+   "url": "https://github.com/hardbouw/keyboard-cleaner",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/keyboardcleaner.png"
+  }
+ ],
+ "images": {
+  "payshap_logo": "images/payshap_logo.png",
+  "section_changelog": "images/section_changelog.png",
+  "section_free": "images/section_free.png",
+  "section_licences": "images/section_licences.png",
+  "section_paid": "images/section_paid.png"
+ }
+}

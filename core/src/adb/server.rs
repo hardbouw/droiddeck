@@ -88,6 +88,7 @@ impl AdbServer {
         c.env("ANDROID_ADB_SERVER_PORT", self.port.to_string());
         c.arg("-P").arg(self.port.to_string());
         c.stdin(Stdio::null());
+        hide_console(&mut c);
         // Debug aid: DROIDDECK_ADB_TRACE=1 or a file named `adb-trace` in the
         // data dir turns on adb's own tracing (written to $TMPDIR/adb.<uid>.log).
         let trace_file = crate::db::default_data_dir().join("adb-trace");
@@ -212,6 +213,18 @@ impl Spawned {
             let _ = c.wait();
         });
     }
+}
+
+/// Windows opens a console window for every command-line program a window app runs.
+pub fn hide_console(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = c;
 }
 
 /// `Command::output` with a deadline: the child is killed when it runs too long.

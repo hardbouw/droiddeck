@@ -753,14 +753,51 @@ pub fn mount(url: &str, volume_name: &str) -> Result<String> {
         }
         Ok(dav)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        // A network drive through Windows' own WebDAV client, on the last free letter.
+        let letter = ('D'..='Z')
+            .rev()
+            .find(|l| !std::path::Path::new(&format!("{l}:\\")).exists())
+            .ok_or_else(|| CoreError::Io { msg: "no free drive letter".into() })?;
+        let drive = format!("{letter}:");
+        let out = windows_tool("net.exe", &["use", &drive, url, "/persistent:no"])?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().replace("\r\n", " ");
+            return Err(CoreError::Io { msg: format!("net use failed: {err}") });
+        }
+        // Explorer's name for the drive (otherwise "DavWWWRoot").
+        if let Some(key) = drive_label_key(url) {
+            let _ = windows_tool("reg.exe", &["add", &key, "/v", "_LabelFromReg", "/d", volume_name, "/f"]);
+        }
+        Ok(format!("{drive}\\"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = (url, volume_name);
         Err(CoreError::unsupported("mounting"))
     }
 }
 
-pub fn unmount(mount_point: &str) -> Result<()> {
+/// Runs a Windows command-line tool without a console window.
+#[cfg(windows)]
+fn windows_tool(exe: &str, args: &[&str]) -> std::io::Result<std::process::Output> {
+    let dir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let mut c = std::process::Command::new(std::path::Path::new(&dir).join("System32").join(exe));
+    crate::adb::server::hide_console(&mut c);
+    c.args(args).stdin(std::process::Stdio::null()).output()
+}
+
+/// Where Explorer keeps its own name for a WebDAV drive.
+#[cfg(windows)]
+fn drive_label_key(url: &str) -> Option<String> {
+    let (host, port) = url.strip_prefix("http://")?.trim_end_matches('/').split_once(':')?;
+    Some(format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\##{host}@{port}#DavWWWRoot"))
+}
+
+/// Remove the drive (Windows) or the volume. `url` is the server's address.
+pub fn unmount(mount_point: &str, url: &str) -> Result<()> {
+    let _ = url;
     #[cfg(target_os = "macos")]
     {
         let out = std::process::Command::new("/sbin/umount").arg(mount_point).output()?;
@@ -774,7 +811,15 @@ pub fn unmount(mount_point: &str) -> Result<()> {
         let _ = std::process::Command::new("gio").args(["mount", "-u", mount_point]).output()?;
         Ok(())
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        windows_tool("net.exe", &["use", mount_point.trim_end_matches('\\'), "/delete", "/y"])?;
+        if let Some(key) = drive_label_key(url) {
+            let _ = windows_tool("reg.exe", &["delete", &key, "/f"]);
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = mount_point;
         Ok(())

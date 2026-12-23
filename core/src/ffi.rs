@@ -299,6 +299,9 @@ pub struct DroidDeck {
 }
 
 fn host_name() -> String {
+    if cfg!(windows) {
+        return std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "Desktop".into());
+    }
     std::process::Command::new("hostname")
         .output()
         .ok()
@@ -831,6 +834,7 @@ impl Inner {
         let id = self.transfers.pull_with(fs, Some(self.resolver(serial)), &f.path, &dir.to_string_lossy(), crate::transfers::ConflictPolicy::KeepBoth);
         // The outbox file has a time prefix ("1733300000000-name"); name the copy as the phone did.
         let wanted = if f.name.is_empty() { basename(&f.path) } else { f.name.replace('/', "_") };
+        let wanted = crate::files::local_name(&wanted);
         let info = self.transfers.wait(id, Duration::from_secs(24 * 3600)).ok_or_else(|| CoreError::device("transfer vanished"))?;
         if info.state != TransferState::Done {
             return Err(CoreError::device(if info.error.is_empty() { format!("{:?}", info.state) } else { info.error }));
@@ -1140,7 +1144,7 @@ impl DroidDeck {
         }
         for (_, m) in inner.mounts.lock().unwrap().drain() {
             if m.server.is_some() {
-                let _ = webdav::unmount(&m.mount_point);
+                let _ = webdav::unmount(&m.mount_point, &m.url());
             }
             m.stop();
         }
@@ -1266,7 +1270,7 @@ impl DroidDeck {
         let key = format!("{serial}|{remote_path}");
         let dir = self.inner.data_dir.join("open").join(hex::encode(sha2_short(&key)));
         std::fs::create_dir_all(&dir)?;
-        let local = dir.join(basename(&remote_path));
+        let local = dir.join(crate::files::local_name(&basename(&remote_path)));
         let id = self.inner.transfers.pull_with(fs, Some(self.inner.resolver(&serial)), &remote_path, &dir.to_string_lossy(), ConflictPolicy::Replace);
         Ok(OpenCopy { transfer_id: id, local_path: local.to_string_lossy().into_owned() })
     }
@@ -1301,7 +1305,7 @@ impl DroidDeck {
 
     /// The names among `remote_paths` that already exist in local folder `local_dir` (FT1).
     pub fn pull_conflicts(&self, remote_paths: Vec<String>, local_dir: String) -> Vec<String> {
-        remote_paths.iter().map(|p| basename(p)).filter(|n| Path::new(&local_dir).join(n).exists()).collect()
+        remote_paths.iter().map(|p| basename(p)).filter(|n| Path::new(&local_dir).join(crate::files::local_name(n)).exists()).collect()
     }
 
     /// Copy local files/folders into a phone folder with a conflict policy.
@@ -1400,7 +1404,7 @@ impl DroidDeck {
             let local = PathBuf::from(local);
             if md(&local) != synced_local && local.exists() {
                 let dir = local.parent().map(Path::to_path_buf).unwrap_or_default();
-                let name = basename(&remote_path);
+                let name = crate::files::local_name(&basename(&remote_path));
                 let (stem, ext) = match name.rfind('.') {
                     Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
                     _ => (name.clone(), String::new()),
@@ -1412,7 +1416,7 @@ impl DroidDeck {
         }
         let dir = self.inner.data_dir.join("edit").join(hex::encode(sha2_short(&key)));
         std::fs::create_dir_all(&dir)?;
-        let local = dir.join(basename(&remote_path));
+        let local = dir.join(crate::files::local_name(&basename(&remote_path)));
         let mut f = std::fs::File::create(&local)?;
         fs.read_to(&remote_path, &mut f, &mut |_, _| true)?;
         drop(f);
@@ -1525,7 +1529,7 @@ impl DroidDeck {
 
     /// Mount the phone in Finder / Nautilus. Fedora: native FUSE mount at
     /// ~/DroidDeck/<name> (setting `mount_mode` = "webdav" forces GVfs WebDAV);
-    /// macOS: WebDAV via mount_webdav.
+    /// macOS: WebDAV via mount_webdav; Windows: WebDAV as a network drive.
     pub fn mount(&self, serial: String) -> std::result::Result<MountInfo, CoreError> {
         if let Some(m) = self.inner.mounts.lock().unwrap().get(&serial) {
             return Ok(MountInfo { device: serial.clone(), url: m.url(), mount_point: m.mount_point.clone() });
@@ -1567,7 +1571,7 @@ impl DroidDeck {
     pub fn unmount(&self, serial: String) {
         if let Some(m) = self.inner.mounts.lock().unwrap().remove(&serial) {
             if m.server.is_some() && !m.mount_point.is_empty() {
-                let _ = webdav::unmount(&m.mount_point);
+                let _ = webdav::unmount(&m.mount_point, &m.url());
             }
             m.stop();
         }
@@ -1775,7 +1779,7 @@ impl DroidDeck {
     pub fn imported_flags(&self, serial: String, items: Vec<PhotoItem>) -> Vec<bool> {
         let Some(dir) = self.import_folder(serial) else { return vec![false; items.len()] };
         let dir = PathBuf::from(dir);
-        items.iter().map(|i| std::fs::metadata(dir.join(&i.name)).map(|m| m.len() == i.size).unwrap_or(false)).collect()
+        items.iter().map(|i| std::fs::metadata(dir.join(crate::files::local_name(&i.name))).map(|m| m.len() == i.size).unwrap_or(false)).collect()
     }
 
     // ---------- apps ----------
