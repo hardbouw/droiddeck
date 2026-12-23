@@ -1,43 +1,175 @@
 # DroidDeck
 
-Personal Android ↔ desktop link app for Hardus's own devices: MacBook Air M5, Fedora desktop (GNOME on Wayland) and Galaxy S25 Ultra.
+Your Android phone on your Mac or Fedora computer: files, clipboard, photos, mirroring and more, over USB or your own network.
 
-It combines MacDroid-style file access (phone in Finder / Nautilus) with LinkMyMac-style phone features (clipboard, mirroring, photos, apps and more). There are no app stores, accounts, cloud services, update servers or desktop auto-updates (the phone app can install a newer build that a paired desktop sends it, but no desktop app offers that yet). Everything stays on USB or the local network.
+## Description
 
-## Status
+DroidDeck links an Android phone to a Mac or a Fedora (GNOME) desktop. It combines file access (the phone appears in Finder or Files) with phone features such as clipboard sync, photos, contacts, screen mirroring and the phone as a webcam. There are no accounts, cloud services or update servers: everything stays on USB or your local network.
 
-Phases 0–5 are built. Verification status:
-- Rust core: `cargo test -p droiddeck-core` passes.
-- Mac app: builds and runs.
-- Companion APK: builds. The end-to-end suite (`core/examples/e2e.rs`) passed against an Android 15 emulator on 17 Nov 2026; it has changed since (remote control, phone notifications, call alerts and now playing were removed on 2026-12-04), so rerun it before relying on that result.
-- Fedora app: built as an RPM on the Mac (`scripts/release-linux.sh`) and installed on the Fedora laptop.
-- Not yet tested on the physical S25 Ultra.
-- On-phone agent (D6, 2026-12-04): builds; agent control switch and the Claude API call checked on the Android 15 emulator (with an invalid key). A full run with a real key is not yet tested.
+## Download
 
-See [docs/BUILD.md](docs/BUILD.md) for what was verified where.
+All three apps are in the [v0.1.0 release](https://github.com/hardbouw/droiddeck/releases/latest):
 
-- Plan: [docs/PLAN.md](docs/PLAN.md). The live version is the Claude doc "DroidDeck – Combined Android ↔ Mac App Plan".
-- Build: [docs/BUILD.md](docs/BUILD.md) · Setup: [docs/INSTALL.md](docs/INSTALL.md) · Spike: [docs/spikes/file-provider-free-team.md](docs/spikes/file-provider-free-team.md)
-- Phase 0 brief: [docs/briefs/phase-0-foundations.md](docs/briefs/phase-0-foundations.md)
+| Platform | Download |
+|---|---|
+| Mac (Apple silicon) | [DroidDeck-0.1.0-73-mac-arm64.zip](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/DroidDeck-0.1.0-73-mac-arm64.zip) (15 MB) |
+| Fedora 45 (x86_64) | [droiddeck-0.1.0-66.fc45.x86_64.rpm](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/droiddeck-0.1.0-66.fc45.x86_64.rpm) (8 MB) |
+| Android phone companion | [DroidDeck-0.1.0-73.apk](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/DroidDeck-0.1.0-73.apk) (91 MB) |
 
-## Layout
+The same builds are also committed in `releases/`. See Deployment notes for installing.
 
-| Folder | What |
-| --- | --- |
-| `core/` | Rust library `droiddeck-core`: adb control, device tracking, transfers, clipboard helper, link protocol |
-| `mac/` | SwiftUI menu-bar app (core via UniFFI) |
-| `linux/` | GTK4 + libadwaita app for Fedora (core linked directly), `.desktop` file, `install.sh`, RPM spec (`linux/packaging/rpm/`) |
-| `android/` | Kotlin companion app + the shell-user clipboard helper; `agent/` is the on-phone agent (D6) |
-| `proto/` | Link protocol (`droiddeck.proto`), shared by Rust and Kotlin |
-| `scripts/` | Local build helpers: fetch platform-tools / scrcpy-server, build core for Mac, helper, signed APK, Fedora RPM (`release-linux.sh`) |
-| `licenses/` | Licence texts for bundled components (also shown on the About page) |
-| `about-page.json`, `about-app.json`, `about-icon.png` | The shared About page (from `../AboutKit`): this app's changelog and licences, and its entry in every app's apps list. See CLAUDE.md |
-| `mac/DroidDeck/About/`, `mac/AboutBundle/`, `linux/aboutkit/` | AboutKit's SwiftUI and GTK code and data, copied in by `aboutkit.py sync`; don't edit here |
-| `docs/` | Plan, briefs, build and install notes, spike results |
+> This repository is private: the download links need access to the repo.
 
-## Rules
+## Features
 
-- Builds, tests and installs run locally. No GitHub Actions or any CI.
-- Commit directly to `main`.
-- The Android app is signed with the existing Toolify keystore at `~/Documents/AndroidKeys/toolify-release.jks`. Gradle reads the path from `TOOLIFY_ANDROID_KEYSTORE_FILE` in the git-ignored `android/local.properties`, the same as Toolify. The keystore, its `.base64` copy and `local.properties` never go in this repo.
-- The APK is installed and updated with `adb -P 5038 install -r --user current` only (`scripts/build-apk.sh --install`). Never uninstall it: that wipes the phone's link key and every pairing.
+**Connection**
+- Uses the fastest link to the phone: USB, then Wi-Fi adb, then the companion link. Each phone appears once, and switching between USB and Wi-Fi is automatic.
+- Optional wireless adb pairing, and a speed test that compares cables and networks (latency, upload and download; USB link speed or Wi-Fi band and rate are recorded with each run).
+
+**Files**
+- Browse the phone's files, push and pull, drag files in and out, and send files from the file manager (Finder service on the Mac, Nautilus script on Fedora).
+- Open the phone as a normal folder: WebDAV in Finder on the Mac; on Fedora a FUSE mount at `~/DroidDeck/<phone name>`, with a GVfs WebDAV fallback.
+- Folder sync with a review step (deletions are only proposed, never applied without approval) and phone-to-desktop auto-import.
+- MTP devices (such as e-readers or action cameras) through libmtp, opt-in.
+
+**Clipboard**
+- Text clipboard sync both ways, with hotkeys on the Mac and `--push-clipboard` / `--pull-clipboard` on Fedora, and an optional GNOME extension for background sync.
+
+**Phone**
+- Photos gallery with full-size view, cached originals and video playback.
+- Apps manager: list, install, update, uninstall and back up APKs.
+- Contacts list and vCard export, and a transfers list.
+- Screen mirroring, view only, over adb or over Wi-Fi through the companion app.
+- Phone as a webcam (Fedora, with v4l2loopback; Mac shows a preview and saves photos and videos).
+- Find my phone, "Send to desktop" share target.
+
+**Companion app (Android)**
+- TLS 1.3 link between phone and desktop, with certificates pinned at pairing (pairing over USB or by QR code).
+- Wi-Fi file access, contacts, clipboard tile and a self-update that installs a newer APK sent by a paired desktop.
+- Optional on-phone agent: you give it a task and it calls the Claude API directly from the phone, acting through an Accessibility service that is off by default.
+
+**General**
+- English and Afrikaans, on the desktop apps and the phone app.
+
+## Screenshots
+**Mac**
+
+![Devices, with a phone connected](docs/screenshots/mac-devices.png)
+
+![Browsing the phone's files](docs/screenshots/mac-files.png)
+
+**Android companion app**
+
+<img src="docs/screenshots/android-companion.png" alt="Android companion app" width="270">
+
+Captured with the Android emulator as the phone.
+
+## Project structure
+
+```
+droiddeck/
+├── core/             # Rust library droiddeck-core: adb control, device tracking, transfers, link protocol
+│   ├── src/          # adb/, files, photos, clipboard, mirror, sync, webdav, fusefs, mtp, speedtest, link/
+│   └── assets/       # Prebuilt clipboard helper jar
+├── mac/              # SwiftUI menu-bar app (core through UniFFI)
+│   ├── DroidDeck/    # Views, app model, hotkeys, English and Afrikaans strings
+│   └── project.yml   # XcodeGen spec (the generated .xcodeproj is committed)
+├── linux/            # GTK 4 and libadwaita app for Fedora
+│   ├── src/          # Pages, mirror, webcam
+│   ├── packaging/rpm/# RPM spec
+│   ├── gnome-extension/ # Background clipboard extension
+│   └── install.sh    # Installs under ~/.local
+├── android/          # Kotlin companion app
+│   ├── app/          # Link service, pairing, mirroring, agent
+│   └── helper/       # Shell-user clipboard helper (dex)
+├── proto/            # droiddeck.proto, the link protocol shared by Rust and Kotlin
+├── scripts/          # Build helpers: fetch adb and scrcpy-server, build APK, RPM and release scripts
+├── releases/         # Built copies (APK, RPM, Mac zip)
+├── docs/             # Plan, build and install notes
+└── licenses/         # Licence texts for bundled components
+```
+
+## Tech stack
+
+- **Core**: Rust (edition 2021), `rusqlite`, `rustls`, `prost` (protocol buffers), `mdns-sd`, `uniffi` 0.29, `fuser` (optional FUSE). Version 0.1.0.
+- **Mac**: SwiftUI with the core linked through UniFFI; macOS 27 deployment target. Version 0.1.0.
+- **Fedora**: Rust with `gtk4` 0.9 (GTK 4.12 floor) and `libadwaita` 0.7 (libadwaita 1.6 or newer required), optional GStreamer 0.23 for mirroring. Version 0.1.0.
+- **Android**: Kotlin 2.0.21, Jetpack Compose (BOM 2024.12.01) with Material 3, CameraX and ML Kit barcode scanning for QR pairing, Anthropic Java SDK 3.17.0, protobuf-javalite 3.25.5; Android Gradle Plugin 8.13.2, Gradle 8.13; compileSdk and targetSdk 35, minSdk 33 (Android 13). Version name 0.1.0; the version code is the git commit count.
+- **Bundled**: Google's adb (Platform-Tools) and scrcpy-server v5.0.1, both Apache 2.0.
+
+## Build & run locally
+
+Everything builds locally; there is no CI. One-time downloads for both desktops (git-ignored):
+
+```sh
+scripts/fetch-platform-tools.sh
+```
+
+```sh
+scripts/fetch-scrcpy-server.sh
+```
+
+**Rust core** (Rust via rustup; on Fedora `sudo dnf install rust cargo`):
+
+```sh
+cargo test -p droiddeck-core
+```
+
+```sh
+cargo run -p droiddeck-core --bin droiddeck-cli -- devices
+```
+
+**Mac app** (Xcode 27 and Rust; `xcodegen` only if you change `mac/project.yml`):
+
+```sh
+cd mac && xcodebuild -project DroidDeck.xcodeproj -scheme DroidDeck -configuration Release -derivedDataPath ../target/xcode build
+```
+
+The app is at `target/xcode/Build/Products/Release/DroidDeck.app`. A pre-build phase builds the core for Apple silicon and regenerates the Swift bindings.
+
+**Fedora app** (GNOME on Wayland; run these on Fedora):
+
+```sh
+sudo dnf install gtk4-devel libadwaita-devel rust cargo gcc pkgconf-pkg-config gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-gtk4 libmtp fuse3
+```
+
+```sh
+cargo build --release -p droiddeck-gtk
+```
+
+```sh
+linux/install.sh
+```
+
+**Android companion app** (Android SDK platform 35 and a JDK 17 or 21 that includes `jlink`):
+
+```sh
+cd android && ./gradlew assembleDebug
+```
+
+```sh
+scripts/build-apk.sh --install
+```
+
+The second command builds the release APK and installs it with `adb -P 5038 install -r --user current`. The release key is read from `android/local.properties` or from environment variables of the same names: `TOOLIFY_ANDROID_KEYSTORE_FILE`, `TOOLIFY_ANDROID_KEYSTORE_PASSWORD`, `TOOLIFY_ANDROID_KEY_ALIAS` and `TOOLIFY_ANDROID_KEY_PASSWORD`. The keystore and `local.properties` are git-ignored and never in the repo, and a release build refuses to run without them. A debug build and a release build cannot replace each other, so stay on release builds on the phone.
+
+## Deployment notes
+
+- **Fedora RPM**: the Fedora app is not built on the laptop. On the Mac, `scripts/release-linux.sh` clones HEAD, runs `cargo test --workspace` and `scripts/build-rpm.sh` in the `fedora-builder:45` container (through `fbuild` from the separate buildhost repo, which needs Docker), checks that the RPM installs in a plain Fedora 45 container, then replaces the older RPM in `releases/linux/`. Install it on Fedora with `sudo dnf install ./releases/linux/<rpm>`. The RPM puts `adb` and `scrcpy-server` under `/usr/share/droiddeck/`. Each user adds the Nautilus script once with `install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"`.
+- **Mac**: `releases/mac` holds a zipped app; unzip, move it to `/Applications` and right-click, Open the first time. macOS may ask for USB accessory and local network access; choose Allow.
+- **Android**: install the APK from `releases/android` with `adb install -r --user current`. Never uninstall it: that wipes the phone's link key and every pairing.
+- There is no update server and no desktop auto-updater.
+
+## About
+
+DroidDeck is a free app by Hardus Bouwer. It has no accounts or cloud, and everything stays on USB or your local network, except what the optional on-phone agent sends to the Claude API while it works.
+
+- **Support my work:** a small gift keeps these apps free. Pay any amount with PayShap (ShapID `0723755590@fnb`), or e-mail for bank details.
+- **Get in touch:** [apps@hbit.co.za](mailto:apps@hbit.co.za) · [hbit.co.za](https://hbit.co.za). Questions, ideas or a bug? No sign-up, it goes straight to me.
+- **Built with Claude:** designed and directed by Hardus Bouwer; the code was written with Claude Code by Anthropic.
+- **More apps:** Free: Disk Scout, DroidDeck, PhotoMark, ReaderDeck, CodeDeck, ScanDeck, SpeedDeck, Image Preparer, WatchDesk. For businesses: ServiceDeck, Toolify, MailDeck.
+- **Need a custom app?** [E-mail me](mailto:apps@hbit.co.za?subject=I%20need%20a%20custom%20app).
+
+## Author
+
+Hardus Bouwer ([hardbouw](https://github.com/hardbouw)).

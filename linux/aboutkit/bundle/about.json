@@ -424,7 +424,7 @@
    "about": "Prepares product photos: removes the background, cleans the edges, positions and rotates the product, converts to black and white or colour, and exports an exact 600 × 450 PNG within a file-size limit. Works offline on your own computer.",
    "paid": false,
    "order": 70,
-   "url": "https://github.com/hardbouw/ImagePreparer",
+   "url": "",
    "glyph": "",
    "color": "",
    "icon": "icons/imagepreparer.png"
@@ -437,7 +437,7 @@
    "about": "Keeps track of the series and movies you watch: your library, watch history, episode progress, reminders and lists, with artwork and details from TVmaze, TMDB and others, kept in your own database.",
    "paid": false,
    "order": 80,
-   "url": "https://github.com/hardbouw/watchdesk",
+   "url": "",
    "glyph": "",
    "color": "",
    "icon": "icons/watchdesk.png"
@@ -489,7 +489,7 @@
    "about": "YouTube in a Mac app of its own, with downloads and an offline library for trips: it remembers where you stopped, shows subtitles and chapters, and stops downloading on a phone's hotspot or in Low Data Mode.",
    "paid": false,
    "order": 120,
-   "url": "https://github.com/hardbouw/youtubedeck",
+   "url": "",
    "glyph": "",
    "color": "",
    "icon": "icons/youtubedeck.png"
