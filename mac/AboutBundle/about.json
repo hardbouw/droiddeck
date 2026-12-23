@@ -378,6 +378,19 @@
    "icon": ""
   },
   {
+   "slug": "imageprinter",
+   "name": "ImagePrinter",
+   "line": "Many photos on one page",
+   "platforms": "Web",
+   "about": "Prints many images or PDF pages on one sheet: pick a layout, arrange and straighten the pictures, whiten scanned paper, then print or save as PDF. It runs in your browser with nothing to install, and your files stay on your computer.",
+   "paid": false,
+   "order": 35,
+   "url": "https://github.com/hardbouw/ImagePrinter",
+   "glyph": "🖨",
+   "color": "#2563EB",
+   "icon": ""
+  },
+  {
    "slug": "photomark",
    "name": "PhotoMark",
    "line": "Edit and annotate photos",
@@ -415,19 +428,6 @@
    "glyph": "⚡",
    "color": "#FFA94D",
    "icon": ""
-  },
-  {
-   "slug": "imagepreparer",
-   "name": "Image Preparer",
-   "line": "Product photo cut-outs",
-   "platforms": "Windows, Mac, Linux",
-   "about": "Prepares product photos: removes the background, cleans the edges, positions and rotates the product, converts to black and white or colour, and exports an exact 600 × 450 PNG within a file-size limit. Works offline on your own computer.",
-   "paid": false,
-   "order": 70,
-   "url": "",
-   "glyph": "",
-   "color": "",
-   "icon": "icons/imagepreparer.png"
   },
   {
    "slug": "watchdesk",
@@ -485,14 +485,27 @@
    "slug": "youtubedeck",
    "name": "YoutubeDeck",
    "line": "YouTube with offline videos",
-   "platforms": "Mac",
-   "about": "YouTube in a Mac app of its own, with downloads and an offline library for trips: it remembers where you stopped, shows subtitles and chapters, and stops downloading on a phone's hotspot or in Low Data Mode.",
+   "platforms": "Mac, Windows, Android",
+   "about": "YouTube in an app of its own, with downloads and an offline library for trips: it remembers where you stopped, and shows subtitles and chapters.",
    "paid": false,
    "order": 120,
    "url": "",
    "glyph": "",
    "color": "",
    "icon": "icons/youtubedeck.png"
+  },
+  {
+   "slug": "keyboardcleaner",
+   "name": "Keyboard Cleaner",
+   "line": "Lock the keyboard to clean it",
+   "platforms": "Mac",
+   "about": "Locks the keyboard, and the trackpad and mouse if you like, behind a black screen while you clean your Mac. Unlock by holding ⌘Q for 2 seconds, or let the timer do it. Nothing you type is stored, and it has no network code.",
+   "paid": false,
+   "order": 130,
+   "url": "https://github.com/hardbouw/keyboard-cleaner",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/keyboardcleaner.png"
   }
  ],
  "images": {

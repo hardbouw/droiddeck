@@ -29,6 +29,9 @@ $dirty" >&2
 head=$(git rev-parse --short HEAD)
 git clone -q "$ROOT" "$work/src"
 cp android/local.properties "$work/src/android/local.properties"
+# android/settings.gradle.kts includes ../../AboutKit/about: put this Mac's AboutKit beside the clone.
+[ -d "$ROOT/../AboutKit/about" ] || die "AboutKit is missing next to this repo"
+ln -s "$(cd "$ROOT/../AboutKit" && pwd)" "$work/AboutKit"
 echo "release-android: building $head"
 "$work/src/scripts/build-apk.sh"
 code=$(git rev-list --count HEAD)
