@@ -8,17 +8,15 @@ DroidDeck links an Android phone to a Mac or a Fedora (GNOME) desktop. It combin
 
 ## Download
 
-All three apps are in the [v0.1.0 release](https://github.com/hardbouw/droiddeck/releases/latest):
+All three apps are in the [latest release](https://github.com/hardbouw/droiddeck/releases/latest):
 
 | Platform | Download |
 |---|---|
-| Mac (Apple silicon) | [DroidDeck-0.1.0-73-mac-arm64.zip](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/DroidDeck-0.1.0-73-mac-arm64.zip) (15 MB) |
-| Fedora 45 (x86_64) | [droiddeck-0.1.0-66.fc45.x86_64.rpm](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/droiddeck-0.1.0-66.fc45.x86_64.rpm) (8 MB) |
-| Android phone companion | [DroidDeck-0.1.0-73.apk](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0/DroidDeck-0.1.0-73.apk) (91 MB) |
+| Mac (Apple silicon) | [DroidDeck-0.1.0-84-mac-arm64.zip](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0-86/DroidDeck-0.1.0-84-mac-arm64.zip) (15 MB) |
+| Fedora 45 (x86_64) | [droiddeck-0.1.0-86.fc45.x86_64.rpm](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0-86/droiddeck-0.1.0-86.fc45.x86_64.rpm) (9 MB) |
+| Android phone companion | [DroidDeck-0.1.0-85.apk](https://github.com/hardbouw/droiddeck/releases/download/v0.1.0-86/DroidDeck-0.1.0-85.apk) (96 MB) |
 
 The same builds are also committed in `releases/`. See Deployment notes for installing.
-
-> This repository is private: the download links need access to the repo.
 
 ## Features
 
@@ -156,7 +154,7 @@ The second command builds the release APK and installs it with `adb -P 5038 inst
 ## Deployment notes
 
 - **Fedora RPM**: the Fedora app is not built on the laptop. On the Mac, `scripts/release-linux.sh` clones HEAD, runs `cargo test --workspace` and `scripts/build-rpm.sh` in the `fedora-builder:45` container (through `fbuild` from the separate buildhost repo, which needs Docker), checks that the RPM installs in a plain Fedora 45 container, then replaces the older RPM in `releases/linux/`. Install it on Fedora with `sudo dnf install ./releases/linux/<rpm>`. The RPM puts `adb` and `scrcpy-server` under `/usr/share/droiddeck/`. Each user adds the Nautilus script once with `install -Dm755 /usr/share/droiddeck/send-to-phone.sh ~/.local/share/nautilus/scripts/"Send to phone (DroidDeck)"`.
-- **Mac**: `releases/mac` holds a zipped app; unzip, move it to `/Applications` and right-click, Open the first time. macOS may ask for USB accessory and local network access; choose Allow.
+- **Mac**: `releases/mac` holds a zipped app; unzip, move it to `/Applications` and open it once, then choose **Open Anyway** under System Settings → Privacy & Security. macOS may ask for USB accessory and local network access; choose Allow.
 - **Android**: install the APK from `releases/android` with `adb install -r --user current`. Never uninstall it: that wipes the phone's link key and every pairing.
 - There is no update server and no desktop auto-updater.
 
@@ -167,7 +165,7 @@ DroidDeck is a free app by Hardus Bouwer. It has no accounts or cloud, and every
 - **Support my work:** a small gift keeps these apps free. Pay any amount with PayShap (ShapID `0723755590@fnb`), or e-mail for bank details.
 - **Get in touch:** [apps@hbit.co.za](mailto:apps@hbit.co.za) · [hbit.co.za](https://hbit.co.za). Questions, ideas or a bug? No sign-up, it goes straight to me.
 - **Built with Claude:** designed and directed by Hardus Bouwer; the code was written with Claude Code by Anthropic.
-- **More apps:** Free: Disk Scout, DroidDeck, PhotoMark, ReaderDeck, CodeDeck, ScanDeck, SpeedDeck, Image Preparer, WatchDesk. For businesses: ServiceDeck, Toolify, MailDeck.
+- **More apps:** Free: [Disk Scout](https://github.com/hardbouw/diskscout), [DroidDeck](https://github.com/hardbouw/droiddeck), [Photo Measure](https://github.com/hardbouw/photo-measure), [ImagePrinter](https://github.com/hardbouw/ImagePrinter), [PhotoMark](https://github.com/hardbouw/photomark), [ReaderDeck](https://github.com/hardbouw/readerdeck), [Sonoff Dashboard](https://github.com/hardbouw/sonoff-dashboard), [ScanDeck](https://github.com/hardbouw/scandeck), [CodeDeck](https://github.com/hardbouw/codedeck), [SpeedDeck](https://github.com/hardbouw/speeddeck), [Keyboard Cleaner](https://github.com/hardbouw/keyboard-cleaner), WatchDesk, YoutubeDeck. For businesses: ServiceDeck, Toolify, MailDeck.
 - **Need a custom app?** [E-mail me](mailto:apps@hbit.co.za?subject=I%20need%20a%20custom%20app).
 
 ## Author
