@@ -18,7 +18,7 @@ Name:           droiddeck
 Version:        %{dd_version}
 Release:        %{dd_release}%{?dist}
 Summary:        Your Android phone on this computer: files, clipboard, photos, mirroring
-License:        LicenseRef-Proprietary AND Apache-2.0
+License:        MIT AND Apache-2.0
 URL:            https://github.com/hardbouw/droiddeck
 ExclusiveArch:  x86_64
 # GTK 4, libadwaita and GStreamer come from the binary's own library requirements (rpm finds them).
