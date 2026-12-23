@@ -307,7 +307,7 @@
    "about": "Shows which folders, files and apps use your storage, finds large files and duplicates so you can clean up, and copies and moves files in a dual-pane file manager. Everything stays on your device.",
    "paid": false,
    "order": 10,
-   "url": "",
+   "url": "https://github.com/hardbouw/diskscout",
    "glyph": "",
    "color": "",
    "icon": "icons/diskscout.png"
@@ -333,7 +333,7 @@
    "about": "Links your Android phone to your computer: browse the phone's files in Finder or Nautilus, share the clipboard, mirror the screen and get your photos and apps, over your own network with no accounts or cloud.",
    "paid": false,
    "order": 20,
-   "url": "",
+   "url": "https://github.com/hardbouw/droiddeck",
    "glyph": "",
    "color": "",
    "icon": "icons/droiddeck.png"
@@ -372,7 +372,7 @@
    "about": "Add measurement lines, arrows and labels to a photo, then crop, straighten and brighten it, save it to your gallery or share it on WhatsApp. Everything stays on your phone.",
    "paid": false,
    "order": 30,
-   "url": "",
+   "url": "https://github.com/hardbouw/photo-measure",
    "glyph": "📏",
    "color": "#6FA8FF",
    "icon": ""
@@ -385,7 +385,7 @@
    "about": "Paste, drop or open a photo or screenshot, then crop, rotate and resize it, draw and add notes, remove the background, blur or hide private details, and export or copy the result. Laid out like Paint.",
    "paid": false,
    "order": 40,
-   "url": "",
+   "url": "https://github.com/hardbouw/photomark",
    "glyph": "",
    "color": "",
    "icon": "icons/photomark.png"
@@ -398,7 +398,7 @@
    "about": "A small, fast PDF reader built on PDFium, the engine used in Chrome: fill in forms, sign, mark up and print, with no accounts or cloud. A native app on every platform.",
    "paid": false,
    "order": 50,
-   "url": "",
+   "url": "https://github.com/hardbouw/readerdeck",
    "glyph": "",
    "color": "",
    "icon": "icons/readerdeck.png"
@@ -411,7 +411,7 @@
    "about": "One local dashboard for your Sonoff smart switches: live power, current and voltage, peaks and surges, daily kWh, and on/off. Finds them on your network by itself, with stock eWeLink firmware or Tasmota.",
    "paid": false,
    "order": 60,
-   "url": "",
+   "url": "https://github.com/hardbouw/sonoff-dashboard",
    "glyph": "⚡",
    "color": "#FFA94D",
    "icon": ""
@@ -424,7 +424,7 @@
    "about": "Prepares product photos: removes the background, cleans the edges, positions and rotates the product, converts to black and white or colour, and exports an exact 600 × 450 PNG within a file-size limit. Works offline on your own computer.",
    "paid": false,
    "order": 70,
-   "url": "",
+   "url": "https://github.com/hardbouw/ImagePreparer",
    "glyph": "",
    "color": "",
    "icon": "icons/imagepreparer.png"
@@ -437,7 +437,7 @@
    "about": "Keeps track of the series and movies you watch: your library, watch history, episode progress, reminders and lists, with artwork and details from TVmaze, TMDB and others, kept in your own database.",
    "paid": false,
    "order": 80,
-   "url": "",
+   "url": "https://github.com/hardbouw/watchdesk",
    "glyph": "",
    "color": "",
    "icon": "icons/watchdesk.png"
@@ -450,7 +450,7 @@
    "about": "Scans pages and receipts with the camera: finds the edges, flattens and crops the page, and cleans faded receipts to crisp black on white. Saves a PDF and pictures on your phone and shares them. No internet permission, no ads.",
    "paid": false,
    "order": 90,
-   "url": "",
+   "url": "https://github.com/hardbouw/scandeck",
    "glyph": "",
    "color": "",
    "icon": "icons/scandeck.png"
@@ -463,7 +463,7 @@
    "about": "Scans QR codes and barcodes with the camera or from a picture, shows exactly what a code holds before anything opens, keeps a history, scans in batches to a CSV file, and makes new codes. No internet permission, no ads.",
    "paid": false,
    "order": 100,
-   "url": "",
+   "url": "https://github.com/hardbouw/codedeck",
    "glyph": "",
    "color": "",
    "icon": "icons/codedeck.png"
@@ -476,10 +476,23 @@
    "about": "A big, clear GPS speedometer for the car: a dash layout and a windscreen HUD mode, an over-speed warning, and trip recording with distance, top speed and a route file you can open on a map. No internet permission, no ads.",
    "paid": false,
    "order": 110,
-   "url": "",
+   "url": "https://github.com/hardbouw/speeddeck",
    "glyph": "",
    "color": "",
    "icon": "icons/speeddeck.png"
+  },
+  {
+   "slug": "youtubedeck",
+   "name": "YoutubeDeck",
+   "line": "YouTube with offline videos",
+   "platforms": "Mac",
+   "about": "YouTube in a Mac app of its own, with downloads and an offline library for trips: it remembers where you stopped, shows subtitles and chapters, and stops downloading on a phone's hotspot or in Low Data Mode.",
+   "paid": false,
+   "order": 120,
+   "url": "https://github.com/hardbouw/youtubedeck",
+   "glyph": "",
+   "color": "",
+   "icon": "icons/youtubedeck.png"
   }
  ],
  "images": {
